@@ -692,19 +692,19 @@ export default defineScript({
 
 ## checks.trailerHitch
 
-Check how far a trailer folds at its hitch along a declared path, such as backing up to a dock. The trailer has one unsteered axle and its hitch is over the middle of the towing vehicle's rear axle. Give up to 8 segments: signed length in metres (negative reverses, 40 m in all) and curvature in 1/m (0 is straight). Angles are radians. The start angle is a range, and the answer holds for every angle in it. Outside means the limit is passed somewhere on the way, even if the trailer comes back. Exactly at the limit reads not_proven. Pass { witness } to replay a receipt against the current declaration. This is the angle only: no swept path, clearance, tire slip, offset hitch or equipment rating.
+Check how far a trailer folds at its hitch along a declared path, such as backing up to a dock. The trailer has one unsteered axle. Its hitch is over the towing vehicle's unsteered axle unless hitchSetBackM says how far behind it is (up to 5 m, negative for ahead, as on a fifth wheel). For a wagon or dolly whose front axle steers with its tongue, trailerAxleDistanceM is hitch to front axle and secondJoint gives the distance from there to the rear axle, its own start angle and its own limit. The verdict then covers both joints, with each joint's own under hitchVerdict and secondJoint. At the hitch the angle is towing heading minus trailer or tongue heading, and at the second joint tongue heading minus body heading, left turns positive. Give up to 8 segments: signed length in metres (negative reverses, 40 m in all) and curvature in 1/m (0 is straight). Angles are radians. The start angle is a range, and the answer holds for every angle in it. Outside means the limit is passed somewhere on the way, even if the trailer comes back. Exactly at the limit reads not_proven, and so does a range too wide to tell. With a set back or a second joint, a not_proven verdict comes with a reason. Pass { witness } to replay a receipt against the current declaration. Flat ground, no tire slip. Two fixed axles can be given as one midway between them only when they carry equal load. This is the angle only: no swept path, clearance, grip or equipment rating.
 
 ```ts
 trailerHitch(input: TrailerHitchInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: TrailerHitchCheck }>
 ```
 
-Topics: trailer, hitch angle, jackknife, reversing, back up a trailer, checks.trailerHitch, G-477
+Topics: trailer, hitch angle, jackknife, reversing, back up a trailer, hitch offset, fifth wheel, wagon, dolly, checks.trailerHitch, G-477
 
 <details><summary>Example script</summary>
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
-/** The declared paths on G-477: how far a centered trailer folds at its hitch. The angle only, not what the trailer sweeps. */
+/** The declared paths on G-477: how far a trailer folds at its hitch, and a wagon at both its joints. The angles only, not what the trailer sweeps. */
 import { checks, defineScript, type TrailerHitchInput } from "@permitzip/bim-script";
 
 export default defineScript({
@@ -717,15 +717,26 @@ export default defineScript({
       trailerAxleDistanceM: 8, initialAngleRad: [0.1, 0.1], limitRad: 0.3,
       segments: [{ signedLengthM: 10, curvaturePerM: 0 }],
     };
+    // 2.8 m around a 4 m radius is 40 degrees of turn.
+    const turn: TrailerHitchInput = { trailerAxleDistanceM: 4.5, initialAngleRad: [0, 0], limitRad: 0.6, segments: [{ signedLengthM: 2.8, curvaturePerM: 0.25 }] };
+    const wagon: TrailerHitchInput = {
+      trailerAxleDistanceM: 2, hitchSetBackM: 1, initialAngleRad: [0.05, 0.05], limitRad: 0.6,
+      secondJoint: { axleDistanceM: 3, initialAngleRad: [-0.05, -0.05], limitRad: 0.6 },
+      segments: [{ signedLengthM: -4.5, curvaturePerM: 0 }],
+    };
     const cases: readonly (readonly [string, TrailerHitchInput])[] = [
       ["Pull forward", forward],
       ["Back up, then pull forward", { ...forward, segments: [{ signedLengthM: -12, curvaturePerM: 0 }, { signedLengthM: 12, curvaturePerM: 0 }] }],
       ["Start at the limit", { ...forward, initialAngleRad: [0.3, 0.3] }],
+      ["Tight turn, hitch over the axle", turn],
+      ["Tight turn, hitch 2.2 m behind it", { ...turn, hitchSetBackM: 2.2 }],
+      ["Back up a wagon", wagon],
     ];
     for (const [name, input] of cases) {
       const { witness } = await checks.trailerHitch(input);
       const { check } = await checks.trailerHitch(input, { witness });
       ctx.report(name, check.status === "accepted" ? check.verdict : check.reason);
+      if (check.status === "accepted" && check.secondJoint) ctx.report(`${name}, second joint`, check.secondJoint.verdict);
     }
   },
 });

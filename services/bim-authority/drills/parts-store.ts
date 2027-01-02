@@ -5,7 +5,8 @@
  * the same model. Covers removals (delete with cascade and disconnect),
  * connections cut and put back (undo of a disconnecting delete, with the
  * history the sequencer reads from the database), and a command planned on
- * an old base.
+ * an old base. One part is an add-on's, joined by connector ends the add-on
+ * names itself.
  *
  * Runs only against a database on this machine (a throwaway container with
  * db/local, db/disposable and db/migrations applied):
@@ -15,10 +16,12 @@
  */
 import { randomUUID } from "node:crypto";
 import { builtinPartTypes, canonicalJson, type Command, type ModelState } from "@permitzip/bim-kernel";
+import { PackSet, bindModelPacks } from "@permitzip/bim-kernel/packs";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { createDemoModel } from "@permitzip/bim-pack-mechanical/seed";
 import { Sequencer, type CommitOutcome } from "@permitzip/bim-sync";
 import { PostgresCommitStore, connect } from "../src/pg-store";
+import { COIL_ADD_ON, COIL_ID, withCoil } from "./coil-add-on";
 
 installFirstPartyAddOns();
 
@@ -54,7 +57,8 @@ async function seed(sql: ReturnType<typeof connect>, model: ModelState): Promise
 async function main(): Promise<void> {
   const sql = connect(url ?? "", 4);
   try {
-    await seed(sql, createDemoModel(MODEL));
+    bindModelPacks(MODEL, PackSet.create([COIL_ADD_ON]));
+    await seed(sql, withCoil(createDemoModel(MODEL), "sd-2"));
     const store = new PostgresCommitStore(sql, { modelId: MODEL, owner: `drill/${randomUUID()}`, ownerMachine: null, leaseTtlMs: 10_000 });
     const sequencer = await Sequencer.start(store);
     await store.head();
@@ -85,6 +89,12 @@ async function main(): Promise<void> {
     // Planned five revisions ago; nothing it touches changed since, so it still commits.
     const stale = await send({ type: "create_level", levelId: "lvl-2", name: "Level 2", elevationMm: 4200 }, 1);
     check("a command planned on an old base commits", stale.status === "committed");
+
+    const coilCut = await send({ type: "delete_elements", ids: [COIL_ID, "sd-2"], policy: "disconnect" });
+    if (coilCut.status !== "committed") throw new Error("the coil could not be deleted");
+    await send({ type: "undo", revision: coilCut.revision });
+    const coilEnds = await sql<{ ends: string }[]>`select a_end || '>' || b_end as ends from bim.connections where model_id = ${MODEL} and connection_id in ('c-coil-in', 'c-coil-out') order by connection_id`;
+    check("an add-on's own connector ends are saved", coilEnds.length === 2 && coilEnds.some((r) => r.ends.endsWith(">coil_in")) && coilEnds.some((r) => r.ends.startsWith("coil_out>")));
 
     const inMemory = await store.head();
     const fresh = new PostgresCommitStore(sql, { modelId: MODEL, owner: `drill-reader/${randomUUID()}`, ownerMachine: null, leaseTtlMs: 10_000 });

@@ -16091,14 +16091,25 @@ export interface WheelLoadReport {
   axles: readonly WheelLoadInfo[];
   total: MeasureRange;
 }
+type TrailerHitchVerdict = "within_declared_limit" | "outside_declared_limit" | "not_proven";
 export interface TrailerHitchInput {
+  /** Hitch to axle, or to the front axle when there is a second joint. */
   readonly trailerAxleDistanceM: number;
+  /** Towing axle to hitch: positive behind the axle, negative ahead. Left out, the hitch is over the axle. */
+  readonly hitchSetBackM?: number | undefined;
   readonly initialAngleRad: readonly [number, number];
   readonly limitRad: number;
+  /** A front axle that steers with its tongue. axleDistanceM runs from its pivot to the rear axle. */
+  readonly secondJoint?: { readonly axleDistanceM: number; readonly initialAngleRad: readonly [number, number]; readonly limitRad: number } | undefined;
   readonly segments: readonly { readonly signedLengthM: number; readonly curvaturePerM: number }[];
 }
 export type TrailerHitchCheck =
-  | { readonly status: "accepted"; readonly verdict: "within_declared_limit" | "outside_declared_limit" | "not_proven"; readonly endRad: readonly [number, number]; readonly rangeRad: readonly [number, number] }
+  | {
+    readonly status: "accepted"; readonly verdict: TrailerHitchVerdict; readonly endRad: readonly [number, number]; readonly rangeRad: readonly [number, number];
+    readonly hitchVerdict?: TrailerHitchVerdict;
+    readonly secondJoint?: { readonly verdict: TrailerHitchVerdict; readonly endRad: readonly [number, number]; readonly rangeRad: readonly [number, number] };
+    readonly reason?: string;
+  }
   | { readonly status: "rejected"; readonly reason: string };
 type TierRange = readonly [number, number];
 type TierPoint = readonly [number, number, number];

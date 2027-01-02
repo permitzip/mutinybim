@@ -16,6 +16,7 @@ import { proposeFeederType } from "./calc/feeder-type";
 import { transformerCandidates } from "./calc/transformer-candidates";
 import { electricalCheck, nodesBelow } from "./connections/check";
 import { ElectricalLoadEngine, hasIncompleteLoad, missingLoadText, type ElectricalNodeReport, vaPerAmp } from "./connections/engine";
+import { motorsSetAsideNotes } from "./connections/loads";
 import { deviceLoad, distributionEquipment } from "./connections/panel";
 import { connectedLoadFacts } from "./planned-row-facts";
 import { planRebalance } from "./connections/rebalance";
@@ -301,7 +302,8 @@ function feederFromReport(model: ModelState, nec: NecEdition, panelId: string, r
   if (!sized.entry) return { for: info.name, refused: sized.refusal };
   // Report the actual circuit result, without repeating its continuous
   // factor here or treating a rounded device rating as the load.
-  const { demandVa, continuousVa, sizingVa, notes } = report.demand;
+  const { demandVa, continuousVa, sizingVa } = report.demand;
+  const notes = [...report.demand.notes, ...motorsSetAsideNotes(report.links)];
   const loadBasis = { demandVa, continuousVa, sizingVa, feederSizingVa: sized.run.detail.requiredA * per, notes, ...(report.demand.areaBasis ? { areaBasis: report.demand.areaBasis } : {}) };
   const issues = sized.run.issues.map((i) => i.message);
   if (sized.phaseNote) issues.push(sized.phaseNote);
@@ -405,7 +407,7 @@ function panelLoads(model: ModelState, panelId: string, parsed: { readonly data:
   const codeNote = outsideNec
     ? `Advisory comparison for ${report.name} under ${report.rules.label}. ${notTheRecordedCode(outsideNec)}`
     : r.note;
-  const notes = [...(partial ? [partial] : []), ...(own ? [own.says] : []), ...(codeNote ? [codeNote] : []), ...(report.rules.unread ? [report.rules.unread] : [])];
+  const notes = [...(partial ? [partial] : []), ...(own ? [own.says] : []), ...(codeNote ? [codeNote] : []), ...(report.rules.unread ? [report.rules.unread] : []), ...motorsSetAsideNotes(report.links)];
   if (notes.length === 0) return report;
   return {
     ...report,

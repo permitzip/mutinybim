@@ -317,12 +317,14 @@ export function buildLoadCalculationReport(model: ModelState, options: LoadRepor
   }
   for (const [note, where] of peopleNotes) add("people", note, where);
   assumed("lighting", (r) => r.lightingSource, "No lighting power is given, so a general office value is assumed.");
-  assumed("plug_loads", (r) => r.equipmentSource, "No plug load is given, so a general office value is assumed.");
+  assumed("plug_loads", (r) => r.equipmentSource, "No plug load is given, so a general office value is assumed. A load put on the room replaces the assumed value, so include both if both are present.");
   const unrecognized = new Map<string, string[]>();
   for (const r of env.spaceAssumptions) if (r.use && "problem" in r.use) unrecognized.set(r.use.problem, [...(unrecognized.get(r.use.problem) ?? []), labelOf(r.spaceId)]);
   for (const [problem, where] of unrecognized) add("rooms", `${problem} General defaults stand in for the people, lights and equipment heat the room doesn't state. Link the use to a built-in one, or state the room's own values.`, where);
   const typical = env.spaceAssumptions.filter((r) => r.equipmentSource === "space_use").map((r) => labelOf(r.spaceId));
-  if (typical.length > 0) add("plug_loads", "Equipment heat is the typical value for the room's use. Heat from equipment placed in the room, such as server racks or kitchen equipment, isn't counted. Add it to the room.", typical);
+  if (typical.length > 0) add("plug_loads", "Equipment heat is the typical value for the room's use. Heat from equipment placed in the room, such as server racks or kitchen equipment, isn't counted. A load put on the room replaces the typical value, so include both.", typical);
+  const replaced = env.spaceAssumptions.filter((r) => r.equipmentSource === "load_point").map((r) => labelOf(r.spaceId));
+  if (replaced.length > 0) add("plug_loads", "Equipment heat comes only from the loads put on the room, which replaced the typical value. If typical equipment is there too, add a load for it.", replaced);
   assumed("outdoor_air", (r) => r.oaSource, `No outdoor air rate is given, so ${metric ? "2.4 L/s per person plus 0.3 L/s per m²" : "5 cfm per person plus 0.06 cfm per ft²"} is assumed.`);
   const leaky = env.spaceAssumptions.filter((r) => r.infiltrationSource === "ashrae_default" && r.infiltrationAch > 0);
   if (leaky[0]) add("infiltration", `No air leakage is given, so ${leaky[0].infiltrationAch} air changes per hour is assumed. No standard states this value: confirm it for the building.`, leaky.map((r) => labelOf(r.spaceId)));
