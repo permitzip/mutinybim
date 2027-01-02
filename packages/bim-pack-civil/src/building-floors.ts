@@ -12,6 +12,7 @@ import {
   faceHoldsUp,
   isFloorAreaSlab,
   isLiveElement,
+  LINE_JOIN_POINT,
   notingReads,
   outlineAreaMm2 as outlineArea,
   pointInOutline as isPointIn,
@@ -665,6 +666,27 @@ const brokenRooms = (elements: Elements): DamagedRoom[] => [
   ...elementsOfKind(elements, "space").filter(({ bounds }) => readOr(() => bounds.kind !== "rooms" && bounds.kind !== "none" && !isWholeOutline(bounds.outline), true)),
 ].map((el) => ({ el, leastMm2: 0 }));
 
+/** The records that can bound a room, with their keys. */
+const edgesOf = (elements: Elements): (readonly [string, BimElement])[] => Object.entries(elements).flatMap(([key, el]) => (el && boundingElementRow(el.kind) ? [[key, el] as const] : []));
+/** All else that decides where those bound one: the levels, what they name (a type, say), and what joins them as walls do. A model can hold a great many other records. */
+function besideEdges(elements: Elements, edges: readonly (readonly [string, BimElement])[]): Elements {
+  const joining = new Set(activePackSet().items(LINE_JOIN_POINT).map((row) => row.kind)), isEdge = new Set<BimElement>(edges.map(([, el]) => el));
+  const kept = new Map(Object.entries(elements).filter(([, el]) => el && !isEdge.has(el) && (el.kind === "level" || joining.has(el.kind))));
+  const todo: unknown[] = [...isEdge, ...kept.values()], seen = new Set<unknown>();
+  for (const one of todo) {
+    if (typeof one === "string") {
+      const named = Object.hasOwn(elements, one) ? elements[one] : undefined;
+      if (!named || isEdge.has(named) || kept.has(one)) continue;
+      kept.set(one, named);
+      todo.push(named);
+    } else if (typeof one === "object" && one !== null && !seen.has(one)) {
+      seen.add(one);
+      for (const part of Object.values(one)) if (typeof part === "string" || typeof part === "object") todo.push(part);
+    }
+  }
+  return Object.fromEntries(kept);
+}
+
 /** The same elements without the walls that the kernel can't trace rooms round, in a copy. */
 const withoutDamagedWalls = (elements: Elements): Elements => Object.fromEntries(Object.entries(elements).filter(([, el]) => el?.kind !== "wall" || canTrace(el)));
 
@@ -1132,7 +1154,7 @@ interface LevelLines {
 }
 /** How many of the kernel's 5 m squares a box takes, with one more on each side. */
 const squaresIn = ({ west, east, south, north }: Box): number => Math.min(10_000, ((east - west) / 5_000 + 3) * ((north - south) / 5_000 + 3));
-/** `elements` has no spaces. `bounding` is what of it can bound a room, with its keys, and `open` the rest. */
+/** `elements` has no spaces. `bounding` is what of it can bound a room, with its keys, and `open` all else that decides where. */
 function linesOn(elements: Elements, bounding: readonly (readonly [string, BimElement])[], open: Elements, levelId: ElementId, spend: Spend): LevelLines {
   spend(bounding.length / 50);
   const lines = bounding.flatMap(([, el]) => {
@@ -1246,8 +1268,7 @@ function enclosedUses(all: Elements, walls: readonly StoreyWall[], lost: readonl
   // A damaged wall stops the tracer, and the kernel keeps what it had worked out by then. So leave those out, in copies only this uses.
   // A space on a room hides it from the kernel's room finder, so they have no spaces either.
   const elements: Elements = Object.fromEntries(Object.entries(withoutDamagedWalls(all)).filter(([, el]) => el && el.kind !== "space"));
-  const open: Elements = Object.fromEntries(Object.entries(elements).filter(([, el]) => el && !boundingElementRow(el.kind)));
-  const edging = Object.entries(elements).flatMap(([key, el]) => (el && boundingElementRow(el.kind) ? [[key, el] as const] : []));
+  const edging = edgesOf(elements), open = besideEdges(elements, edging);
   let left = MAX_TRACING;
   const spend: Spend = (count) => {
     left -= count;
@@ -1465,6 +1486,8 @@ function sortSlabs(elements: Elements, slabs: readonly Floor[], shapeless: reado
     }
     return sound;
   };
+  let edging: ReturnType<typeof edgesOf> | undefined;
+  const soundEdges = (): ReturnType<typeof edgesOf> => (edging ??= edgesOf(soundWalls()[0]));
   const misses = new Map<readonly Vec2[], (s: Shape) => boolean>();
   const mayMiss = (s: Shape, stored: readonly Vec2[]): boolean => {
     const miss = misses.get(stored) ?? missesOf(stored);
@@ -1526,6 +1549,8 @@ function sortSlabs(elements: Elements, slabs: readonly Floor[], shapeless: reado
   }
   const allOf = (kind: "floor" | "pad"): Slab[] => slabs.filter((s) => sortedAs.get(s) === kind).map((s) => s.slab);
   const sorted = { floors: allOf("floor"), pads: allOf("pad") };
+  /** Every damaged slab that could be over another one: a roof too, which is never a floor itself. */
+  const damagedSlabs = (): Slab[] => elementsOfKind(elements, "slab").filter((slab) => isLiveElement(slab) && !isWholeOutline(slab.outline));
   const doubts = (): Omit<BuildingSlabs, "floors" | "pads"> => {
     /** Slabs in use only by rooms and spaces that lost a corner, which may not have reached them. */
     const maybeUsed = new Map<Floor, readonly (Room | Space)[]>();
@@ -1533,8 +1558,8 @@ function sortSlabs(elements: Elements, slabs: readonly Floor[], shapeless: reado
     const onlyBy = new Set<Floor>();
     /** What the kernel goes through on a level to trace a room there: each line in each 5 m square it runs through, whether that wall counts or not. */
     const onLevel = oncePer((levelId: ElementId) => {
-      const [from] = soundWalls(), all = Object.values(from).flatMap((el) => (el && boundingElementRow(el.kind)?.segments(el, from, levelId)) ?? []);
-      tally(20 * Object.keys(from).length + 200 * all.length);
+      const [from] = soundWalls(), edges = soundEdges(), all = edges.flatMap(([, el]) => boundingElementRow(el.kind)?.segments(el, from, levelId) ?? []);
+      tally(20 * edges.length + 200 * all.length);
       const squares = all.map(({ start, end }) => Math.min(256, (Math.abs(end.x - start.x) / 5_000 + 2) * (Math.abs(end.y - start.y) / 5_000 + 2)) || 256);
       return { lines: all.length, steps: squares.reduce((sum, count) => sum + 200 + 50 * count, 0), box: boxOf(all.flatMap(({ start, end }) => [start, end]).filter(hasCoordinates)) };
     });
@@ -1570,8 +1595,7 @@ function sortSlabs(elements: Elements, slabs: readonly Floor[], shapeless: reado
         return reaches.get(use);
       } };
     });
-    /** Every damaged slab that could be over another one: a roof too, which is never a floor itself. */
-    const overhead = elementsOfKind(elements, "slab").filter((slab) => isLiveElement(slab) && !isWholeOutline(slab.outline)), isOverhead = new Set<BimElement>(overhead);
+    const overhead = damagedSlabs(), isOverhead = new Set<BimElement>(overhead);
     /** The damaged slabs that cover a slab now, by what is left of them or an older placement, found in one look. Undefined when that can't be read. */
     const damagedOver = oncePer((s: Floor): ReadonlySet<BimElement> | undefined => readOr(() => {
       const there: BimElement[] = [], p = middleOf(s);
@@ -1801,14 +1825,14 @@ function sortSlabs(elements: Elements, slabs: readonly Floor[], shapeless: reado
     }
     const leastMm2 = new Map(inDoubt.length > 0 ? slabs.flatMap((s) => { const areaMm2 = leastFloor(s); return areaMm2 > 0 ? [[s.slab, areaMm2] as const] : []; }) : []);
     let all: FloorInDoubt["because"] | undefined;
-    const everything = (): FloorInDoubt["because"] => (all ??= [...new Set([...lost.map((o) => o.slab), ...uses.flatMap((use) => use.damaged ?? [])])]);
+    const everything = (): FloorInDoubt["because"] => (all ??= [...new Set([...overhead, ...lost.map((o) => o.slab), ...uses.flatMap((use) => use.damaged ?? [])])]);
     const links = !hidden ? [] : slabs.filter((s) => !s.damaged && !isSurelyUsed(s)).map((s) => readOr(() => linkOf(s), { slab: s.slab, because: everything(), ...ANYTHING }));
     const damagedRooms = uses.flatMap(({ damaged: el, stored }) => (el ? [{ el, leastMm2: leastAreaOf(stored) }] : []));
     return { inDoubt, links, damagedRooms, surelyUsed: new Set(slabs.filter(isSurelyUsed).map((s) => s.slab)), leastMm2, sureRoofs: new Set(links.length > 0 ? lost.filter(isSureRoof).map((o) => o.slab) : []) };
   };
   // What is only looked at because something is damaged must never stop the sort. When it can't be worked out, every slab that isn't damaged is in doubt.
   const unknown = (): ReturnType<typeof doubts> => {
-    const because = [...new Set([...shapeless, ...slabs.filter((s) => s.damaged).map((s) => s.slab), ...uses.flatMap((use) => use.damaged ?? [])])], sound = because.length > 0 ? slabs.filter((s) => !s.damaged) : [];
+    const because = [...new Set([...shapeless, ...slabs.filter((s) => s.damaged).map((s) => s.slab), ...damagedSlabs(), ...uses.flatMap((use) => use.damaged ?? [])])], sound = because.length > 0 ? slabs.filter((s) => !s.damaged) : [];
     return {
       inDoubt: sound.flatMap((s) => { const kind = sortedAs.get(s); return kind ? [{ slab: s.slab, maybe: kind === "pad" ? "floor" as const : "roof" as const, because }] : []; }),
       links: sound.map((s) => ({ slab: s.slab, because, ...ANYTHING })),

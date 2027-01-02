@@ -2919,3 +2919,33 @@ it.each([["booths", 1_953_649.7], ["stepped walls", 923_051], ["empty rooms", 1_
   expect(performance.now() - start).toBeLessThan(10_000);
   expect(found.totalGfaSqFt).toBe(totalGfaSqFt);
 }, 90_000);
+
+it("takes no long time over a tall office full of parts when its sloped ground slab loses a corner", () => {
+  const plan = build(slab("s", [0, 0], [40_000, 40_000]), wall("w", at(0, 0), at(40_000, 0), 3_000)), { s, w, L1, ...rest } = plan.elements, els: Record<string, unknown> = { ...rest };
+  const shell = box([0, 0], [40_000, 40_000]), core = box([15_000, 15_000], [25_000, 25_000]);
+  for (let i = 0; i <= 80; i++) {
+    const levelId = i === 0 ? "L1" : i === 1 ? "L2" : `F${i}`, partition = { level: levelId };
+    els[levelId] = { ...L1, id: levelId, name: levelId, elevationMm: i * 3_800 };
+    els[`s${i}`] = { ...s, id: `s${i}`, partition, outline: i === 0 ? [...shell.slice(0, 2), null, ...shell.slice(3)] : shell, placement: { kind: "area", levelId, outline: shell, offsetMm: 0, vertical: "top", ...(i === 0 ? { slope: { directionDeg: 0, rise: 0.015 } } : {}) } };
+    if (i === 80) break;
+    for (const [k, ring] of [shell, core].entries()) for (const [j, start] of ring.entries()) {
+      const id = `wall-${i}-${k}-${j}`, end = ring[(j + 1) % 4];
+      els[id] = { ...w, id, partition, start, end, placement: { kind: "line", levelId, start, end, startOffsetMm: 0, endOffsetMm: 0 } };
+    }
+    for (let j = 0; j < 2_300; j++) { const id = `part-${i}-${j}`; els[id] = { kind: "part", id, version: 1, authoredRev: {}, partition, classId: "fixture", levelId, typeId: "fixtureType", mark: id, offsetMm: 0, rotationDeg: 0, values: {}, position: at((j % 50) * 800 + 100, Math.floor(j / 50) * 800 + 100) }; }
+  }
+  const start = performance.now(), found = withPackSet(SET, () => evaluateSiteStatistics({ ...plan, elements: els as ModelState["elements"] }, limits));
+  expect(performance.now() - start).toBeLessThan(10_000);
+  expect(found.totalGfaSqFt).toBe(1_360_558.3);
+}, 90_000);
+
+it("leaves a floor area failure open for a damaged roof, also in a hall with so many panels that not each can be worked out", () => {
+  const plan = build(slab("low", [0, 42_000], [10_000, 52_000]), room("rm", [500, 42_500], [9_500, 51_500]), slab("deck", [0, 42_000], [10_000, 52_000], { levelId: "L2" }), slab("roof", [0, 42_000], [10_000, 52_000], { levelId: "L2", offsetMm: 3_000 }));
+  const els: Record<string, unknown> = { ...plan.elements };
+  for (let j = 0; j < 2_500; j++) { const x = -50_000 + (j % 50) * 2_000, y = -60_000 + Math.floor(j / 50) * 2_000, id = `s${j}`, outline = box([x, y], [x + 2_000, y + 2_000]); els[id] = { ...plan.elements.low, id, outline, placement: { kind: "area", levelId: "L1", outline, offsetMm: 0, vertical: "top" } }; }
+  const statsOf = (outline: unknown) => withPackSet(SET, () => evaluateSiteStatistics({ ...plan, elements: { ...els, roof: { ...plan.elements.roof, role: "roof", outline } } as ModelState["elements"] }, { ...limits, maxFar: 10_150 / 14_400 }));
+  const strip = box([0, 42_000], [10_000, 44_000]);
+  expect(statsOf(strip)).toMatchObject({ passFar: true, scope: { far: true } });
+  // The older placement still covers the deck, so that counts as a floor until the roof is redrawn.
+  expect(statsOf([...strip.slice(0, 3), null])).toMatchObject({ passFar: false, scope: { far: false }, unmeasured: [{ id: "roof" }] });
+}, 90_000);
