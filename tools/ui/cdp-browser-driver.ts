@@ -591,6 +591,11 @@ export interface CdpBrowserDriver {
   navigate(url: string, options?: NavigateOptions): Promise<ControllerNavigationOutcome>;
   readTrustedOrigin(): Promise<TrustedOriginVerificationResult>;
   captureViewSnapshot(): Promise<ViewSnapshot>;
+  /**
+   * The page's accessibility tree, as `Accessibility.getFullAXTree` returns it, read only after the same
+   * trusted-origin check as a view snapshot. It is not checked here: the caller parses it where it comes in.
+   */
+  readAccessibilityTree(): Promise<unknown>;
   isViewTokenFresh(viewToken: string): boolean;
   clickAt(x: number, y: number): Promise<void>;
   annotateTraceScreenshot(input: {
@@ -1577,6 +1582,14 @@ export async function createCdpBrowserDriver(
         screenshotBase64: screenshotData.data,
         capturedAt,
       });
+    },
+
+    async readAccessibilityTree(): Promise<unknown> {
+      const originCheck = await driver.readTrustedOrigin();
+      if (!originCheck.ok) {
+        throw new BrowserDriverGuardError(originCheck.code, originCheck.message);
+      }
+      return transport.send("Accessibility.getFullAXTree", {}, activeSessionId);
     },
 
     isViewTokenFresh(viewToken: string): boolean {

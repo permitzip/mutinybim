@@ -134,6 +134,8 @@ class MockCdpTransport implements CdpTransport {
       }
       case "Page.captureScreenshot":
         return { data: Buffer.from("fake-png-bytes").toString("base64") };
+      case "Accessibility.getFullAXTree":
+        return { nodes: [{ nodeId: "1", ignored: false, role: { type: "role", value: "button" }, name: { type: "computedString", value: "Save" } }] };
       default:
         return {};
     }
@@ -504,6 +506,30 @@ describe("cdp-browser-driver: unit tests with mocked CDP transport (#3508)", () 
       expect(spoofRes.code).toBe("origin_spoof_detected");
       expect(spoofRes.spoofDetected).toBe(true);
     }
+
+    await driver.close();
+  });
+
+  it("reads the accessibility tree on the active session only after the trusted-origin check (#3530)", async () => {
+    const transport = new MockCdpTransport();
+    const driver = await createCdpBrowserDriver({
+      transport,
+      allowedHosts: DEFAULT_ALLOW_LIST,
+      clock: () => FIXED_TIME,
+    });
+
+    const tree = await driver.readAccessibilityTree();
+    expect(tree).toEqual({ nodes: [expect.objectContaining({ nodeId: "1", role: { type: "role", value: "button" } })] });
+    const methods = transport.sent.map((c) => c.method);
+    const treeAt = methods.lastIndexOf("Accessibility.getFullAXTree");
+    expect(treeAt).toBeGreaterThan(methods.lastIndexOf("Runtime.evaluate"));
+    expect(transport.sent[treeAt]?.sessionId).toBe("session-target-main");
+
+    // A spoofed origin refuses the read, and the tree is never asked for.
+    transport.isolatedWorldOrigin = "http://127.0.0.1:9999";
+    const reads = methods.filter((m) => m === "Accessibility.getFullAXTree").length;
+    await expect(driver.readAccessibilityTree()).rejects.toMatchObject({ code: "origin_spoof_detected" });
+    expect(transport.sent.filter((c) => c.method === "Accessibility.getFullAXTree")).toHaveLength(reads);
 
     await driver.close();
   });
