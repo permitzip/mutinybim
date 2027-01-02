@@ -5,7 +5,7 @@ import { necRulesFor, necRuleSets } from "../calc/aggregation-rules";
 import { distributionOf } from "../connections/systems";
 import { sizeCircuitInput } from "../calc/size-circuit";
 import { equipmentGround } from "../calc/nec";
-import { electricalLinkDesign } from "../catalog/feeder-types";
+import { electricalLinkDesign, unreadableConductorOverride } from "../catalog/feeder-types";
 import { readModelElectricalCodeRecord } from "../connections/recorded-code";
 
 // A panel may have a schedule edition even before the project's Code Study.
@@ -47,6 +47,7 @@ export function branchWireForVoltageDrop(model: ModelState, link: ServiceLink, p
   if (!output) return { refused: "Include the source equipment and its type with a readable output voltage." };
   if (!sizeCircuitInput.shape.voltage_v.safeParse(output.lineToLine).success) return { refused: "Check this branch separately. Circuit sizing only covers systems up to 1000 V." };
   const design = electricalLinkDesign(link);
+  if (unreadableConductorOverride(link) !== undefined) return { refused: "Check the existing conductors before changing wire." };
   const old = design?.conductors;
   if (old?.groundRole === "ssbj") return { refused: "A supply-side bonding jumper cannot be sized as an equipment grounding conductor." };
   if (design?.feederType || (old && old.sets !== 1)) return { refused: "Check the ground separately for a wire type or parallel sets." };

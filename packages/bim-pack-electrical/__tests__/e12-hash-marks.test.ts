@@ -10,7 +10,7 @@
  *
  * On round 11's code there were no hash marks.
  */
-import { withUpgradePolicy, type ModelState, type PartInstance, type Primitive, type Vec2, type ViewElement } from "@permitzip/bim-kernel";
+import { readModelSnapshot, withUpgradePolicy, type ModelState, type PartInstance, type Primitive, type Vec2, type ViewElement } from "@permitzip/bim-kernel";
 import { circuitConductorMarks, drawCircuitGraphics, resolveCircuitGraphics } from "@permitzip/bim-pack-electrical";
 import { Building } from "../../bim-kernel/__tests__/fixtures/electrical-building";
 
@@ -64,7 +64,13 @@ describe("e12: wire hash marks on home runs", () => {
     b.ok({ type: "save_catalog_entry", entry: { type: "feeder_type", mark: "B20N", ratingA: 20, poles: 2, conductors: { ...wire, neutralSize: "12" }, insulation: "THHN", conduit: null, conduitBelowGrade: null, description: "" } });
     expect(marks({ conductors: wire })).toEqual(["hot", "hot"]);
     expect(marks({ conductors: { ...wire, neutralSize: "12" } })).toEqual(["hot", "hot", "neutral"]);
+    const legacy = { ...wire, neutralSize: "12        AWG" };
+    expect(marks({ conductors: legacy })).toEqual(["hot", "hot", "neutral"]);
+    expect(marks({ conductors: { sets: 1, phaseSize: "12", neutralSize: "12" } })).toEqual(["hot", "hot", "neutral"]);
     expect(marks({ feederType: "B20N" })).toEqual(["hot", "hot", "neutral"]);
+    b.head = readModelSnapshot(JSON.stringify(b.head, (_key, value) => value?.mark === "B20N"
+      ? { ...value, conductors: { ...legacy, neutralCount: 0 } } : value), "legacy feeder type");
+    expect(circuitConductorMarks(b.head, "c2", "hots_neutral")).toEqual(["hot", "hot", "neutral"]);
     for (const unreadable of [{}, true, " "]) expect(marks({ conductors: { ...wire, neutralSize: unreadable } })).toEqual(["hot", "hot"]);
   });
 

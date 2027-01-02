@@ -128,7 +128,8 @@ export function geometricRunLengthM(elements: Elements, link: ServiceLink): numb
 function hots(elements: Elements, link: ServiceLink): number {
   const built = linkConstruction(elements, link);
   if (link.source.positions.length > 0) return link.source.positions.length;
-  if (built.feederType?.poles) return built.feederType.poles;
+  const type = built.feederType ?? built.damagedType;
+  if (type?.poles) return type.poles;
   let maxPoles = 0;
   for (const m of link.members) {
     const member = elements[m.elementId];
@@ -142,8 +143,8 @@ function hots(elements: Elements, link: ServiceLink): number {
 }
 
 function effectiveConductors(elements: Elements, link: ServiceLink): ConductorSet | null {
-  const explicit = linkConstruction(elements, link).conductors;
-  if (explicit) return explicit;
+  const built = linkConstruction(elements, link);
+  if (built.conductors || built.conductorsFrom === "unreadable") return built.conductors;
   if (link.role !== "branch" || isSpareBranch(link)) return null;
   const ratingA = electricalLinkDesign(link)?.ratingA;
   if (ratingA === undefined || !Number.isFinite(ratingA) || ratingA <= 0) return null;

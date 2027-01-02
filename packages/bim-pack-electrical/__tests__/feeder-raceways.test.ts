@@ -208,6 +208,33 @@ describe("project feeder raceway coordination", () => {
     });
   });
 
+  it("keeps a below-grade size conflict when the product is unreadable", () => {
+    const b = site();
+    const id = run(b, 2);
+    withUpgradePolicy(() => true, () => b.ok({ type: "set_element_values", elementIds: [id], values: { "electrical.raceway_grade": "below" } }));
+    const row = b.el("etype:feeder:F225");
+    if (row.kind !== "service_catalog") throw Error("Missing feeder type");
+    const entry = { ...F225, conduitBelowGrade: { type: "", tradeSize: "3" } };
+    b.head = { ...b.head, elements: { ...b.head.elements, [row.id]: { ...row, entry } } };
+    expect(check(b.head, 2.5).find(f => f.elementIds.includes("f-h1"))?.message).toMatch(/Cannot verify.*2.5/);
+    storedLink(b, "f-h1", { realizedBy: [id] });
+    expect(check(b.head)[0]?.message).toMatch(/Conflict.*2 in EMT below.*3 in below/);
+  });
+
+  it("checks recorded parallel sets even if material is missing and reports an unreadable count", () => {
+    const b = site();
+    const id = run(b, 2);
+    const verify = (sets: unknown) => {
+      const conductors = { sets, phaseSize: "350", groundSize: "1/0", groundRole: "ssbj" };
+      storedLink(b, "f-h1", { realizedBy: [id], design: { electrical: { feederType: "F225", conductors } } });
+      return check(b.head).find(f => f.elementIds.includes("f-h1"))?.message;
+    };
+    expect(verify(3)).toContain("Cannot verify 3 parallel sets.");
+    expect(verify("3")).toContain("Cannot verify the conductor set count.");
+    expect(check(b.head)).toMatchObject([{ ruleVersion: "2" }]);
+    expect(verify(1)).toBeUndefined();
+  });
+
   it("keeps parallel sets unresolved and flags stale or unreadable segment declarations", () => {
     const b = site({ conductors: { ...F225.conductors, sets: 2 }, conduitBelowGrade: { type: "pvc80", tradeSize: "2" } });
     const id = run(b, 2);

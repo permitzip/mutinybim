@@ -6,7 +6,7 @@ import {
 } from "@permitzip/bim-kernel";
 import type { PackReadDef, PackReadScope } from "@permitzip/bim-kernel/packs";
 import { modelCodeOutsideNec } from "../connections/recorded-code";
-import { electricalLinkDesign, linkConstruction } from "../catalog/feeder-types";
+import { electricalLinkDesign, linkConstruction, unreadableConductorOverride } from "../catalog/feeder-types";
 import { PVC_SCHEDULE } from "../conduit/installation";
 import { conduitProduct, conduitTradeSize } from "../conduit/products";
 import { adjustmentFactor, conductorAmpacity, installedConduitFill, protection, type FillConductor } from "./nec";
@@ -44,8 +44,12 @@ export function recordedNec(elements: Elements): NecEdition | null {
  * which parallel set, shared neutral or shared ground occupies a raceway. */
 function inventory(elements: Elements, link: ServiceLink): FillConductor[] | string {
   if (linkAdapterId(link) !== "electrical" || link.trade !== "electrical" || !isKnownServiceRole(link.role)) return "The assignment is not an electrical circuit or feeder.";
-  const { conductors, conductorsFrom, feederType } = linkConstruction(elements, link);
+  const built = linkConstruction(elements, link);
+  const feederType = built.feederType ?? built.damagedType;
+  const conductors = built.conductors ?? built.partial;
   if (!conductors) return "The assigned link has no conductor inventory.";
+  if (conductors.sets === undefined) return "Confirm the conductor set count.";
+  if (conductors.groundRole === null) return "Confirm the ground role.";
   if (conductors.sets !== 1) return "Parallel sets need explicit allocation to individual raceways.";
   const positions = link.source.positions;
   if (!positions.length || positions.length > 3 || positions.some((p) => !Number.isSafeInteger(p) || p < 1) || new Set(positions).size !== positions.length) return "Breaker positions are missing or ambiguous.";
@@ -59,7 +63,8 @@ function inventory(elements: Elements, link: ServiceLink): FillConductor[] | str
   const ground = size(conductors.groundSize);
   // Only the catalog set can declare absence. An override replaces the entire
   // set, and old or imported snapshots may not have passed the current writer.
-  const declared = conductorsFrom === "feeder_type" ? feederType.conductors.neutralCount : undefined;
+  const declared = built.conductorsFrom === "feeder_type" ? feederType.conductors?.neutralCount
+    : unreadableConductorOverride(link) ? undefined : built.partial?.neutralCount;
   if (declared !== undefined && (declared !== 0 || positions.length === 1 || conductors.neutralSize !== undefined)) {
     return "Check the zero-neutral declaration against the pole count and neutral size.";
   }
@@ -107,7 +112,8 @@ function installedAmpacity(elements: Elements, nec: NecEdition, thermal: Thermal
   const links = sets.map(({ link, wires }) => {
     const linkId = link.id;
     const breakerA = electricalLinkDesign(link)?.ratingA;
-    const metal = linkConstruction(elements, link).conductors?.material;
+    const built = linkConstruction(elements, link);
+    const metal = (built.conductors ?? built.partial)?.material;
     if (!breakerA || breakerA <= 0 || (metal !== "cu" && metal !== "al")) {
       return { linkId, status: "unverified" as const, reason: "Confirm the link trip rating and conductor material." };
     }

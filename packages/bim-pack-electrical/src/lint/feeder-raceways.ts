@@ -35,7 +35,7 @@ function specification(raceway: FeederRaceway | null) {
 type Specification = ReturnType<typeof specification>;
 
 /** A realization says only which segments. Neither position, size nor count proves a grade, parallel set or complete route. */
-function compare(run: RunSegment, specs: readonly Specification[], sets: number): string | null {
+function compare(run: RunSegment, specs: readonly Specification[], sets: number | undefined): string | null {
   const size = run.size;
   if (run.domain !== "conduit" || size.shape !== "conduit" || conduitProduct(size.conduitType)?.isCable) {
     return "Cannot verify the linked segment as a raceway.";
@@ -60,7 +60,8 @@ function compare(run: RunSegment, specs: readonly Specification[], sets: number)
   }
   const gaps: string[] = [];
   if (applicable.length > 1) gaps.push("above/below grade");
-  if (sets > 1) gaps.push(`${sets} parallel sets`);
+  if (sets === undefined) gaps.push("the conductor set count");
+  else if (sets > 1) gaps.push(`${sets} parallel sets`);
   if (!schedule && matches.some((s) => s.schedule)) gaps.push("PVC schedule");
   if (inches === null || matches.some((s) => s.inches === null || !s.family)) gaps.push("trade size or product");
   return gaps.length ? `Cannot verify ${gaps.join(", ")}.` : null;
@@ -73,8 +74,10 @@ function checkFeeder(ctx: RuleContext, link: ServiceLink) {
   if (!required && !ids.length) return;
 
   const { elements } = ctx.model;
-  const { feederType, missingFeederType, conductors } = linkConstruction(elements, link);
-  const sets = conductors?.sets ?? 1;
+  const built = linkConstruction(elements, link);
+  const { missingFeederType, conductors, partial } = built;
+  const feederType = built.feederType ?? built.damagedType;
+  const sets = partial ? partial.sets : conductors?.sets ?? 1;
   const above = specification(feederType?.conduit ?? null);
   const below = feederType?.conduitBelowGrade ? specification(feederType.conduitBelowGrade) : above;
   const same = above === below || (above.inches !== null && above.inches === below.inches && above.family !== null &&
@@ -111,7 +114,7 @@ function checkFeeder(ctx: RuleContext, link: ServiceLink) {
 
 /** Project coordination only. A quiet result means no discrepancy was found on the named segments. */
 export const feederRacewayRule = {
-  id: RULE, version: 1, pack: "electrical", severity: "warning",
+  id: RULE, version: 2, pack: "electrical", severity: "warning",
   title: "Feeder raceway missing, inconsistent with the schedule or unverified",
   scope: "element", kinds: ["service_link"], reads: ["service_catalog", "run_segment"],
   params,

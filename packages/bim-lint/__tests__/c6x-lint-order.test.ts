@@ -253,8 +253,8 @@ describe("c6x-lint-order", () => {
     const conduit: readonly Row[] = [
       ["conduit-bend-radius", "error", "electrical", 1, undefined, "Conduit or SE cable bend radius below minimum or unverifiable"],
       ["conduit-size-unlisted", "warning", "electrical", 1, undefined, "Conduit or SE cable segment uses an unlisted trade size"],
-      ["conduit-fill", "warning", "electrical", 1, ["service_link", "service_catalog", "determination"], "Assigned conduit exceeds its fill limit or cannot be verified"],
-      ["conduit-ampacity-adjustment", "warning", "electrical", 1, ["service_link", "service_catalog", "determination"], "Assigned conduit needs conductor adjustment or neutral review"],
+      ["conduit-fill", "warning", "electrical", 2, ["service_link", "service_catalog", "determination"], "Assigned conduit exceeds its fill limit or cannot be verified"],
+      ["conduit-ampacity-adjustment", "warning", "electrical", 2, ["service_link", "service_catalog", "determination"], "Assigned conduit needs conductor adjustment or neutral review"],
     ];
     // Pin terminal demand, closed linked faces and the full dedicated footprint
     // without changing the historical fixture or relaxing the other fields.
@@ -307,7 +307,7 @@ describe("c6x-lint-order", () => {
     const symbolReview: Row = ["electrical-plan-symbol-review", "warning", "placement", 2, undefined, "A wall outlet resembling a floor box, a boxed disconnect label or a fixture drawn over a downlight"];
     const controlHost: Row = ["wall-control-host", "warning", "placement", 1, undefined, "A wall lighting control with no attached host"];
     const wallHost: Row = ["wall-receptacle-host", "warning", "placement", 1, undefined, "A wall receptacle with no attached host"];
-    const wireReview: Row = ["branch-wire-review", "warning", "electrical", 1, ["determination", "part", "part_type"], "Branch conductors differ from project defaults or exceed the voltage drop target"];
+    const wireReview: Row = ["branch-wire-review", "warning", "electrical", 2, ["determination", "part", "part_type", "service_catalog"], "Branch conductors differ from project defaults or exceed the voltage drop target"];
     const ranked = [...expected.slice(0, firstLoad), planSymbol, symbolReview, wallHost, controlHost, ...conduit, ...expected.slice(firstLoad).flatMap((row) => row[0] === "load-voltage-mismatch" ? [row, wireReview] : [row])];
     expect(now).toEqual(ranked.flatMap((row) => row[0] === "makeup-air-tempering-unknown" ? [row, ...controls] : row[0] === "no-host" ? [row, slabOpening] : [row]));
     expect(activeLintRules().filter((r) => conduit.some(([id]) => r.id === id)).map(lintRuleRank)).toEqual([650, 650, 650, 650]);

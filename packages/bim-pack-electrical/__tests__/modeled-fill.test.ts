@@ -138,9 +138,19 @@ describe("fill of a shared physical raceway", () => {
     const engine = new LintEngine([...conduitRules]);
     engine.build(shared, []);
     const warnings = () => engine.check({ config: DEFAULT_LINT_CONFIG }).filter((f) => f.rule === "conduit-ampacity-adjustment");
-    expect(warnings()).toMatchObject([{ elementIds: [id], message: expect.stringMatching(/4 current-carrying.*80%/) }]);
+    expect(warnings()).toMatchObject([{ elementIds: [id], ruleVersion: "2", message: expect.stringMatching(/4 current-carrying.*80%/) }]);
     engine.advance({ ...model, elements: { ...model.elements, c3: { ...c3, realizedBy: [] } } }, [c3.id]);
     expect(warnings()).toHaveLength(0);
+  });
+
+  it.each([{ neutralSize: "14        AWG" }, { phaseSize: "10        AWG" }, { groundSize: "10        AWG" }])("keeps the installed trip warning with a legacy size %j", size => {
+    const { model, c3 } = fixture();
+    const conductors = { ...conductorSet("10"), neutralSize: "14", ...size };
+    const link = { ...c3, electrical: { feederType: "LT", ratingA: 20, conductors } };
+    const read = conduitFillReader({ elements: { ...model.elements, c3: link } });
+    expect(read(id, { ambientC: 30, terminalC: 60 })).toMatchObject({
+      ampacity: { links: [{}, { linkId: "c3", status: "review_trip", paths: [{}, { role: "neutral", allowableA: 15, deficitA: 5 }] }] },
+    });
   });
 
   it("compares installed paths with explicit trips only on request and keeps the grouping warning", () => {
@@ -223,7 +233,7 @@ describe("fill of a shared physical raceway", () => {
     const engine = new LintEngine([...conduitRules]);
     engine.build(model(), []);
     const findings = () => engine.check({ config: DEFAULT_LINT_CONFIG }).filter(f => ["conduit-fill", "conduit-ampacity-adjustment"].includes(f.rule));
-    expect(findings()).toMatchObject([{ rule: "conduit-fill" }]);
+    expect(findings()).toMatchObject([{ rule: "conduit-fill", ruleVersion: "2" }]);
     const change = b.ok({ type: "save_catalog_entry", entry: { ...type, conductors: { ...wires, neutralCount: 0 } } });
     const result = read();
     expect(result).toMatchObject({ status: "within_limit", conductors: poles + 1, phaseOnlyLinkIds: ["branch"],
@@ -302,7 +312,9 @@ describe("fill of a shared physical raceway", () => {
     // Bypass the writer as an older or damaged snapshot could.
     const catalog = b.el("etype:feeder:F100T");
     if (catalog.kind !== "service_catalog") throw new Error("fixture");
-    for (const patch of [{ neutralSize: "10" }, { neutralCount: 2 }, { groundSize: "" }]) {
+    const invalidSize = { ...wires };
+    Reflect.set(invalidSize, "neutralSize", 10);
+    for (const patch of [{ neutralSize: "10" }, invalidSize, { neutralCount: 2 }, { groundSize: "" }]) {
       const corrupt = { ...catalog, entry: { ...type, conductors: { ...wires, ...patch } } };
       const result = conduitFillReader({ elements: { ...elements, [catalog.id]: corrupt } })(id);
       expect(result).toMatchObject({ status: "unverified", adjustment: { status: "unverified" } });
@@ -328,6 +340,32 @@ describe("fill of a shared physical raceway", () => {
     expect(engine.check({ config: DEFAULT_LINT_CONFIG })).toContainEqual(expect.objectContaining({
       rule: "conduit-ampacity-adjustment", message: expect.stringMatching(/neutral.*3.*4/i),
     }));
+  });
+
+  it("keeps a conflicting neutral declaration visible to fill even when the type rating is unreadable", () => {
+    const { model, c1, c3 } = fixture();
+    const catalog = model.elements["etype:feeder:LT"];
+    if (catalog?.kind !== "service_catalog") throw new Error("Missing lighting type");
+    const damaged = { ...catalog, entry: { ...entry, conductors: { ...conductorSet("12"), neutralCount: 0 as const } } };
+    Reflect.set(damaged.entry, "ratingA", "20");
+    const elements = { ...model.elements, [catalog.id]: damaged };
+    const result = conduitFillReader({ elements })(id);
+    expect(result).toMatchObject({ status: "unverified", reason: expect.stringContaining("zero-neutral") });
+    expect(result).not.toHaveProperty("areaIn2");
+    const override = { feederType: "LT", conductors: conductorSet("12") };
+    const separate = { ...elements, c1: { ...c1, electrical: override }, c3: { ...c3, electrical: override } };
+    expect(conduitFillReader({ elements: separate })(id)).toMatchObject({ status: "within_limit", conductors: 6 });
+  });
+
+  it("retains the recorded conduit and insulation when only catalog wire is damaged", () => {
+    const { model, c1, c3 } = fixture();
+    const catalog = model.elements["etype:feeder:LT"];
+    if (catalog?.kind !== "service_catalog") throw new Error("Missing lighting type");
+    const override = { feederType: "LT", conductors: conductorSet("10") };
+    const damaged = { ...catalog, entry: { ...entry, conductors: { ...entry.conductors } } };
+    Reflect.set(damaged.entry.conductors, "material", null);
+    const elements = { ...model.elements, [catalog.id]: damaged, c1: { ...c1, electrical: override }, c3: { ...c3, electrical: override } };
+    expect(conduitFillReader({ elements })(id)).toMatchObject({ status: "over_limit", conductors: 6, allowedIn2: 0.122 });
   });
 
   it("counts each circuit once per segment, respects link overrides and reevaluates resizes", () => {
@@ -598,6 +636,20 @@ describe("fill of a shared physical raceway", () => {
       expect(limit).toMatchObject({ ordinaryScreen: { comparison: "above_ordinary_limit", exceptionApplied: false } });
       expect(check(origin, 609.601).status).toBe("over_limit");
     }
+  });
+
+  it("keeps fill independent of missing metal and refuses an unknown ground role", () => {
+    const { model, c3 } = fixture();
+    const read = (groundRole: string) => {
+      const conductors = { sets: 1, phaseSize: "12", neutralSize: "12", groundSize: "12", groundRole };
+      const design = { electrical: { ratingA: 20, feederType: "LT", conductors } };
+      return conduitFillReader({ elements: { ...model.elements, c3: { ...c3, design } } })(id, { ambientC: 30, terminalC: 60 });
+    };
+    expect(read("ssbj")).toMatchObject({
+      status: "within_limit", conductors: 6, areaIn2: expect.closeTo(3 * (0.0211 + 0.0133), 4),
+      ampacity: { links: [{}, { linkId: "c3", status: "unverified", reason: expect.stringMatching(/material/) }] },
+    });
+    expect(read("future")).toMatchObject({ status: "unverified", reason: expect.stringMatching(/ground role/i) });
   });
 
   it("does not issue a partial number on incomplete inventory, parallel sets, exceptions or missing table rows", () => {

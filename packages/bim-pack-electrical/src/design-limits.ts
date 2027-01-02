@@ -140,7 +140,8 @@ function reading(label: string, fraction: number | null, target: CapacityTarget,
 }
 
 /** A panel's spare capacity: what is left of the rating that limits it, as a share of that rating ("Spare capacity: 31 % (target 25 %)"). */
-export function spareCapacityReading(capacity: { readonly limitA: number | null; readonly headroomA: number | null }, sources: DesignLimitSources = {}): CapacityReading {
+export function spareCapacityReading(capacity: { readonly limitA: number | null; readonly headroomA: number | null; readonly unverifiedConductors?: boolean }, sources: DesignLimitSources = {}): CapacityReading {
+  if (capacity.unverifiedConductors) return reading("Spare capacity", null, panelSpareTarget(sources), "verify the feeder conductors");
   const ok = capacity.limitA !== null && capacity.limitA > 0 && capacity.headroomA !== null;
   return reading("Spare capacity", ok ? (capacity.headroomA ?? 0) / (capacity.limitA ?? 1) : null, panelSpareTarget(sources), "no rating to measure against");
 }

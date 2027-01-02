@@ -1,7 +1,8 @@
 /** @jest-environment node */
-import { feederCellEdit, feederTypeField, feederTypeOf, type FeederTypeEntry } from "@permitzip/bim-pack-electrical";
-import { builtinFormTemplate, evaluateFormSchedule, fieldText } from "@permitzip/bim-kernel";
+import { CONNECTED_LOAD_ONLY, electricalCatalog, ElectricalLoadEngine, feederCellEdit, feederTypeByMark, feederTypeField, feederTypeInfoOf, feederTypeOf, planEditCircuit, type FeederTypeEntry } from "@permitzip/bim-pack-electrical";
+import { builtinFormTemplate, evaluateFormSchedule, fieldText, measureElement, withUpgradePolicy } from "@permitzip/bim-kernel";
 import { referenceDistribution } from "../../bim-kernel/__tests__/fixtures/electrical-building";
+import { linkConstruction } from "../src/catalog";
 
 const type: FeederTypeEntry = {
   type: "feeder_type", mark: "F225", poles: 3, ratingA: 225, description: "Distribution",
@@ -35,6 +36,79 @@ describe("feeder schedule cells", () => {
     expect(cell("feeders")).toBeNull();
     expect(cell("breaker")).toBeNull();
     expect(feederCellEdit(b.head.elements, "F100T", "mark")).toBeNull();
+  });
+
+  it.each([false, true])("does not borrow the linked feeder's poles for a damaged catalog count (phase only: %s)", phaseOnly => {
+    const { b } = fixture(phaseOnly ? { ...type, conductors: { sets: 1, phaseSize: "250", material: "cu", neutralCount: 0 } } : type);
+    b.ok({ type: "edit_service_link", linkId: "f-h1", electrical: { feederType: "F225" } });
+    const catalog = b.el("etype:feeder:F225");
+    if (catalog.kind !== "service_catalog") throw new Error("Expected F225");
+    const broken = { ...catalog, entry: { ...catalog.entry } };
+    Object.assign(broken.entry, { poles: 4 });
+    const elements = { ...b.head.elements, [catalog.id]: broken };
+    expect(feederTypeInfoOf(elements, "F225").conductors).toBeNull();
+    expect(feederTypeField(elements, "F225", "conductors").text).toBe("Check feeder poles");
+  });
+
+  it("reserves a damaged type in the catalog and keeps its raceways without borrowing a link's wire", () => {
+    const { b } = fixture();
+    b.ok({ type: "edit_service_link", linkId: "f-h1", electrical: { ratingA: 200, feederType: "F225", conductors: { ...type.conductors, sets: 1 } } });
+    const catalog = b.el("etype:feeder:F225");
+    if (catalog.kind !== "service_catalog") throw new Error("Expected F225");
+    const entry = { ...type, conductors: { ...type.conductors, sets: 0 } };
+    const model = { ...b.head, elements: { ...b.head.elements, [catalog.id]: { ...catalog, entry } } };
+    const row = feederTypeByMark(model.elements, "F225");
+    expect(row).toMatchObject({ from: "catalog", description: "Distribution", conduitAboveGrade: "2-1/2 in EMT", conduitBelowGrade: "3 in PVC Sch 80" });
+    expect(row?.conductors).toBeUndefined();
+    expect(feederTypeInfoOf(model.elements, "F225")).toEqual({
+      mark: "F225", conductors: null, conduitAboveGrade: row?.conduitAboveGrade, conduitBelowGrade: row?.conduitBelowGrade,
+    });
+    expect(electricalCatalog(model, "feeder_types")).toMatchObject({ unreadable_feeder_marks: ["F225"] });
+    const report = new ElectricalLoadEngine(CONNECTED_LOAD_ONLY).report(model, "h1");
+    expect(report?.findings.map(f => f.kind)).toEqual(expect.arrayContaining(["missing_feeder_type", "feeder_type_mismatch"]));
+  });
+
+  it.each([{ basis: { source: "imported", text: "legacy", cite: [] } }, { ratingA: "225" }, { conduitBelowGrade: { type: "PVC", tradeSize: "" } }, { conduitBelowGrade: "bad" }])(
+    "keeps the catalog wire separate from an override when another field is unreadable (%j)", damage => {
+      const { b } = fixture();
+      const before = b.el("f-h1");
+      b.ok({ type: "edit_service_link", linkId: "f-h1", electrical: { feederType: "F225", conductors: { ...type.conductors, sets: 1 } } });
+      const catalog = b.el("etype:feeder:F225");
+      if (catalog.kind !== "service_catalog") throw new Error("Expected F225");
+      const broken = { ...catalog, entry: { ...catalog.entry } };
+      Object.assign(broken.entry, damage);
+      const elements = { ...b.head.elements, [catalog.id]: broken };
+      expect(feederTypeByMark(elements, "F225")).toMatchObject({ from: "catalog", conductors: type.conductors, conduitAboveGrade: "2-1/2 in EMT" });
+      expect(feederTypeInfoOf(elements, "F225").conductors).toContain("4/0");
+      expect(feederTypeInfoOf(elements, "F225").conduitBelowGrade).not.toBe("");
+      expect(feederCellEdit(elements, "F225", "sets")).toBeNull();
+      expect(before.kind === "service_link" && linkConstruction(elements, before)).toMatchObject({ conductorsFrom: "feeder_type", conductors: type.conductors, damagedType: { conduit: type.conduit } });
+      const model = { ...b.head, elements };
+      const report = new ElectricalLoadEngine(CONNECTED_LOAD_ONLY).report(model, "h1");
+      expect(report?.findings.filter(f => f.kind === "feeder_type_mismatch")).toHaveLength(0);
+      const noOverride = { ...model, elements: { ...elements, "f-h1": before } };
+      expect(planEditCircuit(noOverride, "f-h1", { conductors: { ...type.conductors, phaseSize: "3/0" } }).ok).toBe(true);
+    },
+  );
+
+  it("prints verified schedule cells without printing a damaged neutral", () => {
+    const { b } = fixture();
+    const catalog = b.el("etype:feeder:F225");
+    if (catalog.kind !== "service_catalog") throw new Error("Expected F225");
+    const entry = { ...type, conductors: { ...type.conductors, neutralSize: "" } };
+    const elements = { ...b.head.elements, [catalog.id]: { ...catalog, entry } };
+    const field = (name: string) => feederTypeField(elements, type.mark, name).text;
+    expect(["material", "sets", "ground", "conductors"].map(field)).toEqual(["CU", "2", "#4", ""]);
+  });
+
+  it("reads the stored wire when a type's text does not meet current input limits", () => {
+    const { b } = fixture();
+    const catalog = b.el("etype:feeder:F225");
+    if (catalog.kind !== "service_catalog") throw new Error("Expected F225");
+    const entry = { ...type, insulation: "", description: "x".repeat(161), conduit: { type: "PVC Schedule 40", tradeSize: "2-1/2" } };
+    Reflect.deleteProperty(entry, "conduitBelowGrade");
+    const elements = { ...b.head.elements, [catalog.id]: { ...catalog, entry } };
+    expect(feederTypeOf(elements, "F225")).toMatchObject({ conductors: type.conductors, conduit: entry.conduit, conduitBelowGrade: null });
   });
 
   it("reads a feeder remarks column through the same field the editor writes", () => {
@@ -165,6 +239,58 @@ it("keeps switchboard conductors consistent with feeder types across edits and o
     conductors: { sets: 1, phaseSize: "4/0", neutralSize: "1", groundSize: "2", material: "cu" } } });
   expect(wire()).toBe("3#4/0, #1 N, #2 G");
   expect(field("material")).toBe("CU");
+});
+
+it("keeps the breaker and length but never substitutes catalog wire for a damaged override", () => {
+  const { b } = fixture();
+  const field = (path: string) => fieldText(b.head.elements, "f-h1", path, { rules: "nec-2023" });
+  const read = (conductors: unknown) => withUpgradePolicy(() => true, () => b.ok({
+    type: "edit_service_link", linkId: "f-h1",
+    design: { electrical: { ratingA: 200, lengthFt: 50, feederType: "F225", conductors } },
+  }));
+  read({ sets: 1, phaseSize: "8", material: "cu", groundRole: "egc" });
+  expect(field("wire_size")).toBe("#8");
+  expect(field("material")).toBe("CU");
+  expect(field("wire")).toBe("");
+  read({ sets: 1, phaseSize: "4/0" });
+  expect(field("conductors_chosen")).toBe("yes");
+  expect(field("wire_size")).toBe("#4/0");
+  expect(field("material")).toBe("");
+  expect(field("wire")).toBe("");
+  expect(field("breaker")).toBe("200A/3P");
+  expect(fieldText(b.head.elements, "h1", "supply.conductors")).toBe("");
+  expect(fieldText(b.head.elements, "h1", "supply.sets")).toBe("1");
+  const takeoff = measureElement(b.head.elements, b.el("f-h1"));
+  expect(takeoff?.sizeGroup).toBeNull();
+  expect(takeoff?.values["qto.conductor_length"]).toBeUndefined();
+  expect(takeoff?.values["qto.length"]).toBeCloseTo(15.24);
+  const engine = new ElectricalLoadEngine(CONNECTED_LOAD_ONLY);
+  expect(engine.report(b.head, "h1")?.supplyFrom).toMatchObject({ ratingA: 200, feederType: "F225", conductors: null });
+  expect(b.el("f-h1")).toMatchObject({ design: { electrical: { conductors: { sets: 1, phaseSize: "4/0" } } } });
+  expect(planEditCircuit(b.head, "f-h1", { conductors: type.conductors }).ok).toBe(false);
+  expect(planEditCircuit(b.head, "f-h1", { conductors: null }).ok).toBe(true);
+  read({ sets: 1, phaseSize: "350", material: "al", futureProperty: true });
+  expect(field("material")).toBe("AL");
+  expect(field("wire_size")).toBe("#350");
+  withUpgradePolicy(() => true, () => b.ok({ type: "edit_service_link", linkId: "f-h1", electrical: { conductors: null } }));
+  expect(field("material")).toBe("CU");
+  expect(field("wire_size")).toBe("#4/0");
+});
+
+it("shows assigned wire on a spare after a reset without inventing breaker wire", () => {
+  const { b } = fixture();
+  b.place("rtu", "mech3", { voltage: 460, load_va: 24_000, mca: 32, mocp: 40 });
+  b.ok({ type: "create_service_link", linkId: "spare", sourceId: "h1", members: [{ elementId: "rtu" }],
+    electrical: { ratingA: 40, feederType: "F225", lengthFt: 50, conductors: { sets: 1, material: "cu", phaseSize: "8" } } });
+  b.ok({ type: "remove_link_members", linkId: "spare", elementIds: ["rtu"] });
+  b.ok({ type: "edit_service_link", linkId: "spare", electrical: { conductors: null } });
+  const field = (name: string) => fieldText(b.head.elements, "spare", name, { rules: "nec-2023" });
+  expect(field("wire_size")).toBe("#4/0");
+  expect(field("wire")).toContain("4/0");
+  expect(measureElement(b.head.elements, b.el("spare"))?.sizeGroup).toBe("#4/0 CU");
+  b.ok({ type: "edit_service_link", linkId: "spare", electrical: { feederType: null } });
+  expect(field("wire_size")).toBe("");
+  expect(field("wire")).toBe("");
 });
 
 it("does not add a fourth conductor when the catalog leaves the neutral unrecorded", () => {

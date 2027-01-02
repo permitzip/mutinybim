@@ -3,8 +3,8 @@
 import { useState } from 'react'
 import { CircleAlert, Ruler, Save, Trash2, X } from 'lucide-react'
 import { CONDUCTOR_SIZES, PERMITZIP_DESIGN_CRITERIA, sizeLabel, type NecEdition } from '@permitzip/bim-calc'
-import { branchWireForVoltageDrop, readBranchWireSettings, electricalLinkDesign, electricalNodeSizingReport, sizeFeederFromDemand, describeCircuit, distributionOf, feederTypeText, slotChoiceLabel, slotChoices, type ElectricalLoadEngine, planEditCircuit, linkLoad, linkConstruction } from '@permitzip/bim-pack-electrical'
-import { organizationOf, type ConductorSet, type ModelState } from '@permitzip/bim-kernel'
+import { branchWireForVoltageDrop, readBranchWireSettings, electricalLinkDesign, electricalNodeSizingReport, sizeFeederFromDemand, describeCircuit, distributionOf, feederTypeText, slotChoiceLabel, slotChoices, type ElectricalLoadEngine, planEditCircuit, linkLoad, linkConstruction, phaseOnlyType, unreadableConductorOverride } from '@permitzip/bim-pack-electrical'
+import { linkDesign, organizationOf, type ConductorSet, type ModelState } from '@permitzip/bim-kernel'
 import { Alert, AlertDescription, AlertTitle } from '../../ui/alert'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '../../ui/alert-dialog'
 import { Button } from '../../ui/button'
@@ -37,14 +37,18 @@ export function EditCircuitDialog({ model, linkId, submit, onClose, sizing, onWi
   const circuit = link?.kind === 'service_link' ? describeCircuit(els, link) : null
   const design = link?.kind === 'service_link' ? electricalLinkDesign(link) : undefined
   const conductors = design?.conductors
-  const [description, setDescription] = useState(circuit?.description ?? '')
-  const [breaker, setBreaker] = useState(circuit?.ratingA ? String(circuit.ratingA) : '')
-  const [slotsKey, setSlotsKey] = useState(circuit?.positions.join(',') ?? '')
-  const [wire, setWire] = useState<string>(conductors?.phaseSize ?? DEFAULT_WIRE)
-  const [material, setMaterial] = useState<'cu' | 'al'>(conductors?.material ?? 'cu')
-  const [lengthFt, setLengthFt] = useState(design?.lengthFt ? String(design.lengthFt) : '')
-  const [sized, setSized] = useState<string | null>(null)
-  const [sizedSet, setSizedSet] = useState<ConductorSet | null>(null)
+  const [editedDescription, setDescription] = useState<string>()
+  const [editedSlots, setSlotsKey] = useState<string>()
+  const [editedLength, setLengthFt] = useState<string>()
+  const construction = link?.kind === 'service_link' ? linkConstruction(els, link) : null
+  const unreadable = construction?.conductorsFrom === 'unreadable'
+  const storedWire = unreadable ? '' : conductors?.phaseSize ?? DEFAULT_WIRE
+  const feederType = construction?.feederType
+  // Manual wire choices survive membership and phase edits. Automatic
+  // sizing also depends on downstream loads and the proposed length.
+  type Choice = { breaker?: string; wire?: string; material?: 'cu' | 'al'; sizedSet?: ConductorSet }
+  const [choice, setChoice] = useState<Choice & { basis: string; revision: number; lengthFt: string }>()
+  const [sizingResult, setSizingResult] = useState<{ message: string; basis: string; revision: number; lengthFt: string }>()
   const [confirmDelete, setConfirmDelete] = useState(false)
   const [submitError, setSubmitError] = useState<string | null>(null)
   if (!circuit || link?.kind !== 'service_link') {
@@ -59,6 +63,31 @@ export function EditCircuitDialog({ model, linkId, submit, onClose, sizing, onWi
       </Dialog>
     )
   }
+  const description = editedDescription ?? circuit.description
+  const slotsKey = editedSlots ?? circuit.positions.join(',')
+  const lengthFt = editedLength ?? (design?.lengthFt ? String(design.lengthFt) : '')
+  const basis = JSON.stringify([model.modelId, link.id, link.source, link.role, linkDesign(link, 'electrical'), feederType, construction?.unreadableFeederType, construction?.damagedType, construction?.partial])
+  // A rejected retry belongs to the new inputs, even while the old proposal is blocked.
+  const setSized = (message: string | null) => setSizingResult(message ? { message, basis, revision: model.revision, lengthFt } : undefined)
+  const sized = sizingResult?.basis === basis && sizingResult.revision === model.revision && sizingResult.lengthFt === lengthFt ? sizingResult.message : null
+  const stale = choice && choice.basis !== basis
+  const selectedSize = choice?.sizedSet && choice.sizedSet.phaseSize === choice.wire && choice.sizedSet.material === choice.material
+  const resize = selectedSize && (choice.revision !== model.revision || choice.lengthFt !== lengthFt)
+  const current = stale || resize ? undefined : choice
+  const wire = current?.wire ?? storedWire
+  const inherited = construction?.conductors
+  const material = current?.material ?? inherited?.material ?? 'cu'
+  const breaker = current?.breaker ?? (circuit.ratingA ? String(circuit.ratingA) : '')
+  const sizedSet = selectedSize ? current?.sizedSet : undefined
+  const choose = (patch: Choice) => {
+    setSized(null)
+    // Keep the proposed neutral, ground and set count if the user returns
+    // to the calculated size and material before the sizing inputs change.
+    const keep = current?.revision === model.revision && current.lengthFt === lengthFt ? current.sizedSet : undefined
+    setChoice({ ...current, sizedSet: keep, ...patch, basis, revision: model.revision, lengthFt })
+  }
+  const badType = construction?.unreadableFeederType
+  const typeOnly = badType && unreadable && !unreadableConductorOverride(link)
   const sourceId = link.source.elementId
   const load = linkLoad(model, linkId)
   const memberLoads = new Map(load?.members.map((m) => [m.elementId, m.from !== 'none' ? `${Math.round(m.va)} VA` : m.unresolvedMotorHp ? `${m.unresolvedMotorHp} hp (VA unknown)` : 'no load set']) ?? [])
@@ -77,15 +106,24 @@ export function EditCircuitDialog({ model, linkId, submit, onClose, sizing, onWi
   }
   const breakerA = breaker.trim() === '' ? null : Number(breaker)
   const emptyBranch = circuit.role === 'branch' && circuit.members.length === 0
+  const wireType = feederType?.mark ?? (construction?.conductorsFrom === 'feeder_type' ? badType : null)
+  const defaultWire = wireType ? `Use feeder type ${wireType}` : badType ? 'Clear the wire override'
+    : circuit.role === 'feeder' && (unreadable || conductors) ? 'Clear the wire override'
+      : emptyBranch || circuit.role === 'feeder' ? 'No wire specified' : 'Default for the breaker'
   const projectSize = circuit.role === 'branch' && !emptyBranch && (breakerA === 15 || breakerA === 20 || breakerA === 30)
     ? readBranchWireSettings(els).copper[breakerA] : null
   const breakerBad = breakerA !== null && (!Number.isFinite(breakerA) || breakerA <= 0)
-  const useSized = sizedSet !== null && sizedSet.phaseSize === wire && sizedSet.material === material
-  const nextConductors: ConductorSet | null = wire === DEFAULT_WIRE ? null : useSized ? sizedSet : { sets: conductors?.sets ?? 1, phaseSize: wire, ...(conductors?.groundSize ? { groundSize: conductors.groundSize, ...(conductors.groundRole && { groundRole: conductors.groundRole }) } : {}), ...(conductors?.neutralSize ? { neutralSize: conductors.neutralSize } : {}), material }
-  const wireChanged = useSized ? JSON.stringify(sizedSet) !== JSON.stringify(conductors ?? null) : (conductors?.phaseSize ?? DEFAULT_WIRE) !== wire || (wire !== DEFAULT_WIRE && (conductors?.material ?? 'cu') !== material)
+  const manual = wire !== '' && wire !== DEFAULT_WIRE
+  const nextConductors: ConductorSet | null = !manual ? null : sizedSet ?? {
+    sets: inherited?.sets ?? 1, phaseSize: wire, material,
+    ...(inherited?.groundSize && { groundSize: inherited.groundSize }),
+    ...(inherited?.groundRole && { groundRole: inherited.groundRole }),
+    ...(inherited?.neutralSize && { neutralSize: inherited.neutralSize }),
+  }
+  const wireChanged = sizedSet ? JSON.stringify(sizedSet) !== JSON.stringify(conductors ?? null) : wire !== '' && (storedWire !== wire || (manual && (inherited?.material ?? 'cu') !== material))
   const breakerChanged = breakerA !== (circuit.ratingA ?? null)
   const branchEdition = sizing?.edition ?? (sizing?.engine.rules.outsideNec ? null : undefined)
-  const override = (wireChanged || breakerChanged) && wire !== DEFAULT_WIRE && circuit.role === 'branch'
+  const override = (wireChanged || breakerChanged) && manual && circuit.role === 'branch'
     ? branchWireForVoltageDrop(model, link, wire, material, breakerA, branchEdition)
     : null
   const lengthNum = lengthFt.trim() === '' ? null : Number(lengthFt)
@@ -93,8 +131,11 @@ export function EditCircuitDialog({ model, linkId, submit, onClose, sizing, onWi
   const fedId = circuit.role === 'feeder' ? circuit.feeds?.elementId : undefined
   const fedPart = fedId ? els[fedId] : undefined
   const fedInfo = fedPart?.kind === 'part' ? distributionOf(els, fedPart) : null
-  const bondingJumper = circuit.role === 'feeder' && linkConstruction(els, link).conductors?.groundRole === 'ssbj'
-  const sizeBlocked = bondingJumper ? 'Size the supply-side bonding jumper separately. Automatic feeder sizing chooses an equipment ground.' : !sizing || !sizing.edition ? 'Set the NEC edition in the Code Study to size feeders.' : !fedInfo ? 'This feeder serves nothing to size it for.' : lengthBad ? 'The length is feet, a number above 0.' : null
+  const bondingJumper = circuit.role === 'feeder' && inherited?.groundRole === 'ssbj'
+  const sizeBlocked = typeOnly ? 'Check the feeder type before sizing.'
+    : unreadable ? 'The stored conductors are unreadable. Check and clear the override before sizing.'
+    : phaseOnlyType(construction) ? 'Edit this phase-only feeder in the feeder type to preserve its neutral count.'
+    : bondingJumper ? 'Size the supply-side bonding jumper separately. Automatic feeder sizing chooses an equipment ground.' : !sizing || !sizing.edition ? 'Set the NEC edition in the Code Study to size feeders.' : !fedInfo ? 'This feeder serves nothing to size it for.' : lengthBad ? 'The length is feet, a number above 0.' : null
   const sizeIt = () => {
     if (sizeBlocked !== null || !sizing || !fedInfo || !fedId) return
     const { report, refused } = electricalNodeSizingReport(model, fedId, sizing.engine)
@@ -104,10 +145,7 @@ export function EditCircuitDialog({ model, linkId, submit, onClose, sizing, onWi
       setSized(s.refusal)
       return
     }
-    setBreaker(String(s.entry.ratingA))
-    setWire(s.entry.conductors.phaseSize)
-    setMaterial(s.entry.conductors.material)
-    setSizedSet(s.entry.conductors)
+    choose({ breaker: String(s.entry.ratingA), wire: s.entry.conductors.phaseSize, material: s.entry.conductors.material, sizedSet: s.entry.conductors })
     setSized(`Sized for ${fedInfo.name}'s calculated load: ${feederTypeText(s.entry)}. ${s.entry.description}. ${s.phaseNote ?? 'Save to use it.'}`)
   }
   const plan = planEditCircuit(model, linkId, {
@@ -115,9 +153,9 @@ export function EditCircuitDialog({ model, linkId, submit, onClose, sizing, onWi
     ...(choices.length > 0 && slotsKey ? { positions: slotsKey.split(',').map(Number) } : {}),
     ...(!breakerBad && breakerChanged ? { ratingA: breakerA } : {}),
     ...(override?.conductors ? { conductors: override.conductors } : wireChanged && !override ? { conductors: nextConductors } : {}),
-    ...(!emptyBranch && !lengthBad ? { lengthFt: lengthNum } : {}),
+    ...(editedLength !== undefined && !lengthBad ? { lengthFt: lengthNum } : {}),
   })
-  const why = breakerBad ? 'The breaker is amps, a number above 0.' : lengthBad ? 'The length is feet, a number above 0.' : override?.refused ? override.refused : !plan.ok && plan.reason !== 'Nothing changed.' ? plan.reason : null
+  const why = stale ? 'The circuit or its conductors changed. Reopen the circuit before saving.' : resize && !lengthBad ? 'The length or model changed. Choose Size it again to update the wire.' : breakerBad ? 'The breaker is amps, a number above 0.' : lengthBad ? 'The length is feet, a number above 0.' : override?.refused ? override.refused : !plan.ok && plan.reason !== 'Nothing changed.' ? plan.reason : null
 
   const save = (e: React.FormEvent) => {
     e.preventDefault()
@@ -204,18 +242,18 @@ export function EditCircuitDialog({ model, linkId, submit, onClose, sizing, onWi
               )}
               <Field>
                 <FieldLabel htmlFor="bm-edit-circuit-breaker">Breaker (A)</FieldLabel>
-                <Input id="bm-edit-circuit-breaker" inputMode="numeric" value={breaker} onChange={(e) => setBreaker(e.target.value)} data-testid="edit-circuit-breaker" />
+                <Input id="bm-edit-circuit-breaker" inputMode="numeric" value={breaker} onChange={(e) => choose({ breaker: e.target.value })} data-testid="edit-circuit-breaker" />
               </Field>
               <Field>
                 <FieldLabel htmlFor="bm-edit-circuit-wire">Wire</FieldLabel>
-                <Select value={wire} onValueChange={setWire}>
+                <Select value={wire} disabled={!!typeOnly} onValueChange={value => choose({ wire: value })}>
                   <SelectTrigger id="bm-edit-circuit-wire">
-                    <SelectValue />
+                    <SelectValue placeholder="Unreadable conductors" />
                   </SelectTrigger>
                   <SelectContent>
                     <SelectGroup>
-                      <SelectItem value={DEFAULT_WIRE}>{emptyBranch ? 'No wire specified' : 'Default for the breaker'}</SelectItem>
-                      {WIRE_SIZES.map((w) => (
+                      <SelectItem value={DEFAULT_WIRE}>{defaultWire}</SelectItem>
+                      {!unreadable && WIRE_SIZES.map((w) => (
                         <SelectItem key={w} value={w}>
                           {sizeLabel(w)}
                         </SelectItem>
@@ -223,7 +261,12 @@ export function EditCircuitDialog({ model, linkId, submit, onClose, sizing, onWi
                     </SelectGroup>
                   </SelectContent>
                 </Select>
-                {circuit.role === 'branch' && (
+                {badType && <FieldDescription>Feeder type {badType} cannot be read. Check the stored type.</FieldDescription>}
+                {typeOnly ? null : wire === '' ? (
+                  <FieldDescription>Check the stored wire. Choosing “{defaultWire}” clears the entire override.</FieldDescription>
+                ) : feederType && wire === DEFAULT_WIRE ? (
+                  <FieldDescription>{feederTypeText(feederType)}</FieldDescription>
+                ) : circuit.role === 'branch' && (
                   <FieldDescription>
                     {override?.conductors
                       ? `Equipment ground ${sizeLabel(override.conductors.groundSize)} for voltage drop (NEC ${override.edition}, 250.122). Assumes a ${sizeLabel(override.minimum)} minimum. Verify installation conditions.`
@@ -235,7 +278,7 @@ export function EditCircuitDialog({ model, linkId, submit, onClose, sizing, onWi
                   </FieldDescription>
                 )}
               </Field>
-              {circuit.role === 'branch' && !emptyBranch && (
+              {circuit.role === 'branch' && (!emptyBranch || editedLength !== undefined || design?.lengthFt !== undefined) && (
                 <Field>
                   <FieldLabel htmlFor="bm-edit-branch-length">One-way length (ft)</FieldLabel>
                   <Input id="bm-edit-branch-length" inputMode="decimal" value={lengthFt} onChange={e => setLengthFt(e.target.value)} aria-invalid={lengthBad} />
@@ -262,10 +305,10 @@ export function EditCircuitDialog({ model, linkId, submit, onClose, sizing, onWi
                   <FieldDescription data-testid="edit-circuit-sizing">{sized ?? sizeBlocked ?? 'Sizes the breaker and conductors from what it feeds (NEC demand, continuous loads at 125%); the length also sets voltage drop and fault current.'}</FieldDescription>
                 </Field>
               )}
-              {wire !== DEFAULT_WIRE && (
+              {manual && (
                 <Field>
                   <FieldLabel>Conductor</FieldLabel>
-                  <ToggleGroup type="single" variant="outline" value={material} onValueChange={(v) => (v === 'cu' || v === 'al') && setMaterial(v)} aria-label="Conductor material">
+                  <ToggleGroup type="single" variant="outline" value={material} onValueChange={(v) => (v === 'cu' || v === 'al') && choose({ material: v })} aria-label="Conductor material">
                     <ToggleGroupItem value="cu">Copper</ToggleGroupItem>
                     <ToggleGroupItem value="al">Aluminum</ToggleGroupItem>
                   </ToggleGroup>

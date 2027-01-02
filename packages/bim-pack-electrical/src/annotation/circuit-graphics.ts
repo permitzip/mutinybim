@@ -166,7 +166,8 @@ export function circuitConductorMarks(model: Pick<ModelState, "elements">, linkI
   const upstream = rawSrc?.kind === "part" && isLocalDisconnectPart(model, rawSrc) ? upstreamLinkOfPart(model, rawSrc.id) : null;
   const link = upstream ?? raw;
   const hots = linkHotConductors(model.elements, link);
-  const neutralSize: unknown = linkConstruction(model.elements, link).conductors?.neutralSize;
+  const built = linkConstruction(model.elements, link);
+  const neutralSize = (built.conductors ?? built.partial)?.neutralSize;
   const neutral = hots === 1 || (typeof neutralSize === "string" && neutralSize.trim() !== "");
   return [...Array.from({ length: hots }, () => "hot" as const), ...(neutral ? ["neutral" as const] : []), ...(style === "hots_neutral_ground" ? ["ground" as const] : [])];
 }
@@ -1487,8 +1488,10 @@ function linkGraphic(model: ModelState, view: ViewElement, link: ServiceLink, sh
         if (viaMatch) tags.push(viaMatch[0]);
         const design = electricalLinkDesign(l);
         const rating = design?.ratingA;
-        if (settings.style === "chamfered" && (rating === 15 || rating === 20 || rating === 30)) {
-          const cond = design?.conductors;
+        const built = linkConstruction(model.elements, l);
+        // This label gives size and metal only. It does not claim a set count.
+        const cond = built.conductors ?? built.partial;
+        if (settings.style === "chamfered" && (rating === 15 || rating === 20 || rating === 30) && (!cond || (cond.phaseSize && cond.material))) {
           const stated = cond?.phaseSize ?? readBranchWireSettings(model.elements).copper[rating];
           const size = parseConductorSize(stated);
           const material = cond?.material ?? "cu";

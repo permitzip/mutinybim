@@ -3,7 +3,7 @@
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { CircleAlert, Pencil, Plus, Ruler, Save, SquareStack, Trash2 } from 'lucide-react'
 import { NEC_EDITIONS, PERMITZIP_DESIGN_CRITERIA, isDerivedDemandProfile, type NecEdition, type NecEditionYear } from '@permitzip/bim-calc'
-import { electricalLinkDesign, electricalNodeSizingReport, proposeFeederType, distributionEquipment, distributionOf, loadClassLabel, loadClasses, vaPerAmp, TEMPLATE_DEVICE_FILTERS, electricalCatalogEntrySchema, circuitTemplates, demandProfileEntries, demandProfileEntryLabel, feederRowPoles, feederTypeByMark, feederTypeOf, feederTypeText, feederTypes, type CircuitTemplateEntry, type ElectricalLoadEngine, type FeederTypeEntry, type TemplateDeviceFilter } from '@permitzip/bim-pack-electrical'
+import { electricalLinkDesign, electricalNodeSizingReport, proposeFeederType, distributionEquipment, distributionOf, loadClassLabel, loadClasses, vaPerAmp, TEMPLATE_DEVICE_FILTERS, electricalCatalogEntrySchema, circuitTemplates, demandProfileEntries, demandProfileEntryLabel, feederRowPoles, feederTypeByMark, feederTypeText, editableFeederTypes, storedFeederType, type FeederTypeDraft, type CircuitTemplateEntry, type ElectricalLoadEngine, type FeederTypeEntry, type TemplateDeviceFilter } from '@permitzip/bim-pack-electrical'
 import { connectionTypeSummary, connectionTypes, type Command, type ConnectionTypeEntry, type ModelState } from '@permitzip/bim-kernel'
 import { Alert, AlertDescription, AlertTitle } from '../../ui/alert'
 import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from '../../ui/alert-dialog'
@@ -227,16 +227,20 @@ function ConnectionTypesTab({ model, canEdit, editBlocked, submit, selectedDevic
 // ------------------------------------------------------------------ feeder types
 
 const EMPTY_FT = {
-  mark: '', ratingA: '', poles: '3', sets: '1', phaseSize: '', neutralSize: '', noNeutral: false, groundSize: '', material: 'cu' as 'cu' | 'al',
-  groundRole: undefined as FeederTypeEntry['conductors']['groundRole'],
+  mark: '', ratingA: '', poles: '3', sets: '1', phaseSize: '', neutralSize: '', noNeutral: false, groundSize: '', material: 'cu' as 'cu' | 'al' | '',
+  groundRole: undefined as FeederTypeEntry['conductors']['groundRole'] | null,
   insulation: 'THHN', conduitType: 'emt', conduitSize: '', description: '',
   conduitBelowGrade: null as FeederTypeEntry['conduitBelowGrade'], basis: undefined as FeederTypeEntry['basis'],
 }
 
-function formFromFeeder(e: FeederTypeEntry): typeof EMPTY_FT {
+function formFromFeeder(e: FeederTypeEntry | FeederTypeDraft): typeof EMPTY_FT {
   return {
-    mark: e.mark, ratingA: String(e.ratingA), poles: String(e.poles), ...e.conductors, sets: String(e.conductors.sets),
-    neutralSize: e.conductors.neutralSize ?? '', noNeutral: e.conductors.neutralCount === 0, groundSize: e.conductors.groundSize ?? '', groundRole: e.conductors.groundRole, insulation: e.insulation,
+    mark: e.mark, ratingA: String(e.ratingA), poles: String(e.poles), sets: String(e.conductors.sets ?? ''),
+    phaseSize: e.conductors.phaseSize ?? '', material: e.conductors.material ?? '',
+    // A conflicting or unreadable count needs an explicit decision.
+    neutralSize: e.conductors.neutralCount !== undefined ? '' : e.conductors.neutralSize ?? '',
+    noNeutral: e.poles > 1 && e.conductors.neutralCount === 0 && e.conductors.neutralSize === undefined,
+    groundSize: e.conductors.groundSize ?? '', groundRole: e.conductors.groundRole, insulation: e.insulation,
     conduitType: e.conduit?.type ?? 'emt', conduitSize: e.conduit?.tradeSize ?? '', description: e.description,
     conduitBelowGrade: e.conduitBelowGrade, basis: e.basis,
   }
@@ -275,9 +279,11 @@ function FeederTypesTab({ model, canEdit, editBlocked, submit, engine, edition, 
   readonly initialMark?: string | null
   readonly onSaved?: () => void
 }) {
-  const records = useMemo(() => feederTypes(model), [model])
+  const records = useMemo(() => editableFeederTypes(model), [model])
+  const initialRecord = initialMark ? storedFeederType(model.elements, initialMark) : null
+  const initial = initialRecord?.entry ?? initialRecord?.draft
+  const [repair, setRepair] = useState<FeederTypeDraft | null>(initialRecord?.draft ?? null)
   const panels = useMemo(() => distributionEquipment(model.elements), [model])
-  const initial = initialMark ? feederTypeOf(model.elements, initialMark) : null
   const [form, setForm] = useState(() => initial ? formFromFeeder(initial) : initialMark ? formFromLinks(model, initialMark) : EMPTY_FT)
   const [editing, setEditing] = useState<string | null>(initial?.mark ?? null)
   const sourceMark = editing ?? initialMark
@@ -289,8 +295,12 @@ function FeederTypesTab({ model, canEdit, editBlocked, submit, engine, edition, 
   const { error, setError, send } = useSend(submit)
   const set = (patch: Partial<typeof EMPTY_FT>) => setForm({ ...form, ...patch })
   // Catalog saves are upserts. Only the mark opened for editing may replace a record.
-  const existing = feederTypeOf(model.elements, form.mark)
-  const duplicate = existing && existing.mark !== editing ? `Feeder type ${existing.mark} already exists. Choose another mark or edit that type.` : null
+  const stored = storedFeederType(model.elements, form.mark)
+  const existing = stored?.entry
+  const duplicate = repair && stored?.draft !== repair ? 'Reopen the damaged feeder type under its original mark before saving.'
+    : stored?.partial && !stored.draft ? `Feeder type ${form.mark} cannot be read. Repair the catalog record before editing this mark.`
+    : stored?.partial && !repair ? `Feeder type ${form.mark} cannot be read. Open Electrical types and edit the saved mark.`
+    : existing && existing.mark !== editing ? `Feeder type ${existing.mark} already exists. Choose another mark or edit that type.` : null
   const entry = {
     type: 'feeder_type',
     mark: existing?.mark ?? form.mark,
@@ -303,7 +313,9 @@ function FeederTypesTab({ model, canEdit, editBlocked, submit, engine, edition, 
     description: form.description,
     ...(form.basis ? { basis: form.basis } : {}),
   }
-  const sizeBlocked = form.groundRole === 'ssbj' ? 'Size the supply-side bonding jumper separately. Automatic feeder sizing chooses an equipment ground.' : !edition ? 'Choose the NEC edition first (in the panel view, or record it in the Code Study).' : sizeFor === '' ? 'Choose the panel the feeder serves.' : null
+  const groundWarning = form.groundRole === null ? 'Choose a ground role. The saved role is unreadable.'
+    : repair && form.groundRole && !form.groundSize.trim() ? 'Give the size for this ground role.' : null
+  const sizeBlocked = groundWarning ?? (form.groundRole === 'ssbj' ? 'Size the supply-side bonding jumper separately. Automatic feeder sizing chooses an equipment ground.' : !edition ? 'Choose the NEC edition first (in the panel view, or record it in the Code Study).' : sizeFor === '' ? 'Choose the panel the feeder serves.' : null)
   const sizeIt = () => {
     const part = model.elements[sizeFor]
     const info = part?.kind === 'part' ? distributionOf(model.elements, part) : null
@@ -316,15 +328,29 @@ function FeederTypesTab({ model, canEdit, editBlocked, submit, engine, edition, 
     setSizing(`For ${info.name}: ${feederTypeText(s.entry)}. ${s.entry.description}.${s.phaseNote ? ` ${s.phaseNote}` : ''}`)
     setForm(formFromFeeder(s.entry))
     setEditing(null)
+    setRepair(null)
   }
   const save = () => {
-    if (!send(saveCommand(entry, editing), `save feeder type ${form.mark}`)) return
+    const command = saveCommand(entry, editing)
+    const label = `save feeder type ${form.mark}`
+    if (!send(repair && typeof command !== 'string' && command.type === 'save_catalog_entry'
+      ? { type: 'batch_edits', commands: [command], label, expectedHeadRevision: model.revision } : command, label)) return
+    setRepair(null)
     setEditing(null)
     setForm(EMPTY_FT)
     onSaved?.()
   }
   const poleWarning = form.poles === '' ? 'Check feeder poles. The linked feeders have missing or conflicting pole counts. Choose a pole count before saving.' : null
-  const saveBlocked = editBlocked ?? duplicate ?? poleWarning ?? (form.mark.trim() === '' ? 'Give it a mark (F225).' : form.phaseSize.trim() === '' ? 'Give the phase conductor size (4/0), or size it from a panel.' : null)
+  const savedWire = repair?.conductors
+  const conflict = savedWire?.neutralCount === 0 && savedWire.neutralSize !== undefined
+  const checkNeutral = conflict || savedWire?.neutralSize === null || savedWire?.neutralCount === null ||
+    (repair?.poles === 1 && savedWire?.neutralCount === 0)
+  const sizeWarning = savedWire?.groundSize === null && !form.groundSize.trim() ? 'Enter a ground size. The saved size is unreadable.'
+    : checkNeutral && !form.noNeutral && !form.neutralSize.trim()
+      ? (conflict ? `The saved type specifies no neutral and ${savedWire.neutralSize ? 'size ' + savedWire.neutralSize : 'an unreadable size'}.` : 'The saved neutral is unreadable.') +
+        (form.poles === '1' ? ' Enter a neutral size.' : ' Enter a neutral size or choose No neutral.') : null
+  const repairWarning = groundWarning ?? sizeWarning ?? (repair && (!form.material || numOrNull(form.sets) === null) ? 'Check the material and the number of parallel sets.' : null)
+  const saveBlocked = editBlocked ?? duplicate ?? repairWarning ?? poleWarning ?? (form.mark.trim() === '' ? 'Give it a mark (F225).' : form.phaseSize.trim() === '' ? 'Give the phase conductor size (4/0), or size it from a panel.' : null)
   return (
     <div className="flex flex-col gap-3">
       {initialMark === undefined && records.length > 0 && (
@@ -339,15 +365,22 @@ function FeederTypesTab({ model, canEdit, editBlocked, submit, engine, edition, 
               </TableRow>
             </TableHeader>
             <TableBody>
-              {records.map(({ entry: e }) => (
-                <TableRow key={e.mark}>
-                  <TableCell className="text-xs font-medium">{e.mark}</TableCell>
-                  <TableCell className="text-xs">{feederTypeText(e)}</TableCell>
+              {records.map(({ mark, form: e, entry: saved }) => (
+                <TableRow key={mark}>
+                  <TableCell className="text-xs font-medium">{mark}</TableCell>
+                  <TableCell className="text-xs">{saved ? feederTypeText(saved) : e ? 'Incomplete feeder type. Edit this type to repair it.' : 'The saved type cannot be opened.'}</TableCell>
                   <TableCell className="text-right">
-                    <Button variant="ghost" size="icon-sm" aria-label={`Edit ${e.mark}`} disabled={!canEdit} title={canEdit ? undefined : (editBlocked ?? undefined)} onClick={() => (setEditing(e.mark), setForm(formFromFeeder(e)), setError(null))}>
-                      <Pencil />
-                    </Button>
-                    <DeleteButton what={`feeder type ${e.mark}`} disabled={!canEdit} why={editBlocked} onConfirm={() => send({ type: 'delete_catalog_entry', entryType: 'feeder_type', name: e.mark }, `delete feeder type ${e.mark}`)} />
+                    {e && (
+                      <Button variant="ghost" size="icon-sm" aria-label={`Edit ${mark}`} disabled={!canEdit} title={canEdit ? undefined : (editBlocked ?? undefined)} onClick={() => (setEditing(mark), setRepair(storedFeederType(model.elements, mark)?.draft ?? null), setForm(formFromFeeder(e)), setError(null))}>
+                        <Pencil />
+                      </Button>
+                    )}
+                    <DeleteButton what={`feeder type ${mark}`} disabled={!canEdit} why={editBlocked} onConfirm={() => {
+                      if (!send({ type: 'delete_catalog_entry', entryType: 'feeder_type', name: mark }, `delete feeder type ${mark}`) || editing !== mark) return
+                      setEditing(null)
+                      setRepair(null)
+                      setForm(EMPTY_FT)
+                    }} />
                   </TableCell>
                 </TableRow>
               ))}
@@ -390,9 +423,10 @@ function FeederTypesTab({ model, canEdit, editBlocked, submit, engine, edition, 
         <FieldDescription role="alert">
           {sourceRow.suggestedConductors
             ? 'Some feeders have no conductor sizes. Check the suggested set before saving this shared type.'
-            : 'Linked feeders have different conductors. Choose a set for this shared type before saving.'}
+            : 'Linked feeders have different conductors or an unreadable set. Choose a set for this shared type before saving.'}
         </FieldDescription>
       )}
+      {repair && <FieldDescription role="alert">{repairWarning ?? 'Review the complete set before saving. This replaces the damaged conductors.'}</FieldDescription>}
       {poleWarning && <FieldDescription role="alert">{poleWarning}</FieldDescription>}
       {sizing && <FieldDescription data-testid="ft-sizing">{sizing}</FieldDescription>}
       <FieldGroup className="grid grid-cols-4 gap-2">
@@ -413,10 +447,10 @@ function FeederTypesTab({ model, canEdit, editBlocked, submit, engine, edition, 
         <div className="flex flex-col gap-1">
           <TextField id="ft-ground" label="Ground size" value={form.groundSize} placeholder="4"
             onChange={(v) => set({ groundSize: v })} />
-          {form.groundSize.trim() && (
-            <Choice id="ft-ground-role" label="Ground role" value={form.groundRole ?? 'legacy'}
+          {(form.groundSize.trim() || (repair && form.groundRole !== undefined)) && (
+            <Choice id="ft-ground-role" label="Ground role" value={form.groundRole === null ? '' : form.groundRole ?? 'legacy'}
               options={[{ value: 'legacy', label: 'G (legacy)' }, { value: 'egc', label: 'EGC – Equipment ground' }, { value: 'ssbj', label: 'SSBJ – Supply-side bonding jumper' }]}
-              onChange={(v) => set({ groundRole: v === 'legacy' ? undefined : v })} />
+              onChange={(v) => set({ groundRole: v === 'legacy' ? undefined : v || null })} />
           )}
         </div>
         <Choice id="ft-material" label="Material" value={form.material} options={[{ value: 'cu', label: 'Copper' }, { value: 'al', label: 'Aluminum' }]} onChange={(v) => set({ material: v })} />

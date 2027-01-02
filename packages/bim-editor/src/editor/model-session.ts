@@ -6223,6 +6223,12 @@ export class ModelSession {
     const client = this.client
     if (!client || !kernel) return "Live editing isn't connected, so changes can't be saved."
     const before = client.view()
+    // Pending changes are visible at the last confirmed revision. A batch
+    // pinned to it would arrive behind them and be refused after the form closed.
+    if (command.type === 'batch_edits' && command.expectedHeadRevision !== undefined) {
+      if (client.saveState().pending !== 0) return STILL_SAVING
+      if (before?.revision !== command.expectedHeadRevision) return 'The model changed. Review your changes before saving again.'
+    }
     const predicted = before ? this.decideLikeServer(kernel, before, command) : null
     const previous = this.hearNext
     this.hearNext = hear ? { hearer: { hear, tells }, early: new Map() } : null

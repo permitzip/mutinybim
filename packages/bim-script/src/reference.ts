@@ -2197,17 +2197,20 @@ function normalizeSearchPhrase(query: string): string {
   return query.toLowerCase().trim().replace(/[()]+$/g, "").replace(/[.*?!,:;]+$/g, "").trim();
 }
 
-/** Phrase aliases contribute only when the whole query matches. Ignore filler
- * words and word order as in the regular search, but keep every subject term. */
-function searchTopics(entry: KitEntry, phrase: string): string {
+/** An explicit multiword query carries the same weight as a recipe task.
+ * Appending it to topics alone has no effect if the words already occur there.
+ * Keep the ordinary weight when someone asks for just one of those words. */
+function searchTopicField(entry: KitEntry, phrase: string): { text: string; weight: number } {
   const topics = entry.topics.join(" ");
-  if (!entry.searchPhrases) return topics;
+  if (!entry.searchPhrases) return { text: topics, weight: 3 };
   const query = words(phrase);
   const matches = entry.searchPhrases.some((alias) => {
-    const terms = words(alias);
+    const terms = words(normalizeSearchPhrase(alias));
     return terms.length === query.length && terms.every((word) => query.includes(word));
   });
-  return matches ? `${topics} ${phrase}` : topics;
+  return matches
+    ? { text: `${topics} ${phrase}`, weight: query.length > 1 ? 4 : 3 }
+    : { text: topics, weight: 3 };
 }
 
 /** Detect an explicit kit namespace query such as `"plumbing."`, `"mechanical."`, or `"plumbing.*"`. */
@@ -3036,7 +3039,7 @@ export function queryKitNamespace(namespace: string, search?: string, options?: 
         .map((e) => {
           const options = kitOptions(e);
           const s = score(q, phrase, [
-            { text: searchTopics(e, phrase), weight: 3 },
+            searchTopicField(e, phrase),
             { text: e.name, weight: 3 },
             { text: e.summary, weight: 2 },
             { text: options.join(" "), weight: 2 },
@@ -3243,7 +3246,7 @@ export function searchReference(query: string, requestedLimit?: number): readonl
   for (const e of KIT_ENTRIES) {
     const inNs = nsPrefix !== null && e.name.toLowerCase().startsWith(nsPrefix);
     const options = kitOptions(e);
-    const baseScore = score(q, phrase, [{ text: searchTopics(e, phrase), weight: 3 }, { text: e.name, weight: 3 }, { text: e.summary, weight: 1 }, { text: options.join(" "), weight: 2 }]);
+    const baseScore = score(q, phrase, [searchTopicField(e, phrase), { text: e.name, weight: 3 }, { text: e.summary, weight: 1 }, { text: options.join(" "), weight: 2 }]);
     const directTopic = recipeUses.has(e.name) && e.topics.some((topic) => words(topic).join(" ") === recipeName);
     const s = matchedAction && e.name.toLowerCase() === matchedAction ? Number.POSITIVE_INFINITY
       : baseScore + (inNs ? 25 : 0) + (directTopic ? 4 : 0);

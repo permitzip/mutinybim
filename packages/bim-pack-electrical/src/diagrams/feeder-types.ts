@@ -1,5 +1,5 @@
 import { type BimElement } from "@permitzip/bim-kernel";
-import { feederTypeOf, racewayText } from "../catalog/feeder-types";
+import { storedFeederType, racewayText } from "../catalog/feeder-types";
 import { printedConductors } from "../fields/electrical-resolver";
 
 /**
@@ -7,8 +7,8 @@ import { printedConductors } from "../fields/electrical-resolver";
  * type by mark ("F225", "F100T"); the project's electrical catalog
  * (`connections/catalog`, CONNECTIONS.md "Electrical catalog") says what that
  * mark is. A mark the catalog doesn't have prints as the mark alone, nothing
- * invented. (The catalog's own lookup, `feederTypeOf`, returns the whole
- * record; this is the printed shape diagrams use.)
+ * invented. When only the wire record is damaged, the raceways still
+ * belong to the saved type.
  */
 
 export interface FeederTypeInfo {
@@ -23,11 +23,12 @@ type Elements = Readonly<Record<string, BimElement>>;
 
 /** What a feeder type mark stands for, printed: the catalog's conductors and conduit, or only the mark when the catalog lacks it. */
 export function feederTypeInfoOf(elements: Elements, mark: string): FeederTypeInfo {
-  const entry = feederTypeOf(elements, mark);
+  const saved = storedFeederType(elements, mark);
+  const entry = saved?.entry ?? saved?.readings;
   if (!entry) return { mark: mark.trim().toUpperCase(), conductors: null, conduitAboveGrade: null, conduitBelowGrade: null };
   return {
     mark: entry.mark,
-    conductors: printedConductors(entry.conductors, entry.poles),
+    conductors: entry.conductors && entry.poles ? printedConductors(entry.conductors, entry.poles) : null,
     conduitAboveGrade: entry.conduit ? racewayText(entry.conduit) : null,
     conduitBelowGrade: entry.conduitBelowGrade ? racewayText(entry.conduitBelowGrade) : null,
   };

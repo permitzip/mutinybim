@@ -6444,10 +6444,11 @@ export default defineScript({
   },
   {
     name: "electrical.reviewBranchWires",
-    summary: "Review connected 15, 20 and 30 A copper branches (single set) and estimated voltage drop in the working copy with reads: { all: true }. Before committing, check oversized conductors and verify voltage drop against actual routing and loads. Supply one-way lengthFt for the far-end connected-load estimate. A null drop means the estimate is unavailable. Keep justified overrides.",
+    summary: "Review connected 15, 20 and 30 A copper branches (single set) and estimated voltage drop in the working copy with reads: { all: true }. The review omits overrides with an unreadable phase size, material or set count. Check any damaged ground or neutral before resizing. Supply one-way lengthFt for the far-end connected-load estimate. A null drop means the estimate is unavailable. Verify routing and loads before changing an override.",
     signature: "reviewBranchWires(ctx: ScriptContext): readonly BranchWireReview[]",
     example: kitExampleSource("branch-wire-settings"),
     topics: ["review branch wires", "oversized wire", "oversized conductors", "check voltage drop", "wire size audit", "panel schedule wire"],
+    searchPhrases: ["voltage drop", "branch circuit voltage drop"],
   },
   {
     name: "electrical.setBranchWire",

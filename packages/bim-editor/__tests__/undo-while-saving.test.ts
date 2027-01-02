@@ -145,6 +145,23 @@ describe('while a newer edit is still saving', () => {
     expect(p.now()).toBe('a Plan 0')
   })
 
+  it('keeps a revision-bound edit out of the queue until the earlier save finishes', async () => {
+    const p = await open()
+    const save = () => p.sam.submitCommand({
+      type: 'batch_edits', expectedHeadRevision: p.sam.confirmedModel()!.revision, label: 'Rename plan',
+      commands: [{ type: 'rename_view', viewId: 'v', name: 'Revised' }],
+    })
+    p.slow(true)
+    p.move('a')
+    expect(save()).toBe(SAVING)
+    expect(p.now()).toBe('a Plan 0')
+    p.slow(false)
+    await p.saved()
+    expect(save()).toBeNull()
+    await p.saved()
+    expect(p.now()).toBe('a Revised')
+  })
+
   it('so does the very first edit, with nothing to undo before it', async () => {
     const p = await open()
     p.slow(true)

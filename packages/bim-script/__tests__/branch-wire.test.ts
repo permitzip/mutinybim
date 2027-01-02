@@ -142,4 +142,7 @@ test("wire defaults, changes and checks are discoverable from the script referen
   expect(top("default wire size")).toContain("electrical.branchWireSettings");
   expect(top("set default wire size")).toContain("electrical.setBranchWireSettings");
   expect(top("oversized wire")).toContain("electrical.reviewBranchWires");
+  expect(top("voltage drop")).toContain("electrical.reviewBranchWires");
+  expect(top("branch circuit voltage drop")).toContain("electrical.reviewBranchWires");
+  expect(top("fire alarm NAC voltage drop")).toContain("electrical.nacVoltageDrop");
 });

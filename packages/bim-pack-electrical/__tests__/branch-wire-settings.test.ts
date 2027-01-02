@@ -38,6 +38,25 @@ test.each([[15, "14"], [20, "12"], [30, "10"]] as const)("default %i A on copper
   expect(reviewBranchWires(b.head)).toMatchObject([{ baseline: gauge, actual: gauge }]);
 });
 
+test.each([
+  ...[false, 0, "", null, [], { sets: 1, phaseSize: "12", material: "steel" }].map(conductors => ({ conductors, material: "" })),
+  // A bad count prevents a wire callout, but the recorded metal is still known.
+  { conductors: { sets: 0, phaseSize: "12", material: "cu" }, material: "CU" },
+  { conductors: { sets: 0, phaseSize: "12", material: "al" }, material: "AL" },
+])(
+  "does not size a branch by default when the stated wire is unreadable ($conductors)", ({ conductors, material }) => {
+    const b = sample();
+    withUpgradePolicy(() => true, () => b.ok({ type: "edit_service_link", linkId: "branch",
+      design: { electrical: { ratingA: 20, lengthFt: 50, conductors } } }));
+    const row = evaluateFormSchedule(b.head, {
+      kind: "panel", elementId: "panel", template: builtinFormTemplate("panel"), rules: "nec-2023",
+    }).grid.rows[0];
+    expect(row?.slice(3, 7)).toEqual(["", material, "20", "1"]);
+    expect(measureElement(b.head.elements, b.el("branch"))?.sizeGroup).toBeNull();
+    expect(reviewBranchWires(b.head)).toEqual([]);
+  },
+);
+
 test("invalid copper settings and drop targets cannot be recorded", () => {
   for (const copper of [{ 20: "14" }, { 30: "12" }, { 15: "16" }, { 15: "#8" }]) {
     expect(branchWireSettingsSchema.safeParse({ ...defaults, copper: { ...defaults.copper, ...copper } }).success).toBe(false);
@@ -114,6 +133,17 @@ test("the 120 V review and warning allow exactly 3% but flag another millimeter 
   expect(findings(over)).toMatchObject([{ message: expect.stringMatching(/3[.]0000[1-9]\d*% \(target 3%\)/) }]);
 });
 
+test("retains a known voltage drop warning even when a recorded ground is incomplete", () => {
+  const b = sample(20, 300, 1080);
+  withUpgradePolicy(() => true, () => b.ok({ type: "edit_service_link", linkId: "branch", design: { electrical: {
+    ratingA: 20, lengthFt: 300, conductors: { sets: 1, phaseSize: "12", material: "cu", groundRole: "ssbj" },
+  } } }));
+  const row = reviewBranchWires(b.head)[0];
+  expect(row?.dropPct).toBeCloseTo(200 * 12.9 * 300 * 1080 / (6530 * 120 * 120), 6);
+  expect(row?.issues.join()).toMatch(/bonding jumper/i);
+  expect(findings(b)).toMatchObject([{ rule: "branch-wire-review", message: expect.stringContaining("target 3%") }]);
+});
+
 test("a tiny positive voltage drop target still flags a real excess", () => {
   const b = sample(20, 1e-8, 415);
   save(b, "small", "12", 1e-12);
@@ -176,4 +206,25 @@ test("the electrical adapter's current breaker and run drive takeoff and plan la
   withUpgradePolicy(() => true, () => b.ok({ type: "edit_service_link", linkId: "branch",
     design: { electrical: { ratingA: 20, lengthFt: 50 } } }));
   expect(label()).toContain("#10 CU");
+  withUpgradePolicy(() => true, () => b.ok({ type: "edit_service_link", linkId: "branch",
+    design: { electrical: { ratingA: 20, conductors: { sets: 0, phaseSize: "8", material: "cu" } } } }));
+  expect(label()).toContain("#8 CU");
+  withUpgradePolicy(() => true, () => b.ok({ type: "edit_service_link", linkId: "branch",
+    design: { electrical: { ratingA: 20, conductors: { sets: 1, phaseSize: "8", material: "cu", groundRole: "egc" } } } }));
+  expect(label()).toContain("#8 CU");
+  withUpgradePolicy(() => true, () => b.ok({ type: "edit_service_link", linkId: "branch",
+    design: { electrical: { ratingA: 20, conductors: { sets: 1, phaseSize: "8" } } } }));
+  expect(label()).toBeDefined();
+  expect(label()).not.toMatch(/#(8|10) CU/);
+
+  b.ok({ type: "save_catalog_entry", entry: { type: "feeder_type", mark: "B20", ratingA: 20, poles: 1, description: "",
+    conductors: { sets: 1, phaseSize: "8", groundSize: "8", material: "cu" }, insulation: "THHN", conduit: null, conduitBelowGrade: null } });
+  withUpgradePolicy(() => true, () => b.ok({ type: "edit_service_link", linkId: "branch", electrical: { feederType: "B20" } }));
+  expect(reviewBranchWires(b.head)).toEqual([]);
+  expect(label()).not.toMatch(/#(8|10) CU/);
+  withUpgradePolicy(() => true, () => b.ok({ type: "edit_service_link", linkId: "branch", electrical: { conductors: null } }));
+  expect(reviewBranchWires(b.head)).toMatchObject([{ actual: "8", baseline: "10" }]);
+  expect(label()).toContain("#8 CU");
+  expect(findings(b)).toMatchObject([{ ruleVersion: "2", message: expect.stringContaining("#8 Cu") }]);
+  expect(measureElement(b.head.elements, b.el("branch"))?.sizeGroup).toBe("#8 CU");
 });

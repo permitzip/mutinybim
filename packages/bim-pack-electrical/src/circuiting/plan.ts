@@ -1,4 +1,4 @@
-import { electricalLinkDesign } from '../catalog/feeder-types'
+import { electricalLinkDesign, linkConstruction, phaseOnlyType, unreadableConductorOverride } from '../catalog/feeder-types'
 import { linkLoad } from './link-load'
 import { executeCommand, linkServing, type Command, type ConductorSet, type ModelState, type ServiceLink } from '@permitzip/bim-kernel'
 import { describeCircuit, existingCircuitRefusal, panelSchedule } from '../connections/panel'
@@ -153,20 +153,33 @@ export interface CircuitChanges {
   readonly description?: string
   readonly positions?: readonly number[]
   readonly ratingA?: number | null
-  /** null: back to the default wire for the breaker. */
+  /** Clearing an override restores the feeder type or the default wire for the breaker. */
   readonly conductors?: ConductorSet | null
   /** One-way length for voltage drop and fault current, ft; null clears it. */
   readonly lengthFt?: number | null
+}
+
+/** A clear or replacement (even one sized by a breaker edit) must not
+ * rebase over a conductor repair made after this preview. */
+export function guardConductorEdit(model: ModelState, command: Extract<Command, { type: 'edit_service_link' }>): Command {
+  const wire = command.electrical?.conductors
+  if (wire === undefined) return command
+  return { type: 'batch_edits', commands: [command], label: wire ? 'Change circuit conductors' : 'Clear circuit conductors', expectedHeadRevision: model.revision }
 }
 
 export function planEditCircuit(model: ModelState, linkId: string, changes: CircuitChanges): CircuitPlanResult {
   const current = link(model, linkId)
   if (!current) return { ok: false, reason: 'That circuit is gone.' }
   const design = electricalLinkDesign(current)
+  const built = linkConstruction(model.elements, current)
+  const unreadable = built.conductorsFrom === 'unreadable'
+  if (changes.conductors && !changes.conductors.neutralSize && phaseOnlyType(built)) return { ok: false, reason: 'This feeder type specifies no neutral. Edit the feeder type to keep that choice.' }
+  if (changes.conductors !== undefined && unreadable && built.unreadableFeederType && !unreadableConductorOverride(current)) return { ok: false, reason: 'Check the unreadable feeder type before changing the wire.' }
+  if (changes.conductors && unreadable) return { ok: false, reason: 'The stored conductors are unreadable. Check and clear the override before replacing it.' }
   const sameConductors = (a: ConductorSet | null | undefined, b: ConductorSet | null | undefined) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null)
   const electrical = {
     ...(changes.ratingA !== undefined && changes.ratingA !== (design?.ratingA ?? null) ? { ratingA: changes.ratingA } : {}),
-    ...(changes.conductors !== undefined && !sameConductors(changes.conductors, design?.conductors) ? { conductors: changes.conductors } : {}),
+    ...(changes.conductors !== undefined && (unreadable || !sameConductors(changes.conductors, design?.conductors)) ? { conductors: changes.conductors } : {}),
     ...(changes.lengthFt !== undefined && changes.lengthFt !== (design?.lengthFt ?? null) ? { lengthFt: changes.lengthFt } : {}),
   }
   const samePositions = changes.positions === undefined || changes.positions.join(',') === [...current.source.positions].sort((a, b) => a - b).join(',')
@@ -180,7 +193,7 @@ export function planEditCircuit(model: ModelState, linkId: string, changes: Circ
   if (Object.keys(command).length === 2) return { ok: false, reason: 'Nothing changed.' }
   const run = dryRun(model, [command])
   if (!run.ok) return run
-  return { ok: true, commands: [command], label: `change ${circuitName(model, linkId)}`, summary: summaryOf(run.model, linkId), linkId }
+  return { ok: true, commands: [guardConductorEdit(model, command)], label: `change ${circuitName(model, linkId)}`, summary: summaryOf(run.model, linkId), linkId }
 }
 
 /** Take devices off whatever branch circuits they are on. */
