@@ -19,7 +19,7 @@ class Socket {
 const sockets: Socket[] = []
 const realSocket = globalThis.WebSocket
 const authority = { url: 'ws://example.test/sync', modelId: 'jitter' }
-const client = () => ({ setToken: jest.fn(), closed: jest.fn(), opened: jest.fn(), publishPresence: jest.fn(), dispose: jest.fn() })
+const client = () => ({ setToken: jest.fn(), receiveSocket: jest.fn(), closed: jest.fn(), opened: jest.fn(), publishPresence: jest.fn(), dispose: jest.fn() })
 type TestSession = {
   scheduleReconnect(): void
   openSocket(): Promise<void>
@@ -193,4 +193,12 @@ it('ignores a late token from the old authority after switching', async () => {
   resolve[1]?.('fresh')
   await jest.advanceTimersByTimeAsync(0)
   expect(sockets.map(s => s.url)).toEqual(['ws://example.test/new'])
+})
+
+it.each([['localhost', false], ['localhost.example.com', true]] as const)('chooses compression for the socket host %s', async (host, binary) => {
+  const { line } = make()
+  line.authority = { ...authority, url: `ws://${host}:8080/sync` }
+  await line.openSocket()
+  sockets[0]?.emit('open')
+  expect(line.client?.opened).toHaveBeenCalledWith(binary)
 })

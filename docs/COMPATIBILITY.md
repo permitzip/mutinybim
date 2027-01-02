@@ -54,6 +54,61 @@ The kit currently follows the shared package version. There is no scheduled
   path and the proposed retirement release in the pull request. There is
   currently no fixed number of releases after which removal is automatic.
 
+### Large model downloads
+
+A client that reads `model:welcome_parts` can also offer `model:welcome_gzip`
+in `hello` when its socket accepts binary messages and it can decode gzip.
+The editor, viewer and built-in agent use text for socket URLs on
+`localhost`, its subdomains, `127.0.0.1` and `[::1]`. The client checks
+the destination hostname because a reverse proxy can make remote clients
+look local to the server.
+
+Each binary message starts with the zero-based part index and part count
+(two unsigned 32-bit integers in network byte order). The rest is one gzip
+member with no optional header fields containing a UTF-8 fragment of
+the authorized welcome JSON. Clients limit each inflated part to 1 MiB.
+They reserve space for pending reads within a 512 MiB transfer budget,
+decode concurrently and join fragments in order. A broken transfer
+closes the connection.
+
+The server sends these messages only for a large welcome. Other messages
+and client requests stay text. A client or host without binary support
+uses the existing text protocol. No WebSocket compression extension is
+needed. The standalone model server continues to compress ordinary text
+when the WebSocket extension is negotiated.
+
+Someone watching the network can see compressed message sizes even when
+the connection is encrypted. An editor who can also watch another
+person’s traffic could change text in the model and compare download
+sizes to confirm a guess about text they cannot read.
+
+### Resuming a download
+
+On reconnect, a client can offer `model:welcome_reuse` with
+`model:welcome_gzip` and include `heldParts` in its hello. This is a list
+of at most 384 strings of the form `sha384:` followed by 96 lowercase hex
+digits. Each digest covers one gzip member, excluding the eight-byte
+header. Clients omit the list if the hello would exceed 64 KiB.
+
+The server authorizes and filters the complete welcome again. Only when
+the exact member it would send matches a claim can it send the ASCII
+digest in place of that member, following the same index and count.
+Anything else travels in full. A host that ignores the list still works.
+
+The client keeps up to 8 MiB of verified compressed parts in memory per
+model session, including parts received before a disconnect. It checks
+referenced members again before use. If one is missing or damaged it
+clears the cache and reconnects without claims. Ending the session,
+changing identity, access or area, or switching models or branches
+discards the cache. Renewing an expiring token for the same person
+keeps the parts. A model handoff (4001) or temporary access-check failure
+(4002) also keeps them for the next authorized download. A denial always
+clears them. Hosts must end the session when changing accounts.
+
+For large models the sender groups adjacent fragments before compression
+so more records fit in the bounded list of claims. Each claim still names
+one complete gzip member by its full digest.
+
 ## Deprecation
 
 Keep a deprecated kit function callable while scripts migrate. Name the

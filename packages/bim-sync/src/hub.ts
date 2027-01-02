@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { welcomeChunks, type WelcomeSender } from "./welcome-gzip";
 import {
   addedInterest,
   branchAcceptsEdits,
@@ -79,6 +80,7 @@ import { MERGE_FEATURE, type MergeClientMessage, type MergeServerMessage } from 
 import { QUANTITY_DELTA_FEATURE, type QuantityDeltaRequest, type QuantityDeltaServerMessage } from "./delta/messages";
 
 export interface HubConnection {
+  readonly welcomeSender?: WelcomeSender;
   /** Apply the host's visibility policy to a whole message before sending it in pieces. */
   readonly filterBeforeSplit?: (data: string) => string;
   /**
@@ -169,8 +171,14 @@ function pauseAfterCopy(records: number, tookMs: number): void {
   pausing = pauseTurns(tookMs >= LONG_COPY_MS);
 }
 
-/** Records written, and filtered, as one piece of a welcome. */
-const RECORDS_PER_PIECE = 250;
+// Prefer stable boundaries so inserting or removing a record doesn't move
+// every later one. FNV-1a selects about one id in 128, never for identity.
+function endsPiece(id: string): boolean {
+  let hash = 2166136261;
+  for (let i = 0; i < id.length; i++) hash = Math.imul(hash ^ id.charCodeAt(i), 16777619);
+  return ((hash ^ (hash >>> 16)) & 127) === 0;
+}
+
 const ELEMENTS_HERE = `elements-${globalThis.crypto.randomUUID()}`;
 
 /** The message without its records, then the records in order, each piece JSON of its own. `joinPieces` makes the message of them. */
@@ -178,8 +186,16 @@ export function writeInPieces(message: { readonly type?: string; readonly model:
   const { elements } = message.model;
   const ids = Object.keys(elements);
   const pieces = [JSON.stringify({ ...message, model: { ...message.model, elements: ELEMENTS_HERE } })];
-  for (let at = 0; at < ids.length; at += RECORDS_PER_PIECE) {
-    pieces.push(JSON.stringify(Object.fromEntries(ids.slice(at, at + RECORDS_PER_PIECE).map((id) => [id, elements[id]]))));
+  for (let at = 0; at < ids.length;) {
+    const limit = Math.min(at + 640, ids.length);
+    let end = Math.min(at + 112, limit);
+    while (end < limit) {
+      const id = ids[end - 1];
+      if (id === undefined || endsPiece(id)) break;
+      end++;
+    }
+    pieces.push(JSON.stringify(Object.fromEntries(ids.slice(at, end).map((id) => [id, elements[id]]))));
+    at = end;
   }
   return pieces;
 }
@@ -193,11 +209,18 @@ function filterWelcome(written: ModelText, ending: string, serialized: string, f
 }
 
 /** The text `JSON.stringify` gives for the whole message. */
-export function joinPieces([message = "", ...records]: readonly string[]): string {
+export function joinPieces(pieces: readonly string[]): string {
+  return modelGroups(pieces).join("");
+}
+
+function modelGroups([message = "", ...records]: readonly string[]): string[] {
   const at = message.indexOf(`"${ELEMENTS_HERE}"`);
-  if (at < 0) return message;
-  const inside = records.filter((piece) => piece !== "{}").map((piece) => piece.slice(1, -1)).join(",");
-  return `${message.slice(0, at)}{${inside}}${message.slice(at + ELEMENTS_HERE.length + 2)}`;
+  if (at < 0) return [message];
+  return [
+    message.slice(0, at) + "{",
+    ...records.filter(piece => piece !== "{}").map((piece, i) => (i ? "," : "") + piece.slice(1, -1)),
+    "}" + message.slice(at + ELEMENTS_HERE.length + 2),
+  ];
 }
 /** The text of a large model is kept this long after its last use: people who lost their line together come back together. */
 const MODEL_TEXT_KEPT_MS = 5_000;
@@ -209,7 +232,9 @@ interface ModelText {
   readonly text: string;
   /** Its parts as they go out, each a JSON string. */
   readonly parts: string[];
+  gzip?: ReturnType<typeof welcomeChunks>;
 }
+
 /** After a fresh copy runs out of reads (or a read fails), it is tried again after this delay, doubling up to the cap. */
 const RECOVERY_RETRY_MS = 100;
 const RECOVERY_RETRY_MAX_MS = 5_000;
@@ -663,6 +688,7 @@ export class SyncHub {
   revoke(connectionId: string, reason: string): void {
     const conn = this.connections.get(connectionId);
     if (!conn) return;
+    conn.welcomeSender?.cancel();
     this.schedules?.closeAll(connectionId, "denied", reason);
     this.releaseHolds(connectionId);
     this.meeting.gone(connectionId, "access");
@@ -691,6 +717,7 @@ export class SyncHub {
       this.guests.leave(conn.id);
       return;
     }
+    conn.welcomeSender?.cancel();
     this.connections.delete(conn.id);
     this.principals.delete(conn.id);
     this.branchSuspendedWriteIds.delete(conn.id);
@@ -1059,7 +1086,9 @@ export class SyncHub {
         // Interest is set before reading the head, so every later commit is filtered the new way.
         if (msg.interest) this.interests.set(conn.id, msg.interest);
         else this.interests.delete(conn.id);
-        await this.sendWelcome(conn, authorizeStarted, { join: true });
+        const held = msg.heldParts?.length && peerHas(msg.protocol, PROTOCOL_FEATURES.welcomeReuse)
+          ? new Set(msg.heldParts) : undefined;
+        await this.sendWelcome(conn, authorizeStarted, { join: true, held });
         const welcomeNow = Date.now();
         const readsCamera = peerHas(this.peers.get(conn.id), PROTOCOL_FEATURES.cameraPose);
         for (const [id, p] of [...this.presence.entries()]) {
@@ -1407,7 +1436,7 @@ export class SyncHub {
    * The model sliced to the connection's areas, with this server's protocol. `join`: the page's first copy, sent on hello.
    * `recovery`: a fresh copy the page was owed (see `recovering`).
    */
-  private async sendWelcome(conn: HubConnection, authorizeStarted: number, { join = false, recovery = false } = {}): Promise<void> {
+  private async sendWelcome(conn: HubConnection, authorizeStarted: number, { join = false, recovery = false, held }: { join?: boolean; recovery?: boolean; held?: ReadonlySet<string> } = {}): Promise<void> {
     const headStarted = performance.now();
     let head: ModelState | undefined;
     let copyGeneration: string | undefined;
@@ -1514,7 +1543,9 @@ export class SyncHub {
       pauseAfterCopy(records, performance.now() - sliceStarted);
       return;
     }
-    const written = this.writeModel(head, model, principal?.privateNotesHidden === true, records);
+    const notesHidden = principal?.privateNotesHidden === true;
+    const previous = model === head ? this.modelTexts.get(notesHidden)?.gzip : undefined;
+    const written = this.writeModel(head, model, notesHidden, records);
     const { type: _type, model: _model, ...own } = welcome;
     const ending = JSON.stringify(own);
     const serialized = `${written.text},${ending.slice(1)}`;
@@ -1523,7 +1554,29 @@ export class SyncHub {
     const data = canSplit && conn.filterBeforeSplit ? filterWelcome(written, ending, serialized, conn.filterBeforeSplit, conn.filtersByField) : serialized;
     const sent = performance.now();
     let sentLength = data.length;
-    if (canSplit && data.length > WELCOME_PART_CHARS) {
+    const split = canSplit && data.length > WELCOME_PART_CHARS;
+    const gzip = split && peerHas(this.peers.get(conn.id), PROTOCOL_FEATURES.welcomeGzip) ? conn.welcomeSender : undefined;
+    // A replacement may be smaller, or a new hello may only support text.
+    const drain = gzip ? undefined : conn.welcomeSender?.cancel();
+    if (gzip) {
+      // Only the exact, unchanged model text can share work. Keep the
+      // session-specific suffix (actor, access, branch) out of the cache.
+      if (data === serialized) {
+        if (!written.gzip) {
+          const groups = modelGroups(written.pieces);
+          const last = groups.pop();
+          if (last) groups.push(last.slice(0, -1));
+          // A small edit leaves most groups intact. Carry only byte-identical
+          // groups forward after filtering, without retaining a second revision.
+          written.gzip = welcomeChunks(groups).map((part, i) => {
+            const old = previous?.[i];
+            return old?.text === part.text ? old : part;
+          });
+        }
+        const shared = written.gzip;
+        gzip.start([...shared, ...welcomeChunks([`,${ending.slice(1)}`])], held);
+      } else gzip.start(welcomeChunks([data]), held);
+    } else if (split) {
       const count = Math.ceil(data.length / WELCOME_PART_CHARS);
       sentLength = 0;
       // Where the filter had nothing to hide, all but the last of them are the same for everybody.
@@ -1536,6 +1589,7 @@ export class SyncHub {
         conn.send(frame);
       }
     } else conn.send(data);
+    drain?.();
     this.welcomed(conn, {
       authorizeMs: headStarted - authorizeStarted,
       headMs: sliceStarted - headStarted,
