@@ -20,6 +20,7 @@ import {
   recordSlots,
   resolveElementMaterial,
   roomBody,
+  segmentsProperlyCross,
   selfIntersects,
   signedPolygonArea,
   slabTop,
@@ -302,6 +303,24 @@ function oncePerOutline<T>(read: (stored: readonly Vec2[]) => T): (stored: unkno
   };
 }
 
+/**
+ * Whether an outline crosses itself with its lost corner at a point. Only the two sides there are new, so when the others don't cross
+ * each other, those two are all there is to look at. Many points are tried, and the kernel compares all sides at the same x.
+ */
+const crossesWith = oncePerOutline((stored): ((corner: Vec2) => boolean) => {
+  const corners = Array.from<unknown>(stored), at = corners.findIndex((c) => !hasCoordinates(c)), sound = corners.filter(hasCoordinates);
+  if (selfIntersects(sound)) return (corner) => selfIntersects(sound.toSpliced(at, 0, corner));
+  // From the corner after the lost one round to the corner before it.
+  const path = [...sound.slice(at), ...sound.slice(0, at)], last = path.length - 2;
+  return (corner) => path.some((c, i) => {
+    const d = path[i + 1];
+    return d !== undefined && ((i !== last && cross(path[last + 1] ?? c, corner, c, d)) || (i !== 0 && cross(corner, path[0] ?? c, c, d)));
+  });
+});
+/** As `selfIntersects` has it for two sides. */
+const cross = (a: Vec2, b: Vec2, c: Vec2, d: Vec2): boolean =>
+  Math.min(a.x, b.x) <= Math.max(c.x, d.x) && Math.min(c.x, d.x) <= Math.max(a.x, b.x) && Math.min(a.y, b.y) <= Math.max(c.y, d.y) && Math.min(c.y, d.y) <= Math.max(a.y, b.y) && segmentsProperlyCross(a, b, c, d);
+
 interface LostCorner {
   readonly left: Shape;
   readonly length: number;
@@ -325,8 +344,8 @@ const lostCorner = oncePerOutline((stored): LostCorner | "anything" | "nothing" 
   const left = shapeOf(stored), inward = Math.sign(signedPolygonArea(left.outline)) || 1, length = Math.hypot(after.x - before.x, after.y - before.y);
   const u = { x: (after.x - before.x) / length, y: (after.y - before.y) / length };
   const whole = (on: number, up: number): readonly Vec2[] | undefined => {
-    const ring = corners.with(at, { x: before.x + u.x * on - u.y * up * inward, y: before.y + u.y * on + u.x * up * inward });
-    return selfIntersects(ring) ? undefined : ring;
+    const corner = { x: before.x + u.x * on - u.y * up * inward, y: before.y + u.y * on + u.x * up * inward };
+    return crossesWith(stored)(corner) ? undefined : corners.with(at, corner);
   };
   const deep = (p: Vec2): number => inward * ((p.y - before.y) * u.x - (p.x - before.x) * u.y);
   let rings: readonly (readonly Vec2[])[] | undefined;
@@ -669,10 +688,9 @@ function possibleMiddles(stored: unknown): readonly Box[] | undefined {
   const rows = steps.map((dy) => steps.map((dx): { readonly middle: Vec2; readonly nearly: readonly Vec2[] } | undefined => {
     const corner = { x: (a.x + b.x) / 2 + dx, y: (a.y + b.y) / 2 + dy };
     if (limits.lines.length > 1 && limits.lines.some((line) => line(corner) < 0)) return undefined;
-    const ring = outline.toSpliced(at, 0, corner);
-    if (selfIntersects(ring)) return undefined;
+    if (crossesWith(stored)(corner)) return undefined;
     // A piece that is nearly as large can be the largest a little further on.
-    const shape = shapeOf(ring), sizes = shape.pieces.map((piece) => areaOf([piece])), largest = Math.max(0, highestOf(sizes));
+    const shape = shapeOf(outline.toSpliced(at, 0, corner)), sizes = shape.pieces.map((piece) => areaOf([piece])), largest = Math.max(0, highestOf(sizes));
     return { middle: middleOf(shape), nearly: shape.pieces.filter((_, i) => (sizes[i] ?? 0) >= largest / 2).map(meanOf) };
   }));
   return rows.slice(1).flatMap((row, i) => row.slice(1).flatMap((_, j) => {
@@ -963,6 +981,8 @@ interface Found {
 }
 /** How much tracing one sort does, in walls looked at per trace: a few seconds. Past that, where walls enclose a space isn't known. */
 const MAX_TRACING = 120_000;
+/** How many corners one sort looks for the middles of damaged slabs in: a few seconds, as each slab is tried in many shapes. Past that, a middle isn't known. */
+const MAX_CORNERS = 20_000;
 /** Counts that down. Throws once it is used up. */
 type Spend = (walls: number) => void;
 
@@ -1098,8 +1118,12 @@ function enclosedUses(all: Elements, walls: readonly StoreyWall[], lost: readonl
   };
   const uses: Use[] = [];
   const known = new Map<unknown, readonly Box[] | undefined>();
+  let corners = MAX_CORNERS;
   const middlesOf = (stored: unknown): readonly Box[] | undefined => {
-    if (!known.has(stored)) known.set(stored, possibleMiddles(stored));
+    if (!known.has(stored)) {
+      corners -= Array.isArray(stored) ? stored.length : 0;
+      known.set(stored, corners < 0 ? undefined : possibleMiddles(stored));
+    }
     return known.get(stored);
   };
   // A damaged wall stops the tracer, and the kernel keeps what it had worked out by then. So leave those out, in copies only this uses.

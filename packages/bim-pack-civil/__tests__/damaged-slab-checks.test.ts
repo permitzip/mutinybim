@@ -2599,6 +2599,22 @@ it.each([["room", 1, 76_240.8], ["room", 10, 75_368.9], ["slab", 10, 38_750.1]] 
   expect(found).toBe(total);
 }, 60_000);
 
+it.each([["one very detailed slab", 1, 12_500], ["a detailed slab on each of 60 floors", 60, 2_000]])("takes no long time over %s that lost a corner inside four walls", (_, floors, n) => {
+  const top = box([0, 0], [10_000, 50_000]), recess = [[0, 48_000], [200, 48_000], null, [200, 47_900], [0, 47_900]].map((p) => (p ? { x: p[0], y: p[1] } : {}));
+  // All the small steps are on one straight side.
+  const outline = [...top, ...recess, ...Array.from({ length: n - 1 }, (__, i) => ({ x: 0, y: (47_900 * (n - i - 1)) / n }))];
+  const plan = bothStoredAs(build(FLOOR, slab("deck", [3_500, 1_500], [6_500, 3_500], { levelId: "L2" }), ...top.map((p, i) => wall(`w${i}`, p, top[(i + 1) % 4] ?? p, 3_500))), "floor", outline);
+  const { L1, L2, deck, lot, ...storey } = plan.elements, els: Record<string, unknown> = { lot, L2: { ...L2, elevationMm: 4_000 * floors }, deck };
+  for (let i = 0; i < floors; i++) {
+    const levelId = `F${i}`;
+    els[levelId] = { ...L1, id: levelId, name: levelId, elevationMm: 4_000 * i };
+    for (const [key, el] of Object.entries(storey)) els[key + levelId] = structuredClone({ ...el, id: key + levelId, levelId, placement: { ...(el as Slab).placement, levelId }, partition: { ...el.partition, level: levelId } });
+  }
+  const start = performance.now();
+  expect(withPackSet(SET, () => evaluateSiteStatistics({ ...plan, elements: els as ModelState["elements"] }).totalGfaSqFt)).toBe(0);
+  expect(performance.now() - start).toBeLessThan(15_000);
+}, 60_000);
+
 it("takes no longer than it has to over many detailed buildings without damage", () => {
   const n = 400, curve = (x: number, wide: number) => [...box([x, 0], [x + wide, 5_000]), ...Array.from({ length: n - 1 }, (_, i) => ({ x: x - 500 * Math.sin((Math.PI * (n - i - 1)) / n), y: (5_000 * (n - i - 1)) / n }))];
   const plan = build(slab("a", [0, 0], [5_000, 5_000]), room("r", [0, 0], [5_000, 5_000])), { a, r, ...rest } = plan.elements, els: Record<string, unknown> = { ...rest };
