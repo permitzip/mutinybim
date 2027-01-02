@@ -2866,3 +2866,15 @@ it("still tells which rooms and spaces are damaged once the work it does reaches
   expect(found.inDoubt).toHaveLength(6_400);
   expect(found.damagedRooms?.map(({ el }) => el.id)).toEqual(["r", "sp"]);
 }, 90_000);
+
+it("takes no long time over thousands of rooms that were cut short, each of which any of thousands of slabs may have held", () => {
+  const plan = build(slab("s", [0, 0], [3_200, 6_000]), room("r", [100, 100], [3_100, 2_900])), { s, r, ...rest } = plan.elements, els: Record<string, unknown> = { ...rest };
+  for (let i = 0; i < 1_920; i++) {
+    const x = (i % 48) * 3_200, y = Math.floor(i / 48) * 7_500, outline = box([x, y], [x + 3_190, y + 5_990]);
+    els[`s${i}`] = { ...s, id: `s${i}`, outline, placement: { kind: "area", levelId: "L1", outline, offsetMm: 0, vertical: "top" } };
+    for (const j of [0, 1]) els[`r${i}-${j}`] = { ...r, id: `r${i}-${j}`, number: `r${i}-${j}`, outline: box([x + 100, y + j * 3_000 + 100], [x + 3_100, y + j * 3_000 + 2_900]).slice(0, 2) };
+  }
+  const start = performance.now(), found = withPackSet(SET, () => evaluateSiteStatistics({ ...plan, elements: els as ModelState["elements"] }, { ...limits, maxFar: 0.5 }));
+  expect(performance.now() - start).toBeLessThan(10_000);
+  expect(found).toMatchObject({ totalGfaSqFt: 394_901.5, passFar: false, scope: { far: false } });
+}, 90_000);

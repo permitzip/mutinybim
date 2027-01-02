@@ -763,9 +763,11 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
     keyOf: (floorSqFt) => String(isAnyFloor(floorSqFt)),
   });
   const mayBeRoof = inDoubt.filter(({ slab, maybe }) => maybe === "roof" && (countedPads.has(slab) || (counted.has(slab) && isOnGround(slab))));
+  /** The causes that hide which of the two a slab belongs to. */
+  const hiding = oncePer((because: FloorInDoubt["because"]) => because.filter((el) => !addsArea(el) || !isGroundFloor(el)));
   // These may move between the building and its pads, which are rounded apart.
   const split = inDoubt.filter(({ slab, maybe }) => (maybe === "pad" && counted.has(slab) && isOnGround(slab)) || (maybe === "floor" && countedPads.has(slab)))
-    .map(({ because }) => because.filter((el) => !addsArea(el) || !isGroundFloor(el)));
+    .map(({ because }) => hiding(because));
   const isGroundLost = lostSlabs.some((slab) => readOr(() => isOnGround(slab), true));
   /** What a sum has past a tenth of a square foot, which decides how it is rounded. */
   const past = (areaSqFt: number): number => Math.round(areaSqFt * 1e7) % 1e6;
@@ -827,8 +829,14 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   }, () => 0);
   const isGfaInDoubt = totalGfaSqFt + (allSlabSqFt > 0 ? leastLostSqFt : 0) - leastGfaSqFt > 2 * LOWER;
   const footprintOverSqFt = mostCoverOver(false), footprintInDoubt = mayBeRoof.length > 0 || footprintOverSqFt > LOWER;
+  /** All causes in these lists, which many slabs can share. */
+  const allOf = (lists: readonly FloorInDoubt["because"][]): FloorInDoubt["because"] => {
+    const all = new Set<FloorInDoubt["because"][number]>();
+    for (const list of new Set(lists)) for (const el of list) all.add(el);
+    return [...all];
+  };
   /** What hides the answer when no counted slab does: one that isn't counted now may be a floor instead of the rooms. */
-  const linked = links.flatMap(({ because }) => because);
+  const linked = allOf(links.map(({ because }) => because));
   // Once a limit on the work is reached, it can be any of the damaged records.
   const others = linked.length > 0 || links.length === 0 ? linked : [...damagedRooms.map(({ el }) => el), ...elementsOfKind(model.elements, "slab").filter((slab) => isLiveElement(slab) && !isWholeOutline(slab.outline))];
   const named = (causes: FloorInDoubt["because"]): UnmeasuredOutline[] => [...new Set(causes)].map((el) => {
@@ -847,9 +855,9 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
     slabsInDoubt: new Set(doubtful.map(({ slab }) => slab.id)),
     leastBroken,
     leastCrossed,
-    splitCauses: named(split.some((because) => because.length > 0) ? split.flat() : others),
+    splitCauses: named(split.some((because) => because.length > 0) ? allOf(split) : others),
     groundOverSqFt: mostCoverOver(true),
-    doubtCauses: named([...[...doubtful, ...mayBeRoof].flatMap(({ because }) => because), ...((isGfaInDoubt && doubtful.length === 0) || (footprintInDoubt && mayBeRoof.length === 0) ? others : [])]),
+    doubtCauses: named([...allOf([...doubtful, ...mayBeRoof].map(({ because }) => because)), ...((isGfaInDoubt && doubtful.length === 0) || (footprintInDoubt && mayBeRoof.length === 0) ? others : [])]),
     groundFootprints,
     buildingFootprintSqFt: round(buildingFootprintSqFt, 1),
     totalGfaSqFt: round(totalGfaSqFt, 1),
@@ -1451,7 +1459,8 @@ function statisticsOf(model: Pick<ModelState, "elements">, options: SiteStatisti
   const stallsInDoubt = stallsFor(building.leastGfaSqFt) < requiredTotal;
   const withheld = stallsInDoubt || encroachments.some((e) => e.inDoubt) || easements.some((e) => e.conflictIdsInDoubt) || (floorsInDoubt && !(passFar && passParking)) || (building.footprintInDoubt && !(passImpervious && (passOpenSpace || dedicatedOpenSpaceSqFt > 0)));
   const causes = [...(withheld ? building.doubtCauses : []), ...(splitMatters ? building.splitCauses : [])];
-  const doubtCauses = causes.filter((o, i) => !unmeasured.has(o.id) && causes.findIndex((c) => c.id === o.id) === i);
+  const isNamed = new Set<string>(unmeasured.keys());
+  const doubtCauses = causes.filter(({ id }) => !isNamed.has(id) && isNamed.add(id));
   const unmeasuredMayHide = [...building.doubtCauses, ...causes].some((o) => unmeasured.has(o.id));
   const overallPass = unmeasured.size === 0 && allLimitsSet && Object.values(scope).every(Boolean)
     && passFar && passImpervious && passOpenSpace && passParking && passAda && passLoading && passSetbacks && passEasements;
