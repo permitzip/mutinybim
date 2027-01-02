@@ -117,7 +117,7 @@ export function createLocalHost(options: LocalHostOptions): LocalHost {
   const allowPrivateNotes = options.includePrivateNotes === true;
   const runnerHost: ScriptRunnerHost = {
     ...(runner.discover && !scriptsOff ? { discover: runner.discover.bind(runner) } : {}),
-    run: (request) => runner.run(request),
+    run: (request, _scope, turn) => runner.run(request, turn),
     async availability() {
       if (scriptsOff) return { ok: false, reason: SCRIPTS_DISABLED };
       return runner.availability ? runner.availability() : { ok: true };

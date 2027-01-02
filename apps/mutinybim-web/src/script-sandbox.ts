@@ -1,4 +1,4 @@
-import type { DiscoveryRequest, ScriptRunRequest, ScriptRunResult, ScriptRunner } from "@permitzip/bim-script";
+import type { DiscoveryRequest, ScriptRunRequest, ScriptRunResult, ScriptRunner, ScriptTurn } from "@permitzip/bim-script";
 import { ScriptRunQueue, type ScriptSandbox, type SandboxAvailability } from "@permitzip/bim-script-runner";
 export { ScriptRunQueue, ScriptSandbox, DEFAULT_RUNNER_DIR, sandboxArgs, limitArgs, probeProblem, type SandboxAvailability, type ScriptSandboxOptions } from "@permitzip/bim-script-runner";
 
@@ -10,13 +10,13 @@ export interface HostedScripts {
   readonly where: string;
   availability(): Promise<SandboxAvailability>;
   discover?(userId: string, request: DiscoveryRequest): Promise<ScriptRunResult>;
-  run(userId: string, request: ScriptRunRequest): Promise<ScriptRunResult>;
+  run(userId: string, request: ScriptRunRequest, turn?: ScriptTurn): Promise<ScriptRunResult>;
 }
 
 export const SEALED_WHERE = "in this server's sealed script box (no network, nothing but the model slice it reads; 1 GB, 30 s, 2 MB)";
 
 export function sealedScripts(sandbox: ScriptSandbox): HostedScripts {
-  return { sealed: true, where: SEALED_WHERE, discover: (userId, request) => sandbox.discover(userId, request), availability: () => sandbox.availability(), run: (userId, request) => sandbox.run(userId, request) };
+  return { sealed: true, where: SEALED_WHERE, discover: (userId, request) => sandbox.discover(userId, request), availability: () => sandbox.availability(), run: (userId, request, turn) => sandbox.run(userId, request, turn) };
 }
 
 /**
@@ -28,7 +28,7 @@ export function sealedScripts(sandbox: ScriptSandbox): HostedScripts {
 export function scriptMachineScripts(machine: { run(request: ScriptRunRequest | DiscoveryRequest): Promise<ScriptRunResult> }, options: { readonly maxRunning?: number } = {}): HostedScripts {
   const queue = new ScriptRunQueue({ ...(options.maxRunning ? { maxRunning: options.maxRunning } : {}), runNow: (request) => machine.run(request) });
   const ready: SandboxAvailability = { ok: true };
-  return { sealed: true, where: SEALED_WHERE, availability: async () => ready, run: (userId, request) => queue.enqueue(userId, request), discover: (userId, request) => queue.enqueue(userId, request) };
+  return { sealed: true, where: SEALED_WHERE, availability: async () => ready, run: (userId, request, turn) => queue.enqueue(userId, request, turn), discover: (userId, request) => queue.enqueue(userId, request) };
 }
 
 /** A script machine that is configured but can't be used: every script is refused with its words. */
@@ -50,7 +50,7 @@ export function localScripts(runner: Pick<ScriptRunner, "run" | "discover"> & { 
   return {
     where: LOCAL_WHERE,
     availability: () => runner.availability(),
-    run: (_userId, request) => runner.run(request),
+    run: (_userId, request, turn) => runner.run(request, turn),
     ...(discover ? { discover: (_userId: string, request: DiscoveryRequest) => discover(request) } : {}),
   };
 }

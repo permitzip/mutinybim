@@ -1,7 +1,7 @@
 import type { AuthorRef, Command, LinkedSurfaceSource, ModelState, Registry, ScanCloud } from "@permitzip/bim-kernel";
 import type { PartTypeItem, ScriptItem } from "@permitzip/bim-library";
 import type { PolicyContext } from "@permitzip/bim-kernel/policy";
-import type { ShowcaseRequest, IssuedAgainRow, ScriptPullComment, ScriptPullRequest, LinkedPointSample, DiscoveryRequest, ScriptAnalysisRequest, ScriptExportRequest, ScriptRenderRequest, ScriptRunRequest, ScriptRunResult } from "@permitzip/bim-script";
+import type { ShowcaseRequest, IssuedAgainRow, ScriptPullComment, ScriptPullRequest, LinkedPointSample, DiscoveryRequest, ScriptAnalysisRequest, ScriptExportRequest, ScriptRenderRequest, ScriptRunRequest, ScriptRunResult, ScriptTurn } from "@permitzip/bim-script";
 import type { OfferedPartTypes } from "@permitzip/bim-script/offered-figures";
 import type { AgentEditResult, AgentSession } from "@permitzip/bim-sync";
 import type { ApprovalGate, ApprovalIo } from "./approvals";
@@ -188,7 +188,7 @@ export type ScriptRunnerAvailability = { readonly ok: true } | { readonly ok: fa
 /** Runs scripts somewhere other than this process; whatever calls it only orchestrates. */
 export interface ScriptRunnerHost {
   discover?(request: DiscoveryRequest): Promise<ScriptRunResult>;
-  run(request: ScriptRunRequest, scope: ScriptRunScope): Promise<ScriptRunResult>;
+  run(request: ScriptRunRequest, scope: ScriptRunScope, turn?: ScriptTurn): Promise<ScriptRunResult>;
   availability(): Promise<ScriptRunnerAvailability>;
 }
 

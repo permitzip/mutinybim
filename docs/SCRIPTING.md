@@ -283,7 +283,7 @@ access and the TypeScript loader.
 ## Where scripts run: the runner contract
 
 The kit defines the contract; each environment supplies a runner
-(`ScriptRunner`: `id`, `limits`, `run(request)`). Every runner must provide:
+(`ScriptRunner`: `id`, `limits`, `run(request, turn)`). Every runner must provide:
 
 - a fresh process for each run;
 - no network;
@@ -291,6 +291,17 @@ The kit defines the contract; each environment supplies a runner
 - no child processes;
 - caps no larger than `RUNNER_CONTRACT`: 1024 MB memory, 30 s wall clock,
   2 MB output.
+
+Scripts may be sent back to back, or several at once. Each call gets its own
+answer. A runner lets a few run at a time and the rest wait, in the order they
+came, and a script's 30 s starts when its turn does. On your own computer that
+is half the processors, from one to four, and nothing is refused for waiting.
+The hosted app runs one at a time per person, keeps two more waiting, and
+refuses the next in words. A preview still waiting after 40 s answers
+`status: "pending"`, `waiting_for: "queued"`; the same call again reads its
+answer, and the script runs once. A waiting script whose caller has gone never
+starts. The runner hears all this through `run(request, turn)`, where `turn`
+(`ScriptTurn`) is optional.
 
 A run that hits a cap says which one (`cap_memory`, `cap_time`,
 `cap_output`) and is not retried unchanged. `script_error` means the script

@@ -1,5 +1,5 @@
 import { AsyncLocalStorage } from "node:async_hooks";
-import type { ShowcaseRequest } from "@permitzip/bim-script";
+import type { ScriptTurn, ShowcaseRequest } from "@permitzip/bim-script";
 import { stringifyToolJson } from "../answers";
 import type { ToolResult } from "../host";
 
@@ -39,6 +39,9 @@ import type { ToolResult } from "../host";
  * client learns that the same call reads the result before it gives up. The
  * result is for the model as it was when the run started.
  *
+ * A script waits its turn behind others sent at the same time. A run may answer
+ * pending while it waits (`scriptTurn`), and then until it ends.
+ *
  * An apply often saves in seconds and then spends longer checking what landed or making files. Once the model server
  * has confirmed the save, a pending answer says so, with its revision (`noteApplySaved`): `save_confirmed: true`. Without
  * that field the save isn't confirmed.
@@ -63,7 +66,7 @@ export const ABANDONED_AFTER_MS = 30_000;
 /** How long an ended apply that answered pending can still be read. */
 const ENDED_KEEP_MS = 24 * 60 * 60_000;
 
-export type ApplyPhase = "checking" | "branch_checks" | "simulating" | "approval" | "saving" | "after_save" | "rendering";
+export type ApplyPhase = "checking" | "queued" | "branch_checks" | "simulating" | "approval" | "saving" | "after_save" | "rendering";
 
 /** How far a long call is: `done` 0 to 1, and what it is doing, in words. */
 export interface LongCallProgress {
@@ -144,6 +147,26 @@ export function applySaveKey(): string | undefined {
 /** Inside a run: aborted once nobody waits for its answer any more. */
 export function abandonedRunSignal(): AbortSignal | undefined {
   return current.getStore()?.abandoned.signal;
+}
+
+/**
+ * What a script runner is told about this call's turn. A run waiting behind other scripts may answer pending from here
+ * on, so a client never gives up on a script that hasn't started. One nobody waits for leaves the line.
+ */
+export function scriptTurn(): ScriptTurn | undefined {
+  const running = current.getStore();
+  if (!running) return undefined;
+  let before = running.phase;
+  return {
+    signal: running.abandoned.signal,
+    waiting(waits) {
+      if (waits) {
+        before = running.phase;
+        running.phase = "queued";
+        running.markPendable();
+      } else running.phase = before;
+    },
+  };
 }
 
 /** The call also read these lines (questions, watched values): a replay needs them readable too. */
@@ -338,6 +361,8 @@ const READ_RUN_AGAIN = "Call bim_run_script again with exactly the same argument
 
 const READ_SIMULATION_AGAIN = "Call bim_run_script again with exactly the same arguments in a minute to read this run's answer. The simulation goes on on the server and runs once: while it runs the answer is pending again; once it ends you get the run's whole answer, once, for the model as it was when the run started. Changing the script or values starts a new simulation.";
 
+const READ_TURN_AGAIN = "Call bim_run_script again with exactly the same arguments to read this run's answer. The script runs once: while it waits or runs the answer is pending again; once it ends you get the preview, or why it stopped. Do not change the script to try again. Nothing is saved.";
+
 interface ToolWords {
   readonly idField: "apply_id" | "run_id";
   readonly idPrefix: string;
@@ -363,7 +388,7 @@ const TOOL_WORDS: Readonly<Record<LongCallTool, ToolWords>> = {
     idField: "run_id",
     idPrefix: "run_",
     next: READ_RUN_AGAIN,
-    nextIn: { branch_checks: READ_CHECKS_AGAIN, simulating: READ_SIMULATION_AGAIN },
+    nextIn: { queued: READ_TURN_AGAIN, checking: READ_TURN_AGAIN, branch_checks: READ_CHECKS_AGAIN, simulating: READ_SIMULATION_AGAIN },
     tooMany: "Too many runs are still running on this connection. Wait for one to end, then send this again.",
     failed: (message) => `The script couldn't be run: ${message}. Nothing changed.`,
     pendingAtOnce: false,
@@ -376,6 +401,7 @@ function waitingWords(running: Running, tool: LongCallTool): string {
     return tool === "bim_apply_output" && running.savedRevision === undefined ? `The change is saved; its files are being made from the saved revision. ${doing}` : doing;
   }
   if (running.phase === "branch_checks") return "The automated checks of the branch are still running on the server. A branch that changes many sheets takes minutes. Nothing is proposed or saved yet.";
+  if (running.phase === "queued") return "Other scripts sent before this one are still running. This one starts when its turn comes, and its time limit starts then.";
   if (running.phase === "simulating") return "The simulation is still running on the server. Several in one script run in turn and can take minutes.";
   if (running.phase === "approval") {
     // A publication already has a saved snapshot. Keep host prompt details out of polls.

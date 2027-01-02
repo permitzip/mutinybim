@@ -33,8 +33,8 @@ import { spawn } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdirSync, rmSync, writeFileSync } from "node:fs";
 import path from "node:path";
-import { RUNNER_CONTRACT, type DiscoveryRequest, type RunnerLimits, type ScriptRunRequest, type ScriptRunResult } from "@permitzip/bim-script";
-import { requestFileFor, RUNNER_RESULT_SCHEMA, toDiscoveryResult, toScriptRunResult } from "./result";
+import { RUNNER_CONTRACT, type DiscoveryRequest, type RunnerLimits, type ScriptRunRequest, type ScriptRunResult, type ScriptTurn } from "@permitzip/bim-script";
+import { abandonedRun, requestFileFor, RUNNER_RESULT_SCHEMA, toDiscoveryResult, toScriptRunResult } from "./result";
 import { SCRIPT_CHILD_FILE, SCRIPT_RUNNER_FILE } from "./protocol";
 
 /** Where the image keeps the runner's files, root-owned and read-only. */
@@ -158,6 +158,8 @@ interface Run {
   readonly userId: string;
   readonly request: ScriptRunRequest | DiscoveryRequest;
   readonly resolve: (result: ScriptRunResult) => void;
+  readonly turn: ScriptTurn;
+  readonly started: () => void;
   /** Another person's run may start this one: it still runs as part of the call that queued it. */
   readonly inCallersContext: <T>(run: () => T) => T;
 }
@@ -165,54 +167,94 @@ interface Run {
 export interface ScriptRunQueueOptions {
   /** Runs at once (default 2). */
   readonly maxRunning?: number;
-  /** Runs one person may have waiting behind their current one (default 2). */
+  /** Runs one person may have going at once (default 1). */
+  readonly maxRunningPerPerson?: number;
+  /** Runs one person may have waiting behind their current ones (default 2). */
   readonly maxWaitingPerPerson?: number;
   /** Runs one request now: this machine's box, or a script machine of its own (the queue only decides when). */
-  readonly runNow: (request: ScriptRunRequest | DiscoveryRequest) => Promise<ScriptRunResult>;
+  readonly runNow: (request: ScriptRunRequest | DiscoveryRequest, turn: ScriptTurn) => Promise<ScriptRunResult>;
 }
 
 /**
- * Who runs next: one run at a time per person, a few at once, a short queue
- * per person, and anything over it refused in words. The same queue holds
+ * Who runs next: one run at a time per person unless told otherwise, a few at
+ * once, a short queue per person, and anything over it refused in words. Runs
+ * start in the order they came. A waiting run whose caller has left is taken out. The same queue holds
  * whether a run happens in this machine's box (`ScriptSandbox`) or is sent to
  * a script machine of the app's own, so a person's turn never depends on
  * where the box is.
  */
 export class ScriptRunQueue {
   private readonly maxRunning: number;
+  private readonly maxEach: number;
   private readonly maxWaiting: number;
   private running = 0;
-  private readonly busy = new Set<string>();
+  /** How many runs each person has going. */
+  private readonly busy = new Map<string, number>();
   private readonly queue: Run[] = [];
 
   constructor(private readonly options: ScriptRunQueueOptions) {
     this.maxRunning = Math.max(1, options.maxRunning ?? 2);
+    this.maxEach = Math.max(1, options.maxRunningPerPerson ?? 1);
     this.maxWaiting = Math.max(0, options.maxWaitingPerPerson ?? 2);
   }
 
   /** Queues one person's run (or catalog lookup). */
-  enqueue(userId: string, request: ScriptRunRequest | DiscoveryRequest): Promise<ScriptRunResult> {
-    const theirs = this.queue.filter((r) => r.userId === userId).length + (this.busy.has(userId) ? 1 : 0);
-    if (theirs > this.maxWaiting) {
+  enqueue(userId: string, request: ScriptRunRequest | DiscoveryRequest, turn: ScriptTurn = {}): Promise<ScriptRunResult> {
+    const { signal, waiting } = turn;
+    // Progress reporting is advisory. Losing the listener must neither reject a
+    // queued call that will still run, nor strand a reserved worker on dequeue.
+    const notify = (waits: boolean): void => {
+      try {
+        waiting?.(waits);
+      } catch {
+        console.warn("A script queue progress listener failed.");
+      }
+    };
+    if (signal?.aborted) return Promise.resolve(abandonedRun());
+    const theirs = this.queue.filter((r) => r.userId === userId).length + (this.busy.get(userId) ?? 0);
+    if (theirs >= this.maxWaiting + this.maxEach) {
       return Promise.resolve({ ok: false, code: "runner_error", message: "you already have scripts running and waiting here; wait for them to finish, then run this one", ms: 0 });
     }
     return new Promise((resolve) => {
-      this.queue.push({ userId, request, resolve, inCallersContext: AsyncLocalStorage.snapshot() });
+      const leave = () => {
+        const at = this.queue.indexOf(run);
+        if (at < 0) return;
+        this.queue.splice(at, 1);
+        resolve(abandonedRun());
+      };
+      let waits = false;
+      const run: Run = {
+        userId, request, turn, resolve, inCallersContext: AsyncLocalStorage.snapshot(),
+        started: () => {
+          signal?.removeEventListener("abort", leave);
+          if (waits) notify(false);
+        },
+      };
+      this.queue.push(run);
+      signal?.addEventListener("abort", leave, { once: true });
       this.next();
+      if (this.queue.includes(run)) {
+        waits = true;
+        notify(true);
+      }
     });
   }
 
   private next(): void {
     while (this.running < this.maxRunning) {
-      const index = this.queue.findIndex((r) => !this.busy.has(r.userId));
+      const index = this.queue.findIndex((r) => (this.busy.get(r.userId) ?? 0) < this.maxEach);
       if (index < 0) return;
       const [run] = this.queue.splice(index, 1);
       if (!run) return;
       this.running += 1;
-      this.busy.add(run.userId);
+      this.busy.set(run.userId, (this.busy.get(run.userId) ?? 0) + 1);
+      run.started();
       let job: Promise<ScriptRunResult>;
       try {
-        job = run.inCallersContext(() => this.options.runNow(run.request));
+        // A synchronous progress listener can cancel when told its wait ended.
+        job = run.turn.signal?.aborted
+          ? Promise.resolve(abandonedRun())
+          : run.inCallersContext(() => this.options.runNow(run.request, run.turn));
       } catch (err) {
         job = Promise.reject(err);
       }
@@ -223,7 +265,9 @@ export class ScriptRunQueue {
         })
         .then((result) => {
           this.running -= 1;
-          this.busy.delete(run.userId);
+          const left = (this.busy.get(run.userId) ?? 1) - 1;
+          if (left > 0) this.busy.set(run.userId, left);
+          else this.busy.delete(run.userId);
           run.resolve(result);
           this.next();
         });
@@ -353,8 +397,8 @@ export class ScriptSandbox {
   }
 
   /** Queues one person's run; one at a time per person, a few at once on the machine. */
-  run(userId: string, request: ScriptRunRequest): Promise<ScriptRunResult> {
-    return this.queue.enqueue(userId, request);
+  run(userId: string, request: ScriptRunRequest, turn?: ScriptTurn): Promise<ScriptRunResult> {
+    return this.queue.enqueue(userId, request, turn);
   }
 
   discover(userId: string, request: DiscoveryRequest): Promise<ScriptRunResult> {

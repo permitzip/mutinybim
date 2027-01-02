@@ -1278,8 +1278,8 @@ export function createAssistantTools(options: AssistantToolsOptions): AssistantT
 
     const runner: ScriptRunnerHost = {
       ...(options.scripts.discover ? { discover: options.scripts.discover.bind(options.scripts, person.id) } : {}),
-      async run(request) {
-        const result = await options.scripts.run(person.id, request);
+      async run(request, _scope, turn) {
+        const result = await options.scripts.run(person.id, request, turn);
         if (result.ok && cli) {
           const output = result.output;
           if (!output || typeof output !== "object" || !("kind" in output) || output.kind !== "edits" ||

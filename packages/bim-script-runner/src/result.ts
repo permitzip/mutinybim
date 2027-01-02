@@ -5,6 +5,11 @@ import { DISCOVERY_CAPS, DISCOVERY_LIMIT, type RunnerLimits, type DiscoveryReque
 import { scriptManifestSchema } from "@permitzip/bim-library";
 import type { ScriptRunnerRequestFile } from "./protocol";
 
+/** One refusal for a caller who left before the supervisor received any script. */
+export function abandonedRun(ms = 0): ScriptRunResult {
+  return { ok: false, code: "runner_error", message: "nobody was waiting for this script any more, so it never started", ms };
+}
+
 /**
  * The runner's one JSON line, as a host reads it back. Nothing the runner
  * prints is trusted as is: the shape is checked here and the output is

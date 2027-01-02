@@ -1,10 +1,12 @@
+import { availableParallelism } from "node:os";
 import { join } from "node:path";
 import { clearTimeout, setTimeout } from "node:timers";
 import { modelStatePackSet } from "@permitzip/bim-kernel/packs";
-import { RUNNER_CONTRACT, sliceAsModel, type DiscoveryRequest, type RunnerLimits, type ScriptRunRequest, type ScriptRunResult, type ScriptRunner } from "@permitzip/bim-script";
+import { RUNNER_CONTRACT, sliceAsModel, type DiscoveryRequest, type RunnerLimits, type ScriptRunRequest, type ScriptRunResult, type ScriptRunner, type ScriptTurn } from "@permitzip/bim-script";
 import { buildScriptRunner } from "./build";
 import { prepareRun } from "./supervisor";
-import { discoveryLimits, requestFileFor, RUNNER_RESULT_SCHEMA, toDiscoveryResult, toScriptRunResult } from "./result";
+import { abandonedRun, discoveryLimits, requestFileFor, RUNNER_RESULT_SCHEMA, toDiscoveryResult, toScriptRunResult } from "./result";
+import { ScriptRunQueue } from "./sandbox";
 import { createRunnerTempDir, removeRunnerTempDir } from "./temp-dir";
 
 export { RUNNER_TEMP_PREFIX, STALE_RUNNER_DIR_MS, runnerTempDirPrefix, sweepStaleRunnerDirs } from "./temp-dir";
@@ -16,6 +18,11 @@ export { RUNNER_TEMP_PREFIX, STALE_RUNNER_DIR_MS, runnerTempDirPrefix, sweepStal
  * only its loader, bundle and code cache; no file writes, child processes, worker threads,
  * addons or WASI), an empty environment and the kit's caps (1 GB, 30 s,
  * 2 MB). The script is evaluated in a context that holds only the kit.
+ *
+ * Overlapping runs take turns. Each script's 30 s is wall-clock time, so
+ * scripts that all start together would spend it waiting for a processor and
+ * be stopped though each fits the cap alone. A few run at once and the rest
+ * wait, in the order they came; the clock starts when a run does.
  *
  * LOCAL ONLY. Node's permission model does not cover sockets, so a hostile
  * script that escapes its context could reach the network. Never host other
@@ -33,6 +40,8 @@ export interface LocalScriptRunnerOptions {
   readonly limits?: RunnerLimits;
   /** The Node binary for the script process (default: this one). */
   readonly nodePath?: string;
+  /** Scripts running at once (default: half this computer's processors, 1 to 4). The rest wait their turn; none is refused for waiting. */
+  readonly maxRunning?: number;
 }
 
 export type LocalRunnerAvailability = { readonly ok: true } | { readonly ok: false; readonly reason: string };
@@ -41,6 +50,17 @@ export type LocalRunnerAvailability = { readonly ok: true } | { readonly ok: fal
 const MIN_NODE_MAJOR = 22;
 /** An unused standby process shouldn't keep a loaded kit in memory indefinitely. */
 const STANDBY_IDLE_MS = 30_000;
+
+/** Half the processors: the model server, the editor and the next standby need the rest. Each run may take 1 GB, so four at most. */
+export const localRunsAtOnce = (processors: number = availableParallelism()): number => Math.max(1, Math.min(4, Math.floor(processors / 2)));
+
+function notBuilt(err: unknown, ms: number): ScriptRunResult {
+  console.error("[script-runner] the local runner couldn't be built", err);
+  return { ok: false, code: "runner_error", message: `the local script runner couldn't be built (${err instanceof Error ? err.message : String(err)})`, ms };
+}
+
+/** One person runs their own scripts here, so they are all in one line. */
+const ONE_PERSON = "local";
 
 interface StandbySlot {
   standby?: ReturnType<typeof prepareRun>;
@@ -68,6 +88,9 @@ function trackStandby(stop: () => void): () => void {
 export class LocalScriptRunner implements ScriptRunner {
   readonly id = "local-process";
   readonly limits: RunnerLimits;
+  /** Scripts running at once; the rest wait their turn. */
+  readonly maxRunning: number;
+  private line: { readonly files: ReturnType<LocalScriptRunner["files"]>; readonly queue: ScriptRunQueue } | undefined;
   private built: Promise<{ readonly runner: string; readonly child: string }> | null = null;
   private readonly runStandby: StandbySlot = {};
   private readonly discoveryStandby: StandbySlot = {};
@@ -75,6 +98,7 @@ export class LocalScriptRunner implements ScriptRunner {
 
   constructor(private readonly options: LocalScriptRunnerOptions) {
     this.limits = options.limits ?? RUNNER_CONTRACT;
+    this.maxRunning = Math.max(1, Math.floor(options.maxRunning ?? localRunsAtOnce()));
   }
 
   /** Remove the runner's temporary bundle directory (no-op when `outDir` was supplied by the caller). */
@@ -176,26 +200,53 @@ export class LocalScriptRunner implements ScriptRunner {
     }
   }
 
-  async run(request: ScriptRunRequest): Promise<ScriptRunResult> {
+  run(request: ScriptRunRequest, turn: ScriptTurn = {}): Promise<ScriptRunResult> {
+    // A rejected turn has nobody to observe a build (or its rejection).
+    if (turn.signal?.aborted) return Promise.resolve(abandonedRun());
+    let files: ReturnType<LocalScriptRunner["files"]>;
+    try {
+      files = this.files();
+    } catch (err) {
+      return Promise.resolve(notBuilt(err, 0));
+    }
+    // One line per build: a run still waiting when the runner closes ends there, and never starts a new build.
+    if (this.line?.files !== files) {
+      this.line = {
+        files,
+        queue: new ScriptRunQueue({
+          maxRunning: this.maxRunning, maxRunningPerPerson: this.maxRunning, maxWaitingPerPerson: Number.POSITIVE_INFINITY,
+          runNow: (next, theirs) => ("discover" in next ? this.discover(next) : this.runNow(next, files, theirs.signal)),
+        }),
+      };
+    }
+    return this.line.queue.enqueue(ONE_PERSON, request, turn);
+  }
+
+  private async runNow(request: ScriptRunRequest, files: ReturnType<LocalScriptRunner["files"]>, signal: AbortSignal | undefined): Promise<ScriptRunResult> {
     const started = performance.now();
     const ms = () => Math.round(performance.now() - started);
     let childFile: string;
     try {
-      const files = this.files();
       childFile = (await files).child;
       if (files !== this.built) return { ok: false, code: "runner_error", message: "The script runner was closed.", ms: ms() };
     } catch (err) {
-      console.error("[script-runner] the local runner couldn't be built", err);
-      return { ok: false, code: "runner_error", message: `the local script runner couldn't be built (${err instanceof Error ? err.message : String(err)})`, ms: ms() };
+      return notBuilt(err, ms());
     }
+    // The caller can leave after dequeue while the shared build is running.
+    // Listening for future abort events would miss this one.
+    if (signal?.aborted) return abandonedRun(ms());
     // Claim once, before yielding. The next process loads only the bundle,
     // with no input or script deadline until a later run claims it.
     const options = { nodePath: this.options.nodePath ?? process.execPath, childFile, limits: this.limits };
     const { ready, armIdle } = this.rotateStandby(this.runStandby, () => prepareRun(options));
+    // Nobody will read the answer: stop, so the next in line starts.
+    const stop = () => ready.dispose();
+    signal?.addEventListener("abort", stop, { once: true });
     let supervised;
     try {
       supervised = await ready.run(requestFileFor(request, this.limits).run);
     } finally {
+      signal?.removeEventListener("abort", stop);
       armIdle();
     }
     const line = RUNNER_RESULT_SCHEMA.safeParse(supervised);
