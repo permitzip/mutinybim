@@ -20884,6 +20884,18 @@ export interface PlumbingPipeSizeChange {
   readonly ventKind?: "stack_vent" | "vent_stack" | "vent_header" | "individual_vent" | "branch_vent" | "relief_vent";
   /** Vent: DFU sized on (stack vents and headers: the stacks' DFU at their base), developed length (ft) and the stacks served. */
   readonly dfu?: number; readonly developedLengthFt?: number; readonly stacks?: readonly string[];
+  /** Heating and chilled water: friction (ft of head per 100 ft), velocity and its limit (ft/s), at the proposed size. */
+  readonly frictionFtPer100Ft?: number; readonly velocityFps?: number; readonly velocityLimitFps?: number;
+}
+export interface PlumbingHydronicSizingBasis {
+  readonly frictionMethod: "darcy" | "hazen_williams"; readonly frictionMethodFrom: "system" | "project" | "default";
+  readonly waterTempF: number; readonly waterTempFrom: "system" | "default";
+  readonly maxFrictionFtPer100Ft: number; readonly maxFrictionFrom: "project" | "default";
+  readonly velocityLimitFrom: "system" | "project" | "default"; readonly peakGpm: number;
+}
+export interface PlumbingHydronicSizingSpec {
+  readonly frictionMethod?: "darcy" | "hazen_williams" | null; readonly maxFrictionFtPer100Ft?: number | null;
+  readonly velocityLimits?: readonly { readonly maxNominalIn: number; readonly maxFps: number }[] | null;
 }
 export interface PlumbingSizeSystemResult {
   readonly ok: boolean; readonly systemId: string; readonly systemName: string; readonly systemKind: string;
@@ -20893,7 +20905,7 @@ export interface PlumbingSizeSystemResult {
   readonly findings: readonly { readonly code?: string; readonly severity: string; readonly message: string; readonly elementId?: string }[];
   readonly issues: readonly { readonly severity: string; readonly message: string; readonly elementIds: readonly string[] }[]; readonly summary: string;
   readonly totalMbh?: number; readonly totalLoad?: number; readonly designGpm?: number | null; readonly allowablePsiPer100Ft?: number | null;
-  readonly zones?: readonly unknown[]; readonly reason?: string; readonly raw: unknown;
+  readonly zones?: readonly unknown[]; readonly hydronic?: PlumbingHydronicSizingBasis; readonly reason?: string; readonly raw: unknown;
 }
 export interface PlumbingCodeRulesSpec {
   readonly codeBasis?: string;

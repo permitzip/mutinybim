@@ -11,7 +11,8 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`plumbing.setFixtureUnits`](#plumbingsetfixtureunits): Set a connection type's water supply units (cold, hot, total) or drainage units together with where they were read: the document, its edition, the method, and the table and row.
 - [`plumbing.fixtureUnitSources`](#plumbingfixtureunitsources): List every fixture's supply and drainage fixture units with where each value comes from: stated (a source is given for this value), override (set on this fixture, with the reason if one was given), stale (the source was given for another value) or not_stated.
 - [`plumbing.setSystemDesign`](#plumbingsetsystemdesign): Set planHeadings to "any" for deliberately skewed straight pipe, or null to restore standard headings; off-angle pieces are then reported by validation.
-- [`plumbing.sizeSystem`](#plumbingsizesystem): Runs `plumbing.gas_system` (for fuel gas) or `plumbing.size_system` (for water, sanitary, vent, storm, DHWR), optionally applies `set_pipe_sizes` (`apply: true`, `allowSmaller`), and returns structured before/after pipe size changes and findings.
+- [`plumbing.sizeSystem`](#plumbingsizesystem): Runs `plumbing.gas_system` (for fuel gas) or `plumbing.size_system` (for water, sanitary, vent, storm, DHWR, and heating and chilled water supply and return), optionally applies `set_pipe_sizes` (`apply: true`, `allowSmaller`), and returns structured before/after pipe size changes and findings.
+- [`plumbing.setHydronicSizing`](#plumbingsethydronicsizing): Sets how `plumbing.sizeSystem` sizes heating and chilled water pipe for the whole project, on the Project `plumbing_settings` entry (`hydronicSizing`): `frictionMethod` (`"darcy"`, the default, reads the water's temperature; or `"hazen_williams"`), `maxFrictionFtPer100Ft` (default 4) and `velocityLimits`, bands of `{ maxNominalIn, maxFps }` that replace the built-in 4, 6 and 8 ft/s whole (a pipe larger than every band takes the largest band's limit). `null` removes a setting.
 - [`plumbing.placeAccessory`](#plumbingplaceaccessory): Places a typed inline plumbing/gas accessory on a straight pipe segment (`place_run_accessory` for gas regulators with outlet/drop/vent params, shutoff/ball/gate/check/balancing valves, cleanouts, drip legs, P-traps; or inline `insertPartOnRun` for backflow devices `rpz`/`dcva`/`pvb`) using typed length units for `at` or `fromEnd`. `segment` takes a pipe drawn earlier in the same script or one already in the model: a segment id, or the route's handle or id when the run has one straight piece.
 - [`plumbing.placeRoofScupper`](#plumbingplaceroofscupper): Puts roof overflow through a wall: a `"scupper"` that empties into a conductor head outside, or the `"nozzle"` an indoor overflow leader ends at.
 - [`plumbing.markOpenEnd`](#plumbingmarkopenend): Marks one end of an indirect waste or condensate pipe as open on purpose (an air gap over a floor sink or a condensate receptor), with an optional reason, so the `open-run-end` check and `checks.openEnds` stop listing it with the ends left open by accident (`clear: true` takes the mark off).
@@ -285,13 +286,13 @@ export default defineScript({
 
 ## plumbing.sizeSystem
 
-Runs `plumbing.gas_system` (for fuel gas) or `plumbing.size_system` (for water, sanitary, vent, storm, DHWR), optionally applies `set_pipe_sizes` (`apply: true`, `allowSmaller`), and returns structured before/after pipe size changes and findings. Water and sanitary sizing use fixture units from the connected loads. Name the code with `plumbingEdition` / `fuelGasEdition` (`plumbing_edition` / `fuel_gas_edition`, the names a refusal gives, work too) or `state`. Sanitary: a drain laid at a nominal slope (1/8, 1/4 in per ft) is read at that slope's column of Table 710.1(1); no drain is proposed smaller than 3 in. below a water closet, whether a drawn fixture or a typical load point whose `building.loadTemplate` has one, nor smaller than the waste connection a typical load point writes (`sizes.w`); a pipe nothing drains through is left as drawn. Vent: each proposal says what it is sized as (`ventKind`): a stack vent or vent stack (906.1, Table 906.1 on the DFU at the stack's base, the same number `plumbing.manageStack` lists, and the developed length from the vent connection to the open air), a vent header where stack vents join to one terminal (904.5: the sum of the stacks' DFU, the length from the base of the most distant stack), or an individual, branch or relief vent (906.2); `dfu`, `developedLengthFt` and `stacks` say what it was sized on, and no size below 906.1 / 906.2 is offered (a stack is read at the larger of its drawn and required size). See the `typical-bath-group-stack` and `vent-header-stacks` examples.
+Runs `plumbing.gas_system` (for fuel gas) or `plumbing.size_system` (for water, sanitary, vent, storm, DHWR, and heating and chilled water supply and return), optionally applies `set_pipe_sizes` (`apply: true`, `allowSmaller`), and returns structured before/after pipe size changes and findings. Water and sanitary sizing use fixture units from the connected loads. Name the code with `plumbingEdition` / `fuelGasEdition` (`plumbing_edition` / `fuel_gas_edition`, the names a refusal gives, work too) or `state`. Sanitary: a drain laid at a nominal slope (1/8, 1/4 in per ft) is read at that slope's column of Table 710.1(1); no drain is proposed smaller than 3 in. below a water closet, whether a drawn fixture or a typical load point whose `building.loadTemplate` has one, nor smaller than the waste connection a typical load point writes (`sizes.w`); a pipe nothing drains through is left as drawn. Vent: each proposal says what it is sized as (`ventKind`): a stack vent or vent stack (906.1, Table 906.1 on the DFU at the stack's base, the same number `plumbing.manageStack` lists, and the developed length from the vent connection to the open air), a vent header where stack vents join to one terminal (904.5: the sum of the stacks' DFU, the length from the base of the most distant stack), or an individual, branch or relief vent (906.2); `dfu`, `developedLengthFt` and `stacks` say what it was sized on, and no size below 906.1 / 906.2 is offered (a stack is read at the larger of its drawn and required size). See the `typical-bath-group-stack` and `vent-header-stacks` examples. Heating and chilled water: each pipe is sized from its own flow in gpm (the coils it serves; a return carries what its supply carries) as the smallest listed size within 4 ft of head per 100 ft and 4, 6 or 8 ft/s by size (to 2 in., to 3 in., above), changeable with `plumbing.setHydronicSizing`; friction is Darcy-Weisbach at the system's `waterTempF` (assumed 180 °F heating, 44 °F chilled, with a `water_temp_assumed` warning) unless the system or project picks Hazen-Williams. Each proposal gives `frictionFtPer100Ft`, `velocityFps` and `velocityLimitFps`, and the result's `hydronic` says where each choice came from. No pump head. See `hydronic-size-from-flow`.
 
 ```ts
 sizeSystem(ctx: ScriptContext, spec: PlumbingSizeSystemSpec): PlumbingSizeSystemResult
 ```
 
-Topics: fixture units, plumbing, size pipes, pipe sizing, gas sizing, water sizing, drain sizing, sanitary sizing, soil stack, water closet minimum, typical load point, plumbing_edition, set_pipe_sizes, ifgc, ipc, vent sizing, stack vent, vent stack, vent header, 904.5, 906.1, 906.2, relief vent
+Topics: fixture units, plumbing, size pipes, pipe sizing, gas sizing, water sizing, drain sizing, sanitary sizing, soil stack, water closet minimum, typical load point, plumbing_edition, set_pipe_sizes, ifgc, ipc, vent sizing, stack vent, vent stack, vent header, 904.5, 906.1, 906.2, relief vent, hydronic, heating water, chilled water, size from flow, darcy-weisbach, hazen-williams
 
 <details><summary>Example script</summary>
 
@@ -309,6 +310,106 @@ export default defineScript({
     const sized = plumbing.sizeSystem(ctx, { system: "gas-1", apply: true, fuelGasEdition: "2021" });
     if (!sized.ok) throw new Error(sized.reason ?? "Gas sizing failed.");
     ctx.report("Gas sizing", { applied: sized.applied, changes: sized.changes.length });
+  },
+});
+```
+
+</details>
+
+## plumbing.setHydronicSizing
+
+Sets how `plumbing.sizeSystem` sizes heating and chilled water pipe for the whole project, on the Project `plumbing_settings` entry (`hydronicSizing`): `frictionMethod` (`"darcy"`, the default, reads the water's temperature; or `"hazen_williams"`), `maxFrictionFtPer100Ft` (default 4) and `velocityLimits`, bands of `{ maxNominalIn, maxFps }` that replace the built-in 4, 6 and 8 ft/s whole (a pipe larger than every band takes the largest band's limit). `null` removes a setting. A system's own `frictionMethod`, `waterTempF` and `maxVelocityFps` from `plumbing.setSystemDesign` win over these. Include service_catalog in reads.kinds. Returns the settings now saved.
+
+```ts
+setHydronicSizing(ctx: ScriptContext, spec: PlumbingHydronicSizingSpec): { readonly frictionMethod?: "darcy" | "hazen_williams"; readonly maxFrictionFtPer100Ft?: number; readonly velocityLimits?: readonly { readonly maxNominalIn: number; readonly maxFps: number }[] }
+```
+
+Topics: hydronic, heating water, chilled water, pipe sizing, friction limit, ft per 100 ft, velocity limit, darcy-weisbach, hazen-williams, project settings, plumbing_settings, hydronicSizing
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Heating water pipe sized from its flow (#4851). A source and three coils at 5, 15 and 30 gpm on a supply and a
+ * return main, all drawn 2 in. steel. `plumbing.sizeSystem` sizes each pipe as the smallest size within the
+ * friction limit (4 ft of head per 100 ft) and the velocity limit for its size (4 ft/s to 2 in., 6 to 3 in., 8
+ * above): the defaults of the Mechanical add-on's pump head calculation, changeable for the project with
+ * `plumbing.setHydronicSizing`.
+ *
+ * The supply is sized by Darcy-Weisbach at 180 °F, the default, which reads the water's temperature: 1, 1-1/4
+ * and 2-1/2 in. The return by Hazen-Williams: 1, 1-1/2 and 2-1/2 in. The 2 in. main fails both: 4.8 ft/s is over
+ * its 4 ft/s. It only proposes here; pass `apply: true` to write the sizes. It sizes pipe, not the pump.
+ *
+ * Run it: paste it to an assistant connected to the MutinyBIM tool server ("run this script"), or
+ * `npm run example -- hydronic-size-from-flow`.
+ */
+import { building, defineScript, plumbing, routes, units } from "@permitzip/bim-script";
+
+const { mm, ft } = units;
+const IN = 25.4;
+/** Heights of the two mains and the ports on each unit, so a return branch passes over the supply main. */
+const HEIGHT = { supply: 700, return: 1100 } as const;
+
+export default defineScript({
+  kind: "route",
+  notes: { publicNote: "Size a heating water loop's pipes from each coil's flow." },
+  reads: { all: true, calc: ["plumbing.size_system"] },
+  parameters: {},
+  run(ctx) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const supply = { id: ctx.id("hws"), kind: "heating_water_supply", name: "Heating water supply (sizing demo)" } as const;
+    const ret = { id: ctx.id("hwr"), kind: "heating_water_return", name: "Heating water return (sizing demo)" } as const;
+
+    /** A unit with both ports facing one way: a source sends supply out, a coil takes it in. */
+    const unit = (name: string, direction: [number, number, number], source: boolean, gpm?: number) => ({
+      familyName: source ? "Heating water source" : "Heating coil",
+      typeName: `${name} (sizing demo)`,
+      category: "mechanical_equipment" as const,
+      typeParams: [], typeValues: {}, instanceParams: [],
+      connectors: ([["supply", supply], ["return", ret]] as const).map(([port, system]) => ({
+        id: port, label: port === "supply" ? "HWS" : "HWR", domain: "pipe" as const, systemKind: system.kind,
+        position: [direction[0] * 300, direction[1] * 300, HEIGHT[port]] as [number, number, number], direction,
+        shape: "round" as const, diameter: 2 * IN, flowDirection: source === (port === "supply") ? ("out" as const) : ("in" as const),
+        ...(gpm === undefined ? {} : { flow: gpm }),
+      })),
+      geometry: [{ kind: "box" as const, center: [0, 0, 900] as [number, number, number], size: [600, 600, 1800] as [number, number, number] }],
+      symbol: [{ kind: "rect" as const, center: [0, 0] as [number, number], size: [600, 600] as [number, number] }],
+      tagFields: ["mark"],
+      source: { kind: "builtin" as const, libraryVersion: "example" },
+    });
+    const place = (id: string, mark: string, x: number, y: number, direction: [number, number, number], source: boolean, gpm?: number) => {
+      ctx.edit({ type: "place_part", partId: id, typeId: `demo.hydronic.${id}`, partType: unit(mark, direction, source, gpm), levelId: level, position: { x: x * 304.8, y: y * 304.8 }, offsetMm: 0, mark });
+      return id;
+    };
+    const source = place(ctx.id("src"), "SRC-1", 0, 0, [1, 0, 0], true);
+    const coils = [
+      { id: place(ctx.id("hc-a"), "HC-A", 13, 10, [0, -1, 0], false, 5), x: 13 },
+      { id: place(ctx.id("hc-b"), "HC-B", 26, 10, [0, -1, 0], false, 15), x: 26 },
+    ];
+    const last = place(ctx.id("hc-c"), "HC-C", 40, 0, [-1, 0, 0], false, 30);
+
+    for (const [port, system] of [["supply", supply], ["return", ret]] as const) {
+      const spec = { level, domain: "pipe", size: routes.pipe(mm(2 * IN), "steel"), system, height: mm(HEIGHT[port]) } as const;
+      const main = routes.along(ctx, { ...spec, from: routes.atConnector(source, port), to: routes.atConnector(last, port), points: [] });
+      for (const c of coils) routes.branch(ctx, { ...spec, trunk: main.segment(1), points: [{ x: ft(c.x), y: ft(0) }], to: routes.atConnector(c.id, port) });
+    }
+
+    // The supply by Darcy-Weisbach at its own temperature, the return by Hazen-Williams.
+    plumbing.setSystemDesign(ctx, supply.id, { frictionMethod: "darcy", waterTempF: 180 });
+    plumbing.setSystemDesign(ctx, ret.id, { frictionMethod: "hazen_williams" });
+    // The project's limits. These are the defaults, written out so a project can change them.
+    plumbing.setHydronicSizing(ctx, { maxFrictionFtPer100Ft: 4, velocityLimits: [{ maxNominalIn: 2, maxFps: 4 }, { maxNominalIn: 3, maxFps: 6 }, { maxNominalIn: 24, maxFps: 8 }] });
+
+    const sized = [supply, ret].map((system) => plumbing.sizeSystem(ctx, { system: system.id, plumbingEdition: "2021" }));
+    for (const s of sized) if (!s.ok) throw new Error(s.reason ?? `Sizing ${s.systemName} failed.`);
+    ctx.report("Heating water pipe sized from its flow", sized.map((s) => ({
+      system: s.systemName,
+      method: s.hydronic?.frictionMethod,
+      gpmAtSource: s.totalLoad,
+      pipes: s.proposals.map((p) => ({ pipe: p.segmentId, carries: p.carries, drawn: p.currentLabel, needed: p.proposedLabel, ftPer100Ft: p.frictionFtPer100Ft, fps: p.velocityFps, limitFps: p.velocityLimitFps, governs: p.governs })),
+    })));
+    ctx.label(`Heating water: ${sized.map((s) => `${s.systemName} ${s.changes.length} of ${s.proposals.length} pipes resize`).join("; ")}`);
   },
 });
 ```

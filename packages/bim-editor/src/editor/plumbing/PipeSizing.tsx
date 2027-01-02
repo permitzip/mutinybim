@@ -29,6 +29,8 @@ function summary(sizing: PipeSystemSizing): string {
       return sizing.rainfallInPerHr === undefined ? 'Storm pipe sizes on roof area at the design rainfall rate.' : `${sizing.totalLoad} sq ft of roof at ${sizing.rainfallInPerHr} in/h. Leaders by Table 1106.2(1), horizontal drains by Table 1106.3 at their fall, never smaller downstream.`
     case 'dhwr':
       return `${sizing.dhwr?.designFlowGpm ?? sizing.totalLoad} gpm recirculation flow${sizing.dhwr?.flowBasis === 'heat_loss_delta_t' ? ` (${sizing.dhwr.totalHeatLossBtuh} Btu/h lost at a ${sizing.dhwr.deltaTF} °F drop)` : ''}. ${sizing.allowablePsiPer100Ft !== null ? `Friction limit ${sizing.allowablePsiPer100Ft} psi/100 ft, velocity` : 'Velocity'} limit ${sizing.maxVelocityFps} ft/s, 1/2" least.`
+    case 'hydronic':
+      return `${sizing.totalLoad} gpm at the plant. Each pipe is the smallest size within ${sizing.hydronic ? `${sizing.hydronic.maxFrictionFtPer100Ft} ft per 100 ft (${sizing.hydronic.frictionMethod === 'hazen_williams' ? 'Hazen-Williams' : `Darcy-Weisbach, water at ${sizing.hydronic.waterTempF} °F`})` : 'the friction limit'} and its velocity limit.`
     case 'drainage':
       return `${sizing.totalLoad} DFU at the outfall. Building drain by Table 710.1(1) at its fall, branches and stacks by Table 710.1(2), never smaller downstream.`
   }

@@ -6,6 +6,7 @@ export function sizingBasis(sizing: PipeSystemSizing): string {
   switch (sizing.service) {
     case "water": return sizing.curve?.label ?? "the demand curve";
     case "dhwr": return `${sizing.dhwr?.designFlowGpm ?? sizing.totalLoad} gpm recirculation flow`;
+    case "hydronic": return sizing.hydronic ? `each pipe's flow, ${sizing.hydronic.frictionMethod === "hazen_williams" ? "Hazen-Williams" : "Darcy-Weisbach"} within ${sizing.hydronic.maxFrictionFtPer100Ft} ft per 100 ft` : "each pipe's flow";
     case "vent": return "Table 906.1 and 906.2";
     case "storm": return "Tables 1106.2(1) and 1106.3";
     case "drainage": return "the DFU tables";
@@ -25,7 +26,7 @@ export function incompletePipeSizing(sizing: PipeSystemSizing): string | null {
 }
 
 /**
- * The set_pipe_sizes edit for a water, hot water return, sanitary, vent or storm system's
+ * The set_pipe_sizes edit for a water, hot water return, heating or chilled water, sanitary, vent or storm system's
  * sizing (plumbing.size_system), or why there is nothing to apply: the
  * pipes it would change, and the table or curve it sized from. Moved here
  * from the host's tool file in round 10; bim_size_pipes runs the calc and

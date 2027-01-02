@@ -362,6 +362,20 @@ function codeEditions(o: { readonly plumbingEdition?: string; readonly plumbing_
   return { ...(plumbingEdition ? { plumbingEdition } : {}), ...(fuelGasEdition ? { fuelGasEdition } : {}), ...(o.state ? { state: o.state } : {}) };
 }
 
+/** `Array.isArray` narrows to `any[]`; this keeps the elements `unknown` so each is checked before it is read. */
+function isUnknownList(v: unknown): v is readonly unknown[] {
+  return Array.isArray(v);
+}
+
+/** A script's velocity band: `{ maxNominalIn, maxFps }`, both finite and above 0 (at most 1000 in. and 30 ft/s). */
+function isVelocityBand(v: unknown): v is { readonly maxNominalIn: number; readonly maxFps: number } {
+  const band = asRecord(v);
+  const size = band?.maxNominalIn;
+  const fps = band?.maxFps;
+  return typeof size === "number" && Number.isFinite(size) && size > 0 && size <= 1000
+    && typeof fps === "number" && Number.isFinite(fps) && fps > 0 && fps <= 30;
+}
+
 function asRecord(v: unknown): Record<string, unknown> | null {
   return typeof v === "object" && v !== null && !Array.isArray(v) ? (v as Record<string, unknown>) : null;
 }
@@ -538,6 +552,34 @@ export interface PlumbingPipeSizeChange {
   readonly developedLengthFt?: number;
   /** Vent: the drainage stacks a stack vent, vent stack or header serves ("stack 1", or "the stack at <pipe id>"). */
   readonly stacks?: readonly string[];
+  /** Heating and chilled water: friction at the proposed size, ft of head per 100 ft. */
+  readonly frictionFtPer100Ft?: number;
+  /** Water, hot water return, heating and chilled water: velocity at the proposed size, ft/s. */
+  readonly velocityFps?: number;
+  /** Heating and chilled water: the velocity limit for the proposed size, ft/s. */
+  readonly velocityLimitFps?: number;
+}
+
+/** How heating and chilled water pipe was sized, and where each choice came from. */
+export interface PlumbingHydronicSizingBasis {
+  readonly frictionMethod: "darcy" | "hazen_williams";
+  readonly frictionMethodFrom: "system" | "project" | "default";
+  readonly waterTempF: number;
+  readonly waterTempFrom: "system" | "default";
+  readonly maxFrictionFtPer100Ft: number;
+  readonly maxFrictionFrom: "project" | "default";
+  readonly velocityLimitFrom: "system" | "project" | "default";
+  readonly peakGpm: number;
+}
+
+/** The project's limits for sizing heating and chilled water pipe from its flow. A system's own design wins over them. */
+export interface PlumbingHydronicSizingSpec {
+  /** `"darcy"` (the default: Darcy-Weisbach at the water's temperature) or `"hazen_williams"`. `null` removes the setting. */
+  readonly frictionMethod?: "darcy" | "hazen_williams" | null;
+  /** The most friction a pipe may have, ft of head per 100 ft (default 4). `null` removes it. */
+  readonly maxFrictionFtPer100Ft?: number | null;
+  /** Velocity limits by size, replacing the built-in 4, 6 and 8 ft/s bands whole. `null` removes them. */
+  readonly velocityLimits?: readonly { readonly maxNominalIn: number; readonly maxFps: number }[] | null;
 }
 
 export interface PlumbingSizeSystemResult {
@@ -562,6 +604,8 @@ export interface PlumbingSizeSystemResult {
   readonly designGpm?: number | null;
   readonly allowablePsiPer100Ft?: number | null;
   readonly zones?: readonly unknown[];
+  /** Heating and chilled water: how the pipes were sized. */
+  readonly hydronic?: PlumbingHydronicSizingBasis;
   readonly reason?: string;
   readonly raw: unknown;
 }
@@ -1561,6 +1605,9 @@ function parseProposalsFromDetail(detail: unknown): PlumbingPipeSizeChange[] {
       ...(typeof p.dfu === "number" ? { dfu: p.dfu } : {}),
       ...(typeof p.developedLengthFt === "number" ? { developedLengthFt: p.developedLengthFt } : {}),
       ...(Array.isArray(p.stacks) ? { stacks: p.stacks.filter((x): x is string => typeof x === "string") } : {}),
+      ...(typeof p.frictionFtPer100Ft === "number" ? { frictionFtPer100Ft: p.frictionFtPer100Ft } : {}),
+      ...(typeof p.velocityFps === "number" ? { velocityFps: p.velocityFps } : {}),
+      ...(typeof p.velocityLimitFps === "number" ? { velocityLimitFps: p.velocityLimitFps } : {}),
     });
   }
   return out;
@@ -1639,6 +1686,8 @@ const DEFAULT_SCRIPT_CODE_RULES: PlumbingCodeRulesResolved = {
     vtrIntakeVertClearanceFt: 3,
   },
 };
+
+const HYDRONIC_SIZING_OPTIONS: ReadonlySet<string> = new Set(["frictionMethod", "maxFrictionFtPer100Ft", "velocityLimits"]);
 
 /** The venting limits that are one number or one yes/no each: read from and written to `codeRules.venting` by name. */
 const VENTING_NUMBER_KEYS = ["trapArmMaxFallDiameters", "backToBackWcMinIn", "fixtureOutletToTrapMaxIn", "wetVentMaxUpstreamFixtures", "dryVentMinRiseAboveFloodRimIn", "aavMinAboveDrainIn", "aavStackMinAboveFloodRimIn", "ventUpsizeOverFt"] as const;
@@ -2870,8 +2919,45 @@ export const plumbing = {
       ...(designPoint && typeof designPoint.gpm === "number" ? { designGpm: designPoint.gpm } : {}),
       ...(typeof detailRec?.allowablePsiPer100Ft === "number" ? { allowablePsiPer100Ft: detailRec.allowablePsiPer100Ft } : {}),
       ...(Array.isArray(detailRec?.zones) ? { zones: detailRec.zones } : {}),
+      ...(asRecord(detailRec?.hydronic) ? { hydronic: detailRec?.hydronic as PlumbingHydronicSizingBasis } : {}),
       raw: calcResult,
     };
+  },
+
+  /**
+   * Sets how `plumbing.sizeSystem` sizes heating and chilled water pipe for the whole project: the friction method,
+   * the friction limit and the velocity limits by size. Returns the settings now saved. A system's own
+   * `frictionMethod`, `waterTempF` and `maxVelocityFps` (set with `plumbing.setSystemDesign`) win over these.
+   */
+  setHydronicSizing(ctx: ScriptContext, spec: PlumbingHydronicSizingSpec): { readonly frictionMethod?: "darcy" | "hazen_williams"; readonly maxFrictionFtPer100Ft?: number; readonly velocityLimits?: readonly { readonly maxNominalIn: number; readonly maxFps: number }[] } {
+    const helper = "plumbing.setHydronicSizing";
+    if (!spec || typeof spec !== "object") throw new ScriptRunError(`${helper} needs { frictionMethod?, maxFrictionFtPer100Ft?, velocityLimits? }.`);
+    assertKnownOptions(spec, HYDRONIC_SIZING_OPTIONS, helper);
+    const { frictionMethod, maxFrictionFtPer100Ft, velocityLimits } = spec;
+    if (frictionMethod !== undefined && frictionMethod !== null && frictionMethod !== "darcy" && frictionMethod !== "hazen_williams") {
+      throw new ScriptRunError(`${helper}: frictionMethod is "darcy" or "hazen_williams", not ${JSON.stringify(frictionMethod)}.`);
+    }
+    if (maxFrictionFtPer100Ft !== undefined && maxFrictionFtPer100Ft !== null && !(Number.isFinite(maxFrictionFtPer100Ft) && maxFrictionFtPer100Ft > 0 && maxFrictionFtPer100Ft <= 100)) {
+      throw new ScriptRunError(`${helper}: maxFrictionFtPer100Ft is ft of head per 100 ft, above 0 and at most 100.`);
+    }
+    if (velocityLimits !== undefined && velocityLimits !== null) {
+      const bad = !isUnknownList(velocityLimits) || velocityLimits.length === 0 || velocityLimits.length > 20 || !velocityLimits.every(isVelocityBand);
+      if (bad) throw new ScriptRunError(`${helper}: velocityLimits is 1 to 20 bands of { maxNominalIn, maxFps }, each above 0 (maxFps at most 30).`);
+    }
+    const existing = projectCodeSettings(ctx, helper);
+    const next: Record<string, unknown> = { ...asRecord(existing?.hydronicSizing) };
+    for (const [key, value] of Object.entries({ frictionMethod, maxFrictionFtPer100Ft, velocityLimits })) {
+      if (value === null) delete next[key];
+      else if (value !== undefined) next[key] = isUnknownList(value) ? value.filter(isVelocityBand).map((b) => ({ maxNominalIn: b.maxNominalIn, maxFps: b.maxFps })) : value;
+    }
+    const { hydronicSizing: _old, ...rest } = existing ?? {};
+    const entry: Record<string, unknown> = {
+      type: "plumbing_settings", name: "Project", sizingMode: "check",
+      ...rest,
+      ...(Object.keys(next).length > 0 ? { hydronicSizing: next } : {}),
+    };
+    ctx.edit({ type: "save_catalog_entry", entry: entry as Extract<Command, { type: "save_catalog_entry" }>["entry"] });
+    return next;
   },
 
   /**

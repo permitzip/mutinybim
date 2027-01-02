@@ -146,6 +146,32 @@ export const drainMinSlopeBandSchema = z
   .strict();
 export type DrainMinSlopeBand = z.infer<typeof drainMinSlopeBandSchema>;
 
+/** A velocity limit for heating and chilled water pipe up to a nominal size. */
+export const hydronicVelocityBandSchema = z
+  .object({
+    /** Applies to pipe at or below this nominal diameter (inches). */
+    maxNominalIn: z.number().finite().positive().max(1000),
+    maxFps: z.number().finite().positive().max(30),
+  })
+  .strict();
+export type HydronicVelocityBand = z.infer<typeof hydronicVelocityBandSchema>;
+
+/**
+ * How `plumbing.size_system` sizes heating and chilled water supply and return pipe from its flow, for the whole
+ * project. A system's own `frictionMethod`, `hazenC`, `waterTempF` and `maxVelocityFps` win over these.
+ */
+export const hydronicSizingSchema = z
+  .object({
+    /** Default Darcy-Weisbach, which reads the water's temperature. */
+    frictionMethod: z.enum(["darcy", "hazen_williams"]).optional(),
+    /** The most friction a pipe may have, ft of head per 100 ft of pipe. */
+    maxFrictionFtPer100Ft: z.number().finite().positive().max(100).optional(),
+    /** Velocity limits by size, replacing the built-in bands whole. A pipe larger than every band takes the largest band's limit. */
+    velocityLimits: z.array(hydronicVelocityBandSchema).min(1).max(20).optional(),
+  })
+  .strict();
+export type HydronicSizingSettings = z.infer<typeof hydronicSizingSchema>;
+
 // This replaces the entire table. Every key must resolve to one distinct row
 // when the vent check looks up a trap size in inches.
 const trapLengthTableSchema = z.record(z.string().min(1).max(16), z.number().finite().positive().max(1000))
@@ -412,6 +438,8 @@ export const plumbingSettingsEntrySchema = z
     cleanoutSpacingBySize: z.array(cleanoutSpacingBandSchema).min(1).max(20).optional(),
     /** Project/firm-configurable plumbing code compliance rule thresholds (IPC, UPC, state, or firm standards). */
     codeRules: plumbingCodeRulesSchema.optional(),
+    /** How heating and chilled water pipe is sized from its flow. */
+    hydronicSizing: hydronicSizingSchema.optional(),
   })
   .strict();
 export type PlumbingSettingsEntry = z.infer<typeof plumbingSettingsEntrySchema>;

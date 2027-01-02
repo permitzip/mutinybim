@@ -34,7 +34,7 @@ export function proposalOf(
   proposedIn: number,
   carries: string,
   governs: string,
-  extra: Pick<PipeSizeProposal, "belowWaterCloset" | "frictionPsiPer100Ft" | "velocityFps" | "demandBasis" | "demandNote"> = {},
+  extra: Pick<PipeSizeProposal, "belowWaterCloset" | "frictionPsiPer100Ft" | "frictionFtPer100Ft" | "velocityFps" | "velocityLimitFps" | "demandBasis" | "demandNote"> = {},
 ): PipeSizeProposal {
   const current = nominalInOf(seg.size);
   const change = proposedIn > current + 1e-6 ? "up" : proposedIn < current - 1e-6 ? "down" : "same";

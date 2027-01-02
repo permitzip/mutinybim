@@ -12,6 +12,7 @@ import { FIRE_PUMP_NFPA20_TEMPLATE } from "./fire-pump-nfpa20";
 import { GAS_SIZING_TEMPLATE } from "./gas-sizing";
 import { GREASE_INTERCEPTOR_TEMPLATE } from "./grease-interceptor";
 import { HOT_WATER_LOOP_TEMPLATE } from "./hot-water-loop";
+import { HYDRONIC_PIPE_SIZING_TEMPLATE } from "./hydronic-pipe-sizing";
 import { MEDGAS_PIPE_SIZING_TEMPLATE } from "./medgas-pipe-sizing";
 import { OIL_INTERCEPTOR_TEMPLATE } from "./oil-interceptor";
 import { OUTFALL_AUDIT_TEMPLATE } from "./outfall-audit";
@@ -36,6 +37,7 @@ export * from "./fire-pump-nfpa20";
 export * from "./gas-sizing";
 export * from "./grease-interceptor";
 export * from "./hot-water-loop";
+export * from "./hydronic-pipe-sizing";
 export * from "./medgas-pipe-sizing";
 export * from "./oil-interceptor";
 export * from "./outfall-audit";
@@ -72,4 +74,5 @@ export const PLUMBING_CALC_SHEET_TEMPLATES: readonly CalcSheetTemplateRow[] = [
   OIL_INTERCEPTOR_TEMPLATE,
   ACID_NEUTRALIZATION_TEMPLATE,
   COMPRESSED_AIR_RECEIVER_TEMPLATE,
+  HYDRONIC_PIPE_SIZING_TEMPLATE,
 ];

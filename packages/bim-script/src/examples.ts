@@ -3827,6 +3827,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["plumbing", "typical unit", "load template", "bath group", "bathroom group", "load point", "soil stack", "stack", "sanitary", "dfu", "water closet", "minimum drain size", "waste connection", "size system", "slope"],
   },
   {
+    name: "hydronic-size-from-flow",
+    title: "Heating water pipe sized from its flow",
+    builds: "A heating water source and three coils at 5, 15 and 30 gpm on a supply and a return main drawn 2 in. steel, the project's friction and velocity limits set with plumbing.setHydronicSizing, and plumbing.sizeSystem's proposal for each main: the supply by Darcy-Weisbach at 180 °F (1, 1-1/4 and 2-1/2 in.), the return by Hazen-Williams (1, 1-1/2 and 2-1/2 in.).",
+    topics: ["hydronic", "heating water", "chilled water", "pipe sizing", "size from flow", "gpm", "friction limit", "ft per 100 ft", "velocity limit", "darcy-weisbach", "hazen-williams", "water temperature", "size system", "setHydronicSizing"],
+  },
+  {
     name: "vent-header-stacks",
     title: "Vent header joining three stacks",
     builds: "Three bath stacks whose stack vents join one vent header to a single roof terminal, plumbing.sizeSystem's vent proposal (Table 906.1 on each stack's base DFU and 904.5 on the sum of connected stacks), and a vent schedule reading stack.vented_dfu and the vents_stacks relationship (listing and counting the drainage stacks served).",

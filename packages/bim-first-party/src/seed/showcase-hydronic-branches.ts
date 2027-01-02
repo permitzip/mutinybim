@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { Command, ModelState, PartTypeDefinition } from "@permitzip/bim-kernel";
+import { HYDRONIC_PIPE_SIZING_TEMPLATE_ID } from "@permitzip/bim-pack-plumbing";
 
 const FT = 304.8;
 const IN = 25.4;
@@ -87,6 +88,9 @@ export function showcaseHydronicBranches(): readonly Command[] {
         })),
       ];
     }),
+    // How each is sized from its flow (#4851): the supply by Darcy-Weisbach at its water's temperature, the return by Hazen-Williams.
+    { type: "set_system_design", systemId: SUPPLY.id, design: { pipe: { frictionMethod: "darcy", waterTempF: 180 } } },
+    { type: "set_system_design", systemId: RETURN.id, design: { pipe: { frictionMethod: "hazen_williams" } } },
   ];
 }
 
@@ -125,8 +129,25 @@ export function showcaseHydronicBranchesSheet(model: ModelState): readonly Comma
         { runs: [{ text: "HYDRONIC SCHEMATIC: EACH BRANCH PRINTS ITS OWN FLOW", bold: true }] },
         { runs: [{ text: "The supply main leaves SRC-224 with 50 GPM. HC-224A draws 5, HC-224B draws 15 and HC-224C, at the end of the mains, draws the last 30. The schematic prints those flows on each coil and on its supply and return, and the total on SRC-224." }] },
         { runs: [{ text: "Script: mechanical.createSchematicView(ctx, { kind: \"hydronic_schematic\", systemScope })." }] },
+        { runs: [{ text: "PIPE SIZED FROM ITS FLOW", bold: true }] },
+        { runs: [{ text: "Below, plumbing.size_system sizes each pipe as the smallest size within 4 ft per 100 ft and 4, 6 or 8 ft/s by size. Every pipe is drawn 2 in.: the supply, by Darcy-Weisbach at 180 °F, needs 1, 1-1/4 and 2-1/2 in.; the return, by Hazen-Williams, needs 1, 1-1/2 and 2-1/2 in. Both fail until the pipe is resized." }] },
+        { runs: [{ text: "Script: plumbing.sizeSystem(ctx, { systemId }); plumbing.setHydronicSizing(ctx, { maxFrictionFtPer100Ft, velocityLimits })." }] },
         { runs: [{ text: "SYNTHETIC DEMO: NOT FOR CONSTRUCTION.", bold: true }] },
       ],
     },
+    ...([["supply", SUPPLY, 45], ["return", RETURN, 422]] as const).map(([port, system, x]): Command => ({
+      type: "add_field_block",
+      itemId: `calc-m224-${port}-sizing`,
+      sheetId: HYDRONIC_BRANCHES_SHEET,
+      at: { x, y: 400 },
+      textSize: 1.85,
+      block: {
+        template: "Heating and chilled water pipe sizing",
+        subjectId: system.id,
+        title: `HEATING WATER ${port.toUpperCase()} PIPE SIZING`,
+        graphics: { cellPaddingMm: 0.9 },
+        calc: { template: HYDRONIC_PIPE_SIZING_TEMPLATE_ID },
+      },
+    })),
   ];
 }
