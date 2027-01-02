@@ -654,8 +654,10 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
     boxes.forEach((a, i) => {
       for (let k = i + 1, b = boxes[k]; b && b.min.x < a.max.x; b = boxes[++k]) {
         const other = b;
-        tally(20 + a.spaces.length);
-        if (b.min.y >= a.max.y || b.max.y <= a.min.y || !a.spaces.some((space) => other.spaces.includes(space))) continue;
+        tally(20);
+        if (b.min.y >= a.max.y || b.max.y <= a.min.y) continue;
+        tally(a.spaces.length * other.spaces.length);
+        if (!a.spaces.some((space) => other.spaces.includes(space))) continue;
         shared.set(b.room, (shared.get(b.room) ?? 0) + readOr(() => sharedAreaMm2(a.room.outline, other.room.outline) + areaNoise(a.room.outline) + areaNoise(other.room.outline), Infinity));
       }
     });
@@ -728,6 +730,7 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
       if (more.length > 1) return [sqFt];
       const place = placeOf.get(only.el) ?? placeOf.size + 1;
       placeOf.set(only.el, place);
+      tally(40 * place);
       return Array.from({ length: place + 1 }, (_, at) => (at === place ? sqFt : 0));
     };
   };
@@ -1345,7 +1348,7 @@ function statisticsOf(model: Pick<ModelState, "elements">, options: SiteStatisti
 
   const sureEncroachments = encroachments.filter((e) => !e.inDoubt).length;
   const leastEncroachments = sureEncroachments === encroachments.length ? undefined
-    : Math.max(sureEncroachments, surelyBrokenIds.length, building.leastBroken(comparing, (outline) => envelopes.filter((isOutside) => isOutside(outline)).length));
+    : Math.max(sureEncroachments, surelyBrokenIds.length, building.leastBroken(comparing, (outline) => { tally(10 * envelopes.length); return envelopes.filter((isOutside) => isOutside(outline)).length; }));
 
   // Easement building conflict check
   const easementZones = zones.filter((z) => isZoneOfCivilClass(z, SITE_LAYOUT_CLASS.easement));

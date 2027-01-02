@@ -2878,3 +2878,44 @@ it("takes no long time over thousands of rooms that were cut short, each of whic
   expect(performance.now() - start).toBeLessThan(10_000);
   expect(found).toMatchObject({ totalGfaSqFt: 394_901.5, passFar: false, scope: { far: false } });
 }, 90_000);
+
+const at = (x: number, y: number): Vec2 => ({ x, y });
+/** A whole deck or floor on one level, and under it slabs that lost their outline but not their placement. */
+const overPlaced = (kind: "booths" | "stepped walls" | "empty rooms"): ModelState => {
+  const plan = build(slab("s", [0, 0], [1_200, 6_000]), room("r", [0, 0], [3_500, 3_500]), wall("w", at(0, 0), at(0, 4_000), 3_000)), { s, r, w, L1, ...rest } = plan.elements, els: Record<string, unknown> = { ...rest, L1 };
+  const slabAt = (id: string, levelId: string, outline: Vec2[], left = outline): void => { els[id] = { ...s, id, outline: left, partition: { level: levelId }, placement: { kind: "area", levelId, outline, offsetMm: 0, vertical: "top" } }; };
+  const wallAt = (id: string, levelId: string, start: Vec2, end: Vec2, offsetMm = 0): void => { els[id] = { ...w, id, start, end, partition: { level: levelId }, placement: { kind: "line", levelId, start, end, startOffsetMm: offsetMm, endOffsetMm: offsetMm } }; };
+  const roomAt = (id: string, levelId: string, outline: Vec2[]): void => { els[id] = { ...r, id, number: id, levelId, partition: { level: levelId }, outline }; };
+  if (kind === "booths") {
+    slabAt("hall", "L1", box([0, 0], [330_000, 550_000]), []);
+    slabAt("deck", "L2", box([0, 0], [330_000, 550_000]));
+    for (let j = 0; j < 10_000; j++) {
+      const x = (j % 100) * 3_300, y = Math.floor(j / 100) * 5_500, [a, b, c, d] = box([x, y], [x + 3_000, y + 3_000]);
+      if (a && b && c && d) for (const [q, [from, to]] of ([[a, b], [b, c], [c, d]] as const).entries()) wallAt(`w${j}-${q}`, "L1", from, to);
+    }
+  } else if (kind === "stepped walls") {
+    for (let i = 0; i < 800; i++) for (const levelId of ["L1", "L2"]) {
+      const x = -48_000 + (i % 80) * 1_200, y = -30_000 + Math.floor(i / 80) * 6_000, outline = box([x, y], [x + 1_199, y + 5_999]);
+      slabAt(`${levelId}-${i}`, levelId, outline, levelId === "L1" ? [] : outline);
+    }
+    for (let k = 0; k < 40; k++) {
+      const levelId = `F${k}`;
+      els[levelId] = { ...L1, id: levelId, name: levelId, elevationMm: 8_000 + 3_600 * k };
+      slabAt(`floor${k}`, levelId, box([-20_000, -25_000], [20_000, 25_000]));
+      roomAt(`room${k}`, levelId, box([0, 0], [3_500, 3_500]));
+      for (let j = 0; j < 60; j++) { const x = -20_000 + (j % 10) * 4_000, y = -25_000 + Math.floor(j / 10) * 5_000; wallAt(`w${k}-${j}`, levelId, at(x, y), at(x, y + 4_500), j * 5); }
+    }
+  } else {
+    for (let i = 0; i < 5_000; i++) {
+      const x = (i % 71) * 3_200, y = Math.floor(i / 71) * 7_500;
+      slabAt(`s${i}`, "L1", box([x, y], [x + 3_190, y + 5_990]));
+      for (const j of [0, 1]) roomAt(`r${i}-${j}`, "L1", [at(x + 100, y + 100 + j * 3_000)]);
+    }
+  }
+  return { ...plan, elements: els as ModelState["elements"] };
+};
+it.each([["booths", 1_953_649.7], ["stepped walls", 923_051], ["empty rooms", 1_028_389.4]] as const)("takes no long time over a very large building with %s", (kind, totalGfaSqFt) => {
+  const plan = overPlaced(kind), start = performance.now(), found = withPackSet(SET, () => evaluateSiteStatistics(plan, limits));
+  expect(performance.now() - start).toBeLessThan(10_000);
+  expect(found.totalGfaSqFt).toBe(totalGfaSqFt);
+}, 90_000);
