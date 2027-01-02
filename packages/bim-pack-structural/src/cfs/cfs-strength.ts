@@ -49,17 +49,20 @@ interface LippedFlange { flange: number; lipFactor: number }
 /** A flange with a simple lip under uniform compression, Appendix 1 Section 1.3, or a track's with none, Section 1.2.1. */
 export function lippedFlange(s: CfsShape, stress: number): LippedFlange {
   const f = cfsFlats(s);
-  const t = s.thicknessIn;
-  if (!(s.lipIn > 0)) return { flange: effectiveWidth(f.flange, t, 0.43, stress), lipFactor: 0 };
-  const slender = f.flange / t;
+  return s.lipIn > 0 ? edgeStiffened(f.flange, s.lipIn, f.lip, s.thicknessIn, stress) : { flange: effectiveWidth(f.flange, s.thicknessIn, 0.43, stress), lipFactor: 0 };
+}
+
+/** The same by its flats: `lipIn` out to out, `lipFlat` between its bend and its edge. `sine` is that of the lip's turn from the flange, 40 to 140 degrees. */
+export function edgeStiffened(flat: number, lipIn: number, lipFlat: number, t: number, stress: number, sine = 1): LippedFlange {
+  const slender = flat / t;
   const S = 1.28 * Math.sqrt(CFS_E / stress);
-  if (slender <= 0.328 * S) return { flange: f.flange, lipFactor: 1 };
+  if (slender <= 0.328 * S) return { flange: flat, lipFactor: 1 };
   const needed = Math.min(399 * t ** 4 * (slender / S - 0.328) ** 3, t ** 4 * (115 * (slender / S) + 5));
-  const lipFactor = Math.min(1, (f.lip ** 3 * t) / 12 / needed);
+  const lipFactor = Math.min(1, (lipFlat ** 3 * t * sine ** 2) / 12 / needed);
   const n = Math.max(1 / 3, 0.582 - slender / (4 * S));
-  const D = s.lipIn / f.flange;
+  const D = lipIn / flat;
   const k = Math.min(4, (D <= 0.25 ? 3.57 : 4.82 - 5 * D) * lipFactor ** n + 0.43);
-  return { flange: effectiveWidth(f.flange, t, k, stress), lipFactor };
+  return { flange: effectiveWidth(flat, t, k, stress), lipFactor };
 }
 
 /** What the Effective Width Method covers: Table B4.1-1, and the lip of Section 1.3. */
@@ -134,11 +137,7 @@ function bendingAt(s: CfsShape, stress: number, hole?: CfsHole): EffectiveBendin
       gapFrom = c + effectiveWidth(strip, t, 0.43, f1);
       gapTo = c + strip + hole.depthIn;
     } else {
-      const be = effectiveWidth(f.web, t, 4 + 2 * (1 + psi) ** 3 + 2 * (1 + psi), f1);
-      const b1 = be / (3 + psi);
-      const b2 = D / s.flangeIn <= 4 ? (psi > 0.236 ? be / 2 : be - b1) : be / (1 + psi) - b1;
-      const compressed = neutral - c;
-      if (b1 + b2 < compressed) { gapFrom = c + b1; gapTo = c + compressed - b2; }
+      [gapFrom, gapTo] = webGap(f.web, c, neutral, t, psi, f1, D / s.flangeIn);
     }
     const gap = gapTo - gapFrom;
     const bend = c - f.arcCentroid;
@@ -159,8 +158,19 @@ function bendingAt(s: CfsShape, stress: number, hole?: CfsHole): EffectiveBendin
   return result;
 }
 
+/** The part of a web under a stress gradient that doesn't count, from and to, measured from the compression face: Appendix 1 Section 1.1.2. `deep` is the section's depth over its compression flange's width. */
+export function webGap(flat: number, corner: number, neutral: number, t: number, psi: number, f1: number, deep: number): [number, number] {
+  const be = effectiveWidth(flat, t, 4 + 2 * (1 + psi) ** 3 + 2 * (1 + psi), f1);
+  const b1 = be / (3 + psi);
+  const b2 = deep <= 4 ? (psi > 0.236 ? be / 2 : be - b1) : be / (1 + psi) - b1;
+  const compressed = neutral - corner;
+  return b1 + b2 < compressed ? [corner + b1, corner + compressed - b2] : [0, 0];
+}
+
+/** A flange with its lip, by itself: what distortional buckling turns about the web. */
+export interface FlangeAlone { readonly A: number; readonly J: number; readonly Ix: number; readonly Iy: number; readonly Ixy: number; readonly xo: number; readonly hx: number; readonly yo: number }
 /** Flange and lip on their own, square corners, Table 2.3.1.3-1. */
-function flangeAlone(s: CfsShape) {
+function flangeAlone(s: CfsShape): FlangeAlone {
   const t = s.thicknessIn;
   const b = s.flangeIn - t;
   const d = s.lipIn - t / 2;
@@ -189,10 +199,9 @@ export function distortionalStress(
   { braceIn, kPhi = 0, hole }: { braceIn?: number; kPhi?: number; hole?: CfsHole } = {},
 ): DistortionalStress { return keptDistortional(s, hole, action, braceIn, kPhi); }
 const keptDistortional = keptBySection((s, hole, action: "compression" | "bending", braceIn: number | undefined, kPhi: number): DistortionalStress => distortionalAt(s, action, braceIn, kPhi, hole));
-function distortionalAt(s: CfsShape, action: "compression" | "bending", braceIn: number | undefined, kPhi: number, hole: CfsHole | undefined): DistortionalStress {
-  const t = s.thicknessIn;
-  const ho = s.depthIn;
-  const f = flangeAlone(s);
+const distortionalAt = (s: CfsShape, action: "compression" | "bending", braceIn: number | undefined, kPhi: number, hole: CfsHole | undefined): DistortionalStress => distortionalOf(flangeAlone(s), s.depthIn, s.thicknessIn, action, braceIn, kPhi, hole);
+/** The same for any section with one web and one compressed flange with a lip, a C or a Z, by that flange's own properties. */
+export function distortionalOf(f: FlangeAlone, ho: number, t: number, action: "compression" | "bending", braceIn?: number, kPhi = 0, hole?: CfsHole): DistortionalStress {
   const pi = Math.PI;
   const arm = f.xo - f.hx;
   const warp = f.Ix * arm ** 2 - (f.Ixy ** 2 / f.Iy) * arm ** 2;
@@ -270,11 +279,13 @@ export function columnDistortional(s: CfsShape, fyKsi: number, fcrdKsi: number, 
 /** Modulus of the section less a hole in the middle of its web. */
 export const netModulus = (s: CfsShape, hole: CfsHole): number => (cfsGross(s).ixIn4 - (s.thicknessIn * hole.depthIn ** 3) / 12) / (s.depthIn / 2);
 
+/** Section F4.1 without holes: the yield moment and the slenderness, to the nominal moment. */
+export const distortionalMoment = (my: number, x: number): number => (x <= 0.673 ? my : (my * (1 - 0.22 / x)) / x);
 /** Distortional buckling of a member bent about its strong axis, Section F4, kip-in. */
 export function beamDistortional(s: CfsShape, fyKsi: number, fcrdKsi: number, hole?: CfsHole): number {
   const my = cfsGross(s).sxIn3 * fyKsi;
   const lambda = Math.sqrt(fyKsi / fcrdKsi);
-  const curve = (x: number): number => (x <= 0.673 ? my : (my * (1 - 0.22 / x)) / x);
+  const curve = (x: number): number => distortionalMoment(my, x);
   if (hole) {
     const net = netModulus(s, hole) * fyKsi;
     const l1 = 0.673 * (net / my) ** 3;
@@ -377,16 +388,21 @@ export function strongAxisBending(
   };
 }
 
+/** One flat web without holes or stiffeners, Section G2.1, kips. */
+export function solidWebShear(h: number, t: number, fy: number): { readonly nominal: number; readonly slender: number } {
+  const vy = 0.6 * h * t * fy;
+  const vcr = h * t * 5.34 * PLATE * (t / h) ** 2;
+  const slender = Math.sqrt(vy / vcr);
+  return { nominal: slender <= 0.815 ? vy : slender <= 1.227 ? 0.815 * Math.sqrt(vcr * vy) : vcr, slender };
+}
+export const shearMode = (slender: number): string => (slender <= 0.815 ? "web yielding" : slender <= 1.227 ? "inelastic web buckling" : "elastic web buckling");
 /** Web shear, Section G2 without stiffeners, and G3 beside a hole. */
 export function webShear(s: CfsShape, m: CfsMaterial, hole?: CfsHole): CfsStrength {
   const no = blocked(s, m, { hole }, "G2");
   if (no) return no;
   const h = cfsFlats(s).web;
   const t = s.thicknessIn;
-  const vy = 0.6 * h * t * m.fyKsi;
-  const vcr = h * t * 5.34 * PLATE * (t / h) ** 2;
-  const slender = Math.sqrt(vy / vcr);
-  const solid = slender <= 0.815 ? vy : slender <= 1.227 ? 0.815 * Math.sqrt(vcr * vy) : vcr;
+  const { nominal: solid, slender } = solidWebShear(h, t, m.fyKsi);
   let reduce = 1;
   if (hole) {
     const c = (h - hole.depthIn) / 2;
@@ -395,7 +411,7 @@ export function webShear(s: CfsShape, m: CfsMaterial, hole?: CfsHole): CfsStreng
   }
   return {
     ok: true, nominal: solid * reduce, safety: 1.6, phi: 0.95, clause: hole ? "G2.1, G3" : "G2.1",
-    mode: slender <= 0.815 ? "web yielding" : slender <= 1.227 ? "inelastic web buckling" : "elastic web buckling",
+    mode: shearMode(slender),
     notes: hole ? [`qs ${reduce.toFixed(3)} beside the hole`] : [],
   };
 }
@@ -445,12 +461,10 @@ export const pressesAcross = (s: CfsShape, clearIn: number | undefined): boolean
 export const clearSaid = (web: CfsStrength, clearIn: number | undefined, crossed: boolean): CfsStrength =>
   web.ok && crossed && clearIn !== undefined ? { ...web, notes: [...web.notes, `the load across from it is ${Math.max(0, clearIn).toFixed(1)} in clear, under ${NEAR_WEBS} webs`] } : web;
 
-function cripplingForce(s: CfsShape, fy: number, bearing: number, c: number, cr: number, cn: number, ch: number): number {
-  const t = s.thicknessIn;
-  const h = cfsFlats(s).web;
-  return c * t ** 2 * fy * (1 - cr * Math.sqrt(s.radiusIn / t)) *
-    (1 + cn * Math.sqrt(bearing / t)) * (1 - ch * Math.sqrt(h / t));
-}
+const cripplingForce = (s: CfsShape, fy: number, bearing: number, c: number, cr: number, cn: number, ch: number): number => webCripplingForce({ t: s.thicknessIn, r: s.radiusIn, h: cfsFlats(s).web }, fy, bearing, c, cr, cn, ch);
+/** Eq. G5-1 on an upright web, kips. */
+export const webCripplingForce = ({ t, r, h }: { readonly t: number; readonly r: number; readonly h: number }, fy: number, bearing: number, c: number, cr: number, cn: number, ch: number): number =>
+  c * t ** 2 * fy * (1 - cr * Math.sqrt(r / t)) * (1 + cn * Math.sqrt(bearing / t)) * (1 - ch * Math.sqrt(h / t));
 
 /** Table G5-2 for an end reaction with the flanges not fastened, as in a slip track: the same coefficients, more safety, tighter bend. */
 const LOOSE_END = { safety: 1.85, phi: 0.8, bend: 5 } as const;

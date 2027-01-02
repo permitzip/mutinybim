@@ -307,6 +307,7 @@ export type {
 import { steelFraming } from "./kit-steel-framing";
 import { steelDecks } from "./kit-steel-deck";
 import { steelMomentConnectionKit } from "./kit-steel-moment-connection";
+import { steelPurlins } from "./kit-steel-purlins";
 import { steelBuilding } from "./kit-steel-building";
 import { steelOptions } from "./kit-steel-options";
 import { woodDesign } from "./kit-wood-design";
@@ -1356,6 +1357,7 @@ export const structural = Object.freeze({
   ...houseFraming,
   ...steelFraming,
   ...steelDecks,
+  ...steelPurlins,
   ...steelOptions,
   ...steelBuilding,
   ...foundationLayout,

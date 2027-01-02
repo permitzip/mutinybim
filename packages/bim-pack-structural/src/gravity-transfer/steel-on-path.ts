@@ -3,6 +3,10 @@ import { derivedId, type BimElement, type UnitSystem, type Vec2 } from "@permitz
 import type { CfsDeckMember, CfsDeckSupport } from "../cfs/cfs-deck-members";
 import { cfsDeckLayout, cfsDeckOf } from "../cfs/cfs-deck-from-model";
 import { cfsDeckKind, readCfsDeckSettings } from "../cfs/cfs-deck-settings";
+import { cfsPurlinLayoutOf, cfsPurlinsOf } from "../cfs/cfs-purlin-from-model";
+import type { PurlinLine } from "../cfs/cfs-purlin-layout";
+import { isCfsPurlins, readCfsPurlinSettings, type CfsPurlinLayout } from "../cfs/cfs-purlin-settings";
+import { pick } from "../cfs/plane-frame";
 import type { RoofTrussFit } from "../truss-fit";
 import type { RoofLoadedArea } from "../wood-roof/roof-framing-from-model";
 import type { Ply } from "./transfer-from-model";
@@ -37,6 +41,7 @@ const PAST_SEAT_MM = 25;
 const POST = /:post$/;
 
 export function steelOnPath(elements: Readonly<Record<string, BimElement>>, set: BimElement, units?: UnitSystem): SteelOnPath | null {
+  if (isCfsPurlins(set)) return purlinsOnPath(elements, set);
   const kind = cfsDeckKind(set);
   if (!kind) return null;
   const { settings } = readCfsDeckSettings(set);
@@ -96,4 +101,50 @@ function posts(members: readonly CfsDeckMember[], setId: string): PostNode[] {
       baseZ: lead.zMin, topZ: lead.zMax, size: n > 1 ? `${n}-${lead.designation}` : lead.designation, widthMm: size((p) => p.x), depthMm: size((p) => p.y),
     }];
   });
+}
+
+/** Purlins as the roof's own area members. Null for girts: a wall's wind isn't on the gravity path. */
+function purlinsOnPath(elements: Readonly<Record<string, BimElement>>, set: BimElement): SteelOnPath | null {
+  const { hostId, layout } = readCfsPurlinSettings(set).settings;
+  if (hostId && elements[hostId]?.kind === "wall") return null;
+  const base = { kind: "roof" as const, hostId, supports: layout?.supports ?? [], posts: [], ridgeBoards: [], trusses: [] };
+  const laid = cfsPurlinLayoutOf(elements, set);
+  if (!laid || !layout) {
+    const read = cfsPurlinsOf(elements, set);
+    return { ...base, plies: [], planes: [], members: 0, complete: false, why: read?.findings.find((f) => f.severity === "error")?.message ?? null, duplicateOf: read?.duplicateOf ?? null, dependsOn: read?.dependsOn ?? [] };
+  }
+  const why = laid.findings.find((f) => f.severity === "error" || f.incomplete)?.message ?? null;
+  return {
+    ...base, planes: laid.planes, members: laid.lines.length, complete: !why && laid.lines.length > 0, why, duplicateOf: null, dependsOn: [...(hostId ? [hostId] : []), ...laid.reads],
+    plies: laid.lines.flatMap((x) => purlinPlies(set.id, layout, x)).map((p) => { const top = laid.planePlanes.get(p.facetId ?? ""); return top ? { ...p, top } : p; }),
+  };
+}
+
+/** Pieces that only meet are apart. Pieces lapped or run through are one member of one stiffness, as the path takes every member that runs on. */
+function purlinPlies(setId: string, l: CfsPurlinLayout, x: PurlinLine): Ply[] {
+  const meets = (k: number) => (Array.isArray(l.joints) ? l.joints[k - 1] : l.joints) === "meet";
+  const out: Ply[] = [];
+  const last = x.supports.length - 1;
+  const { along, up, out: face } = x.axes;
+  const deep = Math.max(...l.sections.map((s) => s.depthIn)) * 25.4;
+  const wide = Math.max(...l.sections.map((s) => s.thicknessIn)) * 25.4;
+  let first = 0;
+  for (let k = 1; k <= last; k++) {
+    if (k < last && !meets(k)) continue;
+    const from = first === 0 ? 0 : pick(x.supports, first).atMm;
+    const to = k === last ? x.lengthMm : pick(x.supports, k).atMm;
+    // On the web's line at the underside, where it bears.
+    const at = (d: number, v = 0): Vec2 => ({ x: x.start.x + along.x * d + up.x * v - face.x * deep, y: x.start.y + along.y * d + up.y * v - face.y * deep });
+    const key = out.length || k < last ? `${x.key}.${out.length + 1}` : x.key;
+    const inner = x.supports.slice(first + 1, k);
+    const overhang = [first === 0 ? x.overhangMm[0] : 0, k === last ? x.overhangMm[1] : 0] as const;
+    out.push({
+      id: derivedId(`${setId}~${key}`), key, role: "roof_purlin", bearsOn: [pick(x.supports, first).id, pick(x.supports, k).id], facetId: x.plane,
+      p0: at(from), p1: at(to), width: wide, outline: [at(from, -wide / 2), at(to, -wide / 2), at(to, wide / 2), at(from, wide / 2)],
+      baseZ: x.start.z - face.z * deep, topZ: x.start.z, ends: ["bearing", "bearing"], bearAtMm: [pick(x.supports, first).atMm - from, pick(x.supports, k).atMm - from],
+      ...(inner.length ? { between: inner.map((s) => ({ on: s.id, atMm: s.atMm - from })) } : {}), ...(overhang.some((v) => v > 0) ? { overhang } : {}),
+    });
+    first = k;
+  }
+  return out;
 }

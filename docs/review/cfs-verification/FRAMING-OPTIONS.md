@@ -166,5 +166,5 @@ model each time they print.
 - Waste packs the longest pieces first into the stock lengths listed, with no saw
   cut. It is an estimate.
 - Doors, windows, walls and supports never move. Joists turn only to the directions listed.
-- Z-purlins and laps (#203), new strengths, frame analysis, a building's seismic
-  design and machine files are other work.
+- Z purlins and girts are compared [by themselves](PURLINS.md). New strengths, frame analysis,
+  a building's seismic design and machine files are other work.

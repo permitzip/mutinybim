@@ -219,7 +219,7 @@ interface Group {
 }
 
 const FLOOR_AREA_ROLES = new Set(["joist", "tail_joist", "trimmer"]);
-const ROOF_AREA_ROLES = new Set(["rafter", "jack_rafter", "tail_rafter", "trimmer"]);
+const ROOF_AREA_ROLES = new Set(["rafter", "jack_rafter", "tail_rafter", "trimmer", "roof_purlin"]);
 /** Members that gather a roof's load toward the ridge's end. */
 const HIP_ROLES = new Set(["hip_rafter", "valley_rafter"]);
 const CONCENTRATED_ROLES = new Set(["girder", "header", "ridge_beam", "hip_rafter", "valley_rafter", "purlin"]);

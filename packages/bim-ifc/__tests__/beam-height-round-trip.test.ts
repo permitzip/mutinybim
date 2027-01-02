@@ -204,9 +204,9 @@ describe("a level beam keeps its height through an IFC round trip (#258)", () =>
     const slopedPrecast = precast.filter((b) => b.id.startsWith("ramp-"));
     const levelPrecast = precast.filter((b) => !blockedOutPrecast.includes(b) && !slopedPrecast.includes(b));
     // S-503's two RB24/16 tie beams are plain beams whose type names the section; they come back as precast beams.
-    const { steelCount, moved, stretched, connectivity, shell, feedback, plates, rafters, bay, eave, envelopes, timber, statedBay } = showcaseBeamInventory(originals);
+    const { steelCount, moved, stretched, connectivity, shell, feedback, plates, rafters, steelRafters, bay, eave, envelopes, timber, statedBay } = showcaseBeamInventory(originals);
     const { back, after, of, isLinked } = landed(showcase, exported(showcase));
-    expect(back.report.classes.find((c) => c.label === "Steel beams")).toMatchObject({ converted: steelCount, linked: [] });
+    expect(back.report.classes.find((c) => c.label === "Steel beams")).toMatchObject({ converted: steelCount, linked: [{ reason: "it slopes", count: steelRafters.length }] });
     expect(back.report.classes.find((c) => c.label === "Precast concrete beams")).toMatchObject({
       converted: levelPrecast.length + 2,
       linked: [
@@ -218,9 +218,9 @@ describe("a level beam keeps its height through an IFC round trip (#258)", () =>
     expect(back.report.classes.find((c) => c.label === "Beams")).toMatchObject({ linked: [{ reason: "it slopes", count: 3 }] });
     for (const before of [...slopedPrecast, ...blockedOutPrecast]) expect(isLinked(before.id)).toBe(true);
     for (const before of [...originals, ...levelPrecast]) {
-      if (rafters.includes(before)) {
+      if (rafters.includes(before) || steelRafters.includes(before)) {
         const { start, end } = line3d(showcase, before);
-        expect(end.z - start.z).toBeCloseTo((end.y - start.y) / 3, 3);
+        expect(end.z - start.z).toBeCloseTo((end.y - start.y) / (steelRafters.includes(before) ? 12 : 3), 3);
         expect(isLinked(before.id)).toBe(true);
         continue;
       }

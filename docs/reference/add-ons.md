@@ -241,27 +241,27 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | What it contributes | Items |
 | --- | --- |
 | Add-on library rows | 21 |
-| Block dependencies | 30 |
-| Bodies by class | 26 |
+| Block dependencies | 31 |
+| Bodies by class | 27 |
 | Built-in graphic styles | 7 |
 | Built-in part types | 83 |
-| Calculation sheets | 70 |
-| Calculations | 88 |
+| Calculation sheets | 71 |
+| Calculations | 89 |
 | Catalog record types | 1 |
 | Commands | 9 |
 | Derived-zone rules | 1 |
 | Detailed part models | 83 |
-| Element classes | 54 |
+| Element classes | 55 |
 | Element completion on drawing | 1 |
 | Element kinds | 5 |
 | Export formats | 2 |
-| Field providers | 4 |
+| Field providers | 5 |
 | Field resolvers | 4 |
 | Graphics profiles | 1 |
 | IFC relationships | 1 |
 | Linked model categories in plans | 1 |
 | Linked model elements as reference geometry | 2 |
-| Lint rules | 61 |
+| Lint rules | 63 |
 | Materials | 12 |
 | Measure rules | 9 |
 | Network adapters | 1 |
@@ -269,7 +269,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Parameter sets | 1 |
 | Parametric detail components | 17 |
 | Part behaviours | 1 |
-| Plan graphics by class | 33 |
+| Plan graphics by class | 34 |
 | Section parameters | 1 |
 | Services | 1 |
 | Space uses | 1 |
@@ -278,7 +278,7 @@ Steel and precast concrete beams, columns and pad footings, wide-flange and prec
 | Surface faces | 1 |
 | Symbols | 17 |
 | Tag style presets | 7 |
-| Values a guest's walk reads | 12 |
+| Values a guest's walk reads | 13 |
 | View graphics | 1 |
 | Zone purposes | 1 |
 

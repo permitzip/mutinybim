@@ -39,6 +39,8 @@ Beside it:
 
 - [BUILDING-FRAMING.md](BUILDING-FRAMING.md): how gravity loads are carried down through a steel building, and how
   its framing is chosen together.
+- [PURLINS.md](PURLINS.md): Z purlins, laps and girts: each check's clause and factors, how a lap is worked
+  out, and what was compared. `z_sections.py` works out Z-sections apart from the program, with pyCUFSM, and writes `z-sections.json`.
 - [FRAMING-OPTIONS.md](FRAMING-OPTIONS.md): how lighter framing is looked for, and what of that
   was checked.
 - [CAPABILITIES.md](CAPABILITIES.md): every member and connection check, with its clause,

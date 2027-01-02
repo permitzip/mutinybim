@@ -49,16 +49,16 @@ export interface CfsCodes {
   readonly unavailable: readonly (readonly string[])[];
 }
 
-/** The records a steel wall, floor or roof is designed under. S400's is read only for one with seismic panels. */
-export function cfsCodes(elements: Elements, seismic: boolean): CfsCodes {
+/** The records a steel wall, floor or roof is designed under. S400's is read only for one with seismic panels, and S240's for light framing: purlins and girts are S100's alone. */
+export function cfsCodes(elements: Elements, seismic: boolean, lightFraming = true): CfsCodes {
   const s100 = codeRecordFor(elements, "aisi_s100", CFS_S100_RULE, CFS_IMPLEMENTED);
-  const s240 = codeRecordFor(elements, "aisi_s240", CFS_S100_RULE, CFS_IMPLEMENTED);
+  const s240 = lightFraming ? codeRecordFor(elements, "aisi_s240", CFS_S100_RULE, CFS_IMPLEMENTED) : null;
   const s400 = seismic ? codeRecordFor(elements, "aisi_s400", CFS_S100_RULE, CFS_IMPLEMENTED) : null;
   const edition = (r: CodeRecordRead | null) => (r?.ok ? r.record.edition : null);
   const framing = edition(s240);
   const seismicEdition = edition(s400);
   const mixed = framing && seismicEdition && framing !== seismicEdition ? `The project records ${cfsStandard("S240", framing)} with ${cfsStandard("S400", seismicEdition)}. Each is written against the other's same edition, so they can't be used together.` : null;
-  const first = s100.ok && !s240.ok ? s240 : s100;
+  const first = s100.ok && s240 && !s240.ok ? s240 : s100;
   const records: string[] = [];
   const unavailable: string[][] = [];
   for (const [family, read] of [["aisi_s100", s100], ["aisi_s240", s240], ["aisi_s400", s400]] as const) {

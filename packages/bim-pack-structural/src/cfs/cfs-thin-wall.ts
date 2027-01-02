@@ -282,6 +282,7 @@ function symmetryOf(nodes: readonly P[], center: P, axisDeg: number): CfsSection
 
 const boxOf = (points: readonly P[]) => ({ x0: Math.min(...points.map((p) => p.x)), x1: Math.max(...points.map((p) => p.x)), y0: Math.min(...points.map((p) => p.y)), y1: Math.max(...points.map((p) => p.y)) });
 const NO_CHECK = "None. This program's strength checks take lipped C-sections, and track where a check says so.";
+const ZEE_CHECK = "struct.cfs_purlin, for a purlin or girt. No other strength of a Z is worked out.";
 
 export type CfsSectionCorners = "bends" | "square";
 
@@ -367,7 +368,7 @@ export function cfsSectionProperties(input: Section, corners: CfsSectionCorners 
     outline: closed || pair ? null : outline.map((p) => ({ x: p.x - box.x0, y: p.y - box.y0 })),
     checks: pair ? "Pairs have their own checks: struct.cfs_built_up_column and struct.cfs_header. They work out their own properties."
       : shape?.kind === "stud" ? "struct.cfs_member and the wall, floor and roof checks, which take square corners for warping and the shear center."
-      : shape?.kind === "track" ? "struct.cfs_track, and struct.cfs_header as a part." : NO_CHECK,
+      : shape?.kind === "track" ? "struct.cfs_track, and struct.cfs_header as a part." : input.kind === "z" ? ZEE_CHECK : NO_CHECK,
     notes,
   };
 }

@@ -123,16 +123,16 @@ Three answers are kept apart: the screw, the sheets it joins, and the assembly.
 | What | Clause | Why it isn't here |
 | --- | --- | --- |
 | L-shaped headers | S240 B3.3.3 to B3.3.5 | A header made another way, with its own test range. Nothing in the model draws one |
-| Strength of a Z, hat, angle or lips-to-lips pair | S100 E to H | The lipped C's equations aren't theirs: #203 |
+| Strength of a hat, angle or lips-to-lips pair, and of a Z in compression or bent the other way | S100 E to H | The lipped C's equations aren't theirs. A Z bent as a purlin or girt is [covered](PURLINS.md) |
 | Transverse stiffeners for shear | S100 G2.2, G4 | Not used in framing of this size |
 | Stiffeners outside F5.1 and F5.2 | S100 F5.3 | Takes tests |
 | A member running past an end bearing | S100 G5 | Would raise the strength. Left out, which reads low |
 | Slender webs, 15% more joist bending | S240-20 B1.6, B2.2.1 | CFS-P2-22 |
-| Welds and bolts | S100 J2, J3 | Stated strengths stand in |
+| Welds and bolts | S100 J2, J3 | Stated strengths stand in, except the bolts of a purlin's lap |
 
 ## Elsewhere
 
-Z-purlins and lapped roofs are #203. Drift of unblocked, gypsum, fiberboard and
+Z purlins, laps and girts have [their own page](PURLINS.md), clause by clause. Drift of unblocked, gypsum, fiberboard and
 Type II walls is #127: the standards have no equation for them. Diaphragms, B2 from
 a story's drift, the seismic design of a whole building, later editions of S100
 (#147) and makers' catalogs (#129) are other work. Comparing framing by weight
