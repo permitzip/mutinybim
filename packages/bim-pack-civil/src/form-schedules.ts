@@ -205,7 +205,7 @@ export function evaluateCivilEscTakeoffForm(
         ? r.quantity.toFixed(3)
         : r.unit === "EA"
           ? String(Math.round(r.quantity))
-          : Math.round(r.quantity).toLocaleString();
+          : Math.round(r.quantity).toLocaleString("en-US");
     const status =
       r.code === "LOD"
         ? esc.lodAreaAcres >= 1.0

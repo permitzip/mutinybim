@@ -1277,17 +1277,17 @@ export const SITE_STATISTICS_CALC = defineCalc({
       },
       {
         label: "Parcel & zoning envelope",
-        detail: `${r.parcelName} (${r.parcelNumber || "parcel number not set"}, ${r.zoningDistrict ? `Zone ${r.zoningDistrict}` : "zone not set"}): ${r.parcelAreaSqFt.toLocaleString()} ft² (${r.parcelAreaAcres.toFixed(3)} ac), ${r.metesAndBounds.length} metes-and-bounds courses.`,
+        detail: `${r.parcelName} (${r.parcelNumber || "parcel number not set"}, ${r.zoningDistrict ? `Zone ${r.zoningDistrict}` : "zone not set"}): ${r.parcelAreaSqFt.toLocaleString("en-US")} ft² (${r.parcelAreaAcres.toFixed(3)} ac), ${r.metesAndBounds.length} metes-and-bounds courses.`,
         cite: [CITE_ZONING],
       },
       {
         label: "Building GFA, FAR & impervious coverage",
-        detail: `Footprint ${r.buildingFootprintSqFt.toLocaleString()} ft², GFA ${r.totalGfaSqFt.toLocaleString()} ft², FAR ${r.providedFar.toFixed(3)} (max ${r.maxFar}); impervious ${r.imperviousBreakdown.totalImperviousSqFt.toLocaleString()} ft² (${r.imperviousBreakdown.imperviousPct}%, max ${r.imperviousBreakdown.maxImperviousPct}%).`,
+        detail: `Footprint ${r.buildingFootprintSqFt.toLocaleString("en-US")} ft², GFA ${r.totalGfaSqFt.toLocaleString("en-US")} ft², FAR ${r.providedFar.toFixed(3)} (max ${r.maxFar}); impervious ${r.imperviousBreakdown.totalImperviousSqFt.toLocaleString("en-US")} ft² (${r.imperviousBreakdown.imperviousPct}%, max ${r.imperviousBreakdown.maxImperviousPct}%).`,
         cite: [CITE_ZONING],
       },
       {
         label: "Open space vs. non-open space",
-        detail: `Qualifying open space ${r.openSpace.qualifyingOpenSpaceSqFt.toLocaleString()} ft² (${r.openSpace.openSpacePct}%, min ${r.openSpace.minOpenSpacePct}%); non-open space ${r.openSpace.nonOpenSpaceSqFt.toLocaleString()} ft².`,
+        detail: `Qualifying open space ${r.openSpace.qualifyingOpenSpaceSqFt.toLocaleString("en-US")} ft² (${r.openSpace.openSpacePct}%, min ${r.openSpace.minOpenSpacePct}%); non-open space ${r.openSpace.nonOpenSpaceSqFt.toLocaleString("en-US")} ft².`,
         cite: [CITE_ZONING],
       },
       {

@@ -25,6 +25,7 @@ import {
 import { PackSet, runPackCalc, runPackLint } from "@permitzip/bim-pack";
 import {
   CIVIL_CLASS,
+  CIVIL_ESC_TAKEOFF_TEMPLATE,
   CIVIL_PACK,
   CREATE_FEATURE_LINE,
   DECIDUOUS_TREE_TYPE,
@@ -36,6 +37,7 @@ import {
   SITE_PARKING_BAY_SCHEDULE,
   SITE_PLANT_SCHEDULE,
   SHRUB_MASS_TYPE,
+  evaluateCivilEscTakeoffForm,
   evaluateEscPlan,
   evaluateLandscaping,
   evaluateSiteStatistics,
@@ -168,6 +170,75 @@ function baseSiteModel(): ModelState {
       elementIds: ["open-1"],
       values: { [SITE_LAYOUT_PARAM.openSpaceType]: "landscape_buffer" },
     },
+  ]);
+}
+
+// A 190' x 140' limit of disturbance in two stages: a south silt fence, a stockpile,
+// permanent seeding and an unprotected storm inlet.
+function escSiteModel(): ModelState {
+  return runCmds(baseSiteModel(), [
+    { type: "add_construction_stage", stageId: "st-p1", name: "Phase 1 Clearing", order: 1 },
+    { type: "add_construction_stage", stageId: "st-p2", name: "Phase 2 Stabilization", order: 2 },
+    {
+      type: "create_zone",
+      zoneId: "lod-1",
+      name: "Site LOD",
+      purpose: SITE_LAYOUT_CLASS.escLod,
+      outline: { levelId: "L1", outline: [pt(5, 5), pt(195, 5), pt(195, 145), pt(5, 145)] },
+    },
+    {
+      type: "create_zone",
+      zoneId: "stock-1",
+      name: "Topsoil Mound",
+      purpose: SITE_LAYOUT_CLASS.escStockpile,
+      outline: { levelId: "L1", outline: [pt(150, 110), pt(180, 110), pt(180, 130), pt(150, 130)] },
+    },
+    { type: "set_element_values", elementIds: ["stock-1"], values: { [SITE_LAYOUT_PARAM.stockpileHeightFt]: 6 } },
+    {
+      type: "create_zone",
+      zoneId: "seed-p2",
+      name: "Permanent Turf",
+      purpose: SITE_LAYOUT_CLASS.escSeedingZone,
+      outline: { levelId: "L1", outline: [pt(10, 110), pt(140, 110), pt(140, 140), pt(10, 140)] },
+    },
+    { type: "set_element_values", elementIds: ["seed-p2"], values: { [SITE_LAYOUT_PARAM.seedingType]: "permanent_seeding" } },
+    {
+      type: CREATE_FEATURE_LINE,
+      id: "fl-sf",
+      name: "South Silt Fence",
+      role: "silt_fence",
+      stageId: "st-p1",
+      closed: false,
+      levelId: "L1",
+      vertices: [
+        { xMm: Math.round(5 * FT), yMm: Math.round(5 * FT), elevationMm: 0 },
+        { xMm: Math.round(195 * FT), yMm: Math.round(5 * FT), elevationMm: 0 },
+      ],
+    } as unknown as Command,
+    { type: "set_construction_stage", elementIds: ["lod-1", "stock-1"], stageId: "st-p1" },
+    { type: "set_construction_stage", elementIds: ["seed-p2"], stageId: "st-p2" },
+    {
+      type: "save_part_types",
+      types: [{
+        typeId: "t-inlet",
+        definition: {
+          familyName: "Storm Inlet",
+          typeName: "24x24 Grate",
+          category: "generic",
+          hosting: "floor",
+          typeParams: [],
+          typeValues: {},
+          instanceParams: [],
+          connectors: [],
+          geometry: [{ kind: "box", center: [0, 0, 0], size: [600, 600, 600] }],
+          symbol: [{ kind: "rect", center: [0, 0], size: [600, 600] }],
+          tagFields: [],
+          source: { kind: "builtin", libraryVersion: "test" },
+        },
+      }],
+    },
+    { type: "place_part", partId: "ci-unprot", typeId: "t-inlet", levelId: "L1", discipline: "civil", position: pt(50, 30), offsetMm: 0, rotationDeg: 0, mark: "CI-1" },
+    { type: "set_element_class", elementIds: ["ci-unprot"], classId: CIVIL_CLASS.stormInlet },
   ]);
 }
 
@@ -306,71 +377,7 @@ describe("Phase 3 (#318) Site Plan & Deliverables — Civil Pack", () => {
   });
 
   test("Phased E&SC BMP Takeoffs (construction_stage filtering), Soils Table & Inlet Protection Lint", () => {
-    let m = baseSiteModel();
-    m = runCmds(m, [
-      { type: "add_construction_stage", stageId: "st-p1", name: "Phase 1 Clearing", order: 1 },
-      { type: "add_construction_stage", stageId: "st-p2", name: "Phase 2 Stabilization", order: 2 },
-      {
-        type: "create_zone",
-        zoneId: "lod-1",
-        name: "Site LOD",
-        purpose: SITE_LAYOUT_CLASS.escLod,
-        outline: { levelId: "L1", outline: [pt(5, 5), pt(195, 5), pt(195, 145), pt(5, 145)] },
-      },
-      {
-        type: "create_zone",
-        zoneId: "stock-1",
-        name: "Topsoil Mound",
-        purpose: SITE_LAYOUT_CLASS.escStockpile,
-        outline: { levelId: "L1", outline: [pt(150, 110), pt(180, 110), pt(180, 130), pt(150, 130)] },
-      },
-      { type: "set_element_values", elementIds: ["stock-1"], values: { [SITE_LAYOUT_PARAM.stockpileHeightFt]: 6 } },
-      {
-        type: "create_zone",
-        zoneId: "seed-p2",
-        name: "Permanent Turf",
-        purpose: SITE_LAYOUT_CLASS.escSeedingZone,
-        outline: { levelId: "L1", outline: [pt(10, 110), pt(140, 110), pt(140, 140), pt(10, 140)] },
-      },
-      { type: "set_element_values", elementIds: ["seed-p2"], values: { [SITE_LAYOUT_PARAM.seedingType]: "permanent_seeding" } },
-      {
-        type: CREATE_FEATURE_LINE,
-        id: "fl-sf",
-        name: "South Silt Fence",
-        role: "silt_fence",
-        stageId: "st-p1",
-        closed: false,
-        levelId: "L1",
-        vertices: [
-          { xMm: Math.round(5 * FT), yMm: Math.round(5 * FT), elevationMm: 0 },
-          { xMm: Math.round(195 * FT), yMm: Math.round(5 * FT), elevationMm: 0 },
-        ],
-      } as unknown as Command,
-      { type: "set_construction_stage", elementIds: ["lod-1", "stock-1"], stageId: "st-p1" },
-      { type: "set_construction_stage", elementIds: ["seed-p2"], stageId: "st-p2" },
-      {
-        type: "save_part_types",
-        types: [{
-          typeId: "t-inlet",
-          definition: {
-            familyName: "Storm Inlet",
-            typeName: "24x24 Grate",
-            category: "generic",
-            hosting: "floor",
-            typeParams: [],
-            typeValues: {},
-            instanceParams: [],
-            connectors: [],
-            geometry: [{ kind: "box", center: [0, 0, 0], size: [600, 600, 600] }],
-            symbol: [{ kind: "rect", center: [0, 0], size: [600, 600] }],
-            tagFields: [],
-            source: { kind: "builtin", libraryVersion: "test" },
-          },
-        }],
-      },
-      { type: "place_part", partId: "ci-unprot", typeId: "t-inlet", levelId: "L1", discipline: "civil", position: pt(50, 30), offsetMm: 0, rotationDeg: 0, mark: "CI-1" },
-      { type: "set_element_class", elementIds: ["ci-unprot"], classId: CIVIL_CLASS.stormInlet },
-    ]);
+    const m = escSiteModel();
 
     const p1 = evaluateEscPlan(m, { stageId: "st-p1" });
     const p2 = evaluateEscPlan(m, { stageId: "st-p2" });
@@ -476,6 +483,53 @@ describe("Phase 3 (#318) Site Plan & Deliverables — Civil Pack", () => {
     expect(SITE_EASEMENT_SCHEDULE.columns.length).toBeGreaterThanOrEqual(5);
     expect(SITE_PARKING_BAY_SCHEDULE.columns.length).toBeGreaterThanOrEqual(5);
     expect(SITE_PLANT_SCHEDULE.columns.length).toBeGreaterThanOrEqual(5);
+  });
+
+  // A report prints the same numbers whatever language the machine is set to: "30,000 ft²", never "30.000 ft²".
+  test("site statistics, E&SC and landscaping print areas and lengths with the same separators on a machine set to another language", () => {
+    const own = Number.prototype.toLocaleString;
+    const spy = jest.spyOn(Number.prototype, "toLocaleString").mockImplementation(function (this: number, locales?: Intl.LocalesArgument, options?: Intl.NumberFormatOptions) {
+      return own.call(this, locales ?? "de-DE", options);
+    });
+    const printed = (calc: string, inputs: Readonly<Record<string, unknown>>, model: ModelState): string => {
+      const res = runPackCalc(CIVIL_SET, { calc, inputs, model });
+      if (!res.ok) throw new Error(`${calc} did not run: ${res.reason}`);
+      return [...res.run.issues.map((i) => i.message), ...res.run.steps.map((s) => s.detail)].join("\n");
+    };
+    try {
+      expect((30000).toLocaleString()).toBe("30.000");
+      const site = baseSiteModel();
+      const statistics = printed("civil.site_statistics", {}, site);
+      expect(statistics).toContain("30,000 ft²");
+      expect(statistics).toContain("Footprint 4,800 ft²");
+      expect(printed("civil.landscape_compliance", {}, site)).toContain("4,200 ft² paved parking");
+
+      const unfenced = runCmds(escSiteModel(), [{ type: "delete_elements", ids: ["fl-sf"], policy: "refuse" }]);
+      const esc = printed("civil.esc_quantities", {}, unfenced);
+      expect(esc).toContain("Disturbed area (26,600 ft²) exceeds 5,000 ft² threshold");
+      expect(esc).toContain("(26,600 ft²), SF 0 LF");
+      expect(runPackLint(unfenced, CIVIL_SET)).toContainEqual(expect.objectContaining({ rule: "civil.esc_perimeter_control_missing", message: expect.stringContaining("(26,600 ft²)") }));
+
+      const longFence = runCmds(escSiteModel(), [
+        {
+          type: CREATE_FEATURE_LINE,
+          id: "fl-sf-long",
+          name: "Haul Road Silt Fence",
+          role: "silt_fence",
+          closed: false,
+          levelId: "L1",
+          vertices: [
+            { xMm: 0, yMm: Math.round(-20 * FT), elevationMm: 0 },
+            { xMm: Math.round(1200 * FT), yMm: Math.round(-20 * FT), elevationMm: 0 },
+          ],
+        } as unknown as Command,
+      ]);
+      const { grid } = evaluateCivilEscTakeoffForm(longFence, { kind: "civil_esc_takeoff", template: CIVIL_ESC_TAKEOFF_TEMPLATE });
+      const silt = grid.rows.find((row) => row[grid.headings.indexOf("CODE")] === "SF");
+      expect(silt?.[grid.headings.indexOf("QUANTITY")]).toBe("1,390");
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   test("Kinematic Vehicle Swept-Path Solver (Fire Apparatus, WB-67, Conflict Detection & 2D Primitives)", () => {

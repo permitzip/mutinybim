@@ -305,7 +305,7 @@ export const LANDSCAPE_COMPLIANCE_CALC = defineCalc({
     const steps: CalcStep[] = [
       {
         label: "Interior parking lot landscaping",
-        detail: `${r.interiorBedAreaSqFt.toLocaleString()} ft² interior beds / ${r.parkingPavedAreaSqFt.toLocaleString()} ft² paved parking = ${r.interiorPct}% (min ${r.minInteriorPct}%) — ${r.passInteriorArea ? "PASS" : "CHECK"}.`,
+        detail: `${r.interiorBedAreaSqFt.toLocaleString("en-US")} ft² interior beds / ${r.parkingPavedAreaSqFt.toLocaleString("en-US")} ft² paved parking = ${r.interiorPct}% (min ${r.minInteriorPct}%) — ${r.passInteriorArea ? "PASS" : "CHECK"}.`,
         cite: [CITE_LANDSCAPE_ORD],
       },
       {

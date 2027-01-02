@@ -418,7 +418,7 @@ export const ESC_QUANTITIES_CALC = defineCalc({
     if (r.perimeterControlDeficit) {
       issues.push({
         severity: "error",
-        message: `Disturbed area (${r.lodAreaSqFt.toLocaleString()} ft²) exceeds ${input.perimeterThresholdSqFt.toLocaleString()} ft² threshold with no perimeter silt fence or diversion dike.`,
+        message: `Disturbed area (${r.lodAreaSqFt.toLocaleString("en-US")} ft²) exceeds ${input.perimeterThresholdSqFt.toLocaleString("en-US")} ft² threshold with no perimeter silt fence or diversion dike.`,
         cite: [CITE_ESC_MANUAL],
       });
     }
@@ -433,7 +433,7 @@ export const ESC_QUANTITIES_CALC = defineCalc({
     const steps: CalcStep[] = [
       {
         label: "Phased LOD & perimeter sediment controls",
-        detail: `Stage filter: ${r.stageFilter ?? "All stages"} — LOD ${r.lodAreaAcres.toFixed(3)} ac (${r.lodAreaSqFt.toLocaleString()} ft²), SF ${r.siltFenceLf} LF, SSF ${r.superSiltFenceLf} LF, DD ${r.diversionDikeLf} LF, CE ${r.constructionEntrancesEa} EA, IP ${r.inletProtectionsEa} EA.`,
+        detail: `Stage filter: ${r.stageFilter ?? "All stages"} — LOD ${r.lodAreaAcres.toFixed(3)} ac (${r.lodAreaSqFt.toLocaleString("en-US")} ft²), SF ${r.siltFenceLf} LF, SSF ${r.superSiltFenceLf} LF, DD ${r.diversionDikeLf} LF, CE ${r.constructionEntrancesEa} EA, IP ${r.inletProtectionsEa} EA.`,
         cite: [CITE_ESC_MANUAL],
       },
       {
@@ -533,7 +533,7 @@ export const ESC_LINT_RULES: readonly RuleDef[] = [
         severity: "error",
         elementIds: [el.id],
         at: { level: ctx.levelNameOf(el), x_ft: round(c.x / MM_PER_FT, 1), y_ft: round(c.y / MM_PER_FT, 1), z_ft: 0 },
-        message: `LOD "${el.name}" (${res.lodAreaSqFt.toLocaleString()} ft²) has no perimeter silt fence (SF/SSF) or diversion dike (DD).`.slice(0, 160),
+        message: `LOD "${el.name}" (${res.lodAreaSqFt.toLocaleString("en-US")} ft²) has no perimeter silt fence (SF/SSF) or diversion dike (DD).`.slice(0, 160),
         fix: { tool: "bim_run_script", hint: "Add a civil.feature_line with role 'silt_fence', 'super_silt_fence', or 'diversion_dike' along downgradient LOD." },
       });
     },
