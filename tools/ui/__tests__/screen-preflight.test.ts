@@ -652,13 +652,51 @@ describe("Report privacy & sanitization invariants (#3521)", () => {
         expect(output).toContain(report.policyDigest!);
       }
 
-      // Allowed temp folder path IS permitted, and audit finds zero leaks.
-      expect(serialized).toContain(`${tempRoot}/run-1`);
+      // Allowed temp folder path IS permitted, and audit finds zero leaks. Read the
+      // detail itself, not the JSON text: JSON doubles every backslash in a Windows path.
+      expect(report.checks.find((c) => c.name === "trace_folder")?.detail).toContain(`${tempRoot}/run-1`);
+      expect(rendered).toContain(`${tempRoot}/run-1`);
       expect(
         findPreflightReportLeaks(report, {
           allowedTempDir: tempRoot,
           homeDir: fakeHome,
           repoRoot: fakeRepo,
+        }),
+      ).toEqual([]);
+    } finally {
+      rmSync(tempRoot, { recursive: true, force: true });
+    }
+  });
+
+  it("keeps a temp folder path joined with a backslash readable, as a Windows path is", async () => {
+    const tempRoot = makeTempDir("mutiny-preflight-bs-");
+    const traceDir = `${tempRoot}\\run-1`;
+    try {
+      const report = await runPreflight(
+        makeAllPassingRunOptions({
+          allowedTempDir: tempRoot,
+          homeDir: "/Users/jane_doe",
+          repoRoot: "/Users/jane_doe/src/mutinybim-secret",
+          probeTraceFolder: () => ({
+            ok: true,
+            writable: true,
+            privatePermissions: true,
+            outsideSourceTree: true,
+            detail: `Verified private trace folder inside ${traceDir}`,
+          }),
+        }),
+      );
+      const detail = report.checks.find((c) => c.name === "trace_folder")?.detail;
+      expect(detail).toBe(`Verified private trace folder inside ${traceDir}`);
+      expect(formatPreflightReport(report)).toContain(traceDir);
+      // The JSON text holds the backslash escaped, so a raw substring check on it cannot match.
+      expect(JSON.stringify(report)).not.toContain(traceDir);
+      expect(JSON.stringify(report)).toContain(JSON.stringify(traceDir).slice(1, -1));
+      expect(
+        findPreflightReportLeaks(report, {
+          allowedTempDir: tempRoot,
+          homeDir: "/Users/jane_doe",
+          repoRoot: "/Users/jane_doe/src/mutinybim-secret",
         }),
       ).toEqual([]);
     } finally {
