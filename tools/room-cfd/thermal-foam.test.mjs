@@ -28,6 +28,23 @@ test("reject missing, invalid and unconverged clipped-cell pressure solves withi
   }
 });
 
+test("require finite and strictly increasing clipped-cell pressure times",()=>{
+  const pass = "DICPCG:  Solving for p_rgh, Initial residual = 0.1, Final residual = 1e-11, No Iterations 12\n";
+  const step = time => "Time = "+time+"\n"+pass.repeat(12);
+  verifyClippedPressure(step("30s")+step("60s"),2);
+  verifyClippedPressure(step("0.25s")+step("1.5e1s"),2);
+  verifyClippedPressure(step(" .5 s").replace("Time = ", "  Time=\t")+step("1E+0s"),2);
+  for (const extra of ["Time =NaN", "  Time = 0 s", "Time=1e999", "Time =", "DICPCG: Solving for p_rgh, failed"]) {
+    assert.throws(()=>verifyClippedPressure(step("1s")+extra,1),/pressure/);
+  }
+  assert.throws(()=>verifyClippedPressure(step("1s").replace("0.1","0xF"),1),/pressure/);
+  for (const bad of [step("30s")+step("NaN"),step("30s")+step("30s"),
+    step("30s")+step("20s"),step("30s")+step(""),step("30s")+step("Infinity"),
+    step("30s")+step("60x")]) {
+    assert.throws(()=>verifyClippedPressure(bad,2),/pressure/);
+  }
+});
+
 test("include the final flux peak and reject incomplete Courant evidence",()=>{
   const history = [0,0,0.3].map(n=>"Courant Number mean: 0 max: "+n+"\n").join("");
   const endpoint = "internalField nonuniform List<scalar> 2 (0.1 0.51);";

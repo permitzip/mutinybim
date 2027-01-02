@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { solverNumber, solverTime } from "./solver-history.mjs";
 // Host only. Generate every case locally. Never load a caller's OpenFOAM dictionary.
 import { checkSpecificHeat, DENSITY_KG_M3, SPECIFIC_HEAT_J_KG_K } from "./reference-air.mjs";
 import { execFile } from "node:child_process";
@@ -51,17 +52,24 @@ export function pressureSolvers(angled) {
 export function verifyClippedPressure(log,steps,{outerLoops,extraPasses}=pimple) {
   const perLoop = correctors*(1+extraPasses);
   const perStep = outerLoops*perLoop;
-  let times = 0, passes = 0;
-  const rows = /^Time = |^DICPCG:\s+Solving for p_rgh, Initial residual = (\S+), Final residual = (\S+), No Iterations (\d+)$/gm;
-  for (const [,before,after,iterations] of log.matchAll(rows)) {
-    if (before===undefined) {
+  let times = 0, passes = 0, lastTime;
+  const pressure = /^DICPCG:[ \t]+Solving for p_rgh, Initial residual = (\S+), Final residual = (\S+), No Iterations (\d+)$/;
+  for (const [row] of log.matchAll(/^.+$/gm)) {
+    const line = row.trim();
+    const time = solverTime(line, lastTime, "pressure");
+    if (time !== undefined) {
       if (passes!==times*perStep) throw Error("Incomplete pressure history.");
+      lastTime = time;
       times++;
       continue;
     }
-    const residual = Number(after);
+    if (!/\bSolving[ \t]+for[ \t]+p_rgh\b/.test(line)) continue;
+    const solve = pressure.exec(line);
+    if (!solve) throw Error("Incomplete pressure correction.");
+    const [,before,after,iterations] = solve;
+    const initial = solverNumber(before), residual = solverNumber(after);
     passes++;
-    if (passes>times*perStep || !Number.isFinite(Number(before)) || Number(before)<0 ||
+    if (passes>times*perStep || !Number.isFinite(initial) || initial<0 ||
         !Number.isFinite(residual) || residual<0 || Number(iterations)>=pressureIterations ||
         (passes%perLoop===0 && residual>pressureTolerance)) {
       throw Error("Invalid or unconverged pressure correction.");
