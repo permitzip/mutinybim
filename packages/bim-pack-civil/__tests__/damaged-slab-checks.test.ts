@@ -2976,3 +2976,38 @@ it("takes no long time over a subdivision with 5,000 lots that each have a setba
   expect(performance.now() - start).toBeLessThan(15_000);
   expect(found.setbacks.encroachments).toHaveLength(2_999_400);
 }, 90_000);
+
+it("takes no long time over a storage site with thousands of units and detailed easements far away from them", () => {
+  const plan = build(slab("s", [10_000, 0], [22_000, 12_000]), slab("pad", [7_000, 3_000], [9_500, 6_000]), room("use", [11_000, 1_000], [20_000, 10_000]), room("r", [30_000, 0], [33_000, 4_000]), zone("ez", SITE_LAYOUT_CLASS.easement, [7_400, 3_500], [9_000, 5_400])), { s, r, ez, use } = plan.elements;
+  if (ez?.kind !== "zone" || use?.kind !== "room") throw new Error("no easement or room");
+  const els: Record<string, unknown> = { ...plan.elements, use: { ...use, outline: use.outline.slice(0, 2) } };
+  for (let j = 0; j < 16_384; j++) {
+    const x = 30_000 + 3_200 * (j % 128), y = 4_150 * Math.floor(j / 128) + 4_000 * Math.floor(j / 1_024);
+    els[`r${j}`] = { ...r, id: `r${j}`, number: String(j), outline: box([x, y], [x + 3_000, y + 4_000]) };
+    if (j % 1_024 === 0) { const outline = box([x, y], [x + 409_600, y + 33_200]); els[`s${j}`] = { ...s, id: `s${j}`, outline, placement: { kind: "area", levelId: "L1", outline, offsetMm: 0, vertical: "top" } }; }
+  }
+  for (let j = 0; j < 80; j++) {
+    const side = Array.from({ length: 2_400 }, (_, i) => at(500_000 + 6_000 * j + 500 * Math.sin(i / 50 + j / 5), 500 * i));
+    els[`ez${j}`] = { ...ez, id: `ez${j}`, bounds: { ...ez.bounds, outline: [...side, ...side.toReversed().map(({ x, y }) => at(x + 3_000, y))] } };
+  }
+  const start = performance.now(), found = withPackSet(SET, () => evaluateSiteStatistics({ ...plan, elements: els as ModelState["elements"] }, limits));
+  expect(performance.now() - start).toBeLessThan(8_000);
+  expect(found.easements[0]).toMatchObject({ buildingConflictIds: ["pad"], conflictIdsInDoubt: ["pad"], leastConflicts: 0 });
+  expect(found).toMatchObject({ totalGfaSqFt: 2_343_637.2, scope: { easements: false } });
+}, 90_000);
+
+it("takes no long time over a tower with a drawn space and a linked room for each of its thousands of units", () => {
+  const plan = build(slab("s", [10_000, 0], [22_000, 12_000]), slab("pad", [7_000, 3_000], [9_500, 6_000]), room("use", [11_000, 1_000], [20_000, 10_000]), room("r", [30_000, 0], [33_000, 4_000]), { type: "make_spaces_from_rooms", roomIds: [asElementId("r")] }), { r, use, L2, "space:r": own } = plan.elements;
+  if (use?.kind !== "room") throw new Error("no room");
+  const els: Record<string, unknown> = { ...plan.elements, use: { ...use, outline: use.outline.slice(0, 2) } };
+  for (let j = 0; j < 102_400; j++) {
+    const x = 30_000 + 3_200 * (j % 100), y = 4_150 * Math.floor((j % 1_600) / 100), level = `F${Math.floor(j / 1_600)}`, id = `r${j}`;
+    if (j % 1_600 === 0) els[level] = { ...L2, id: level, name: level, elevationMm: 7_000 + (3_500 * j) / 1_600 };
+    els[id] = { ...r, id, number: String(j), outline: box([x, y], [x + 3_000, y + 4_000]), partition: { level }, levelId: level };
+    els[`link${j}`] = { ...own, id: `link${j}`, levelId: level, bounds: { kind: "rooms", roomIds: [id] } };
+    els[`span${j}`] = { ...own, id: `span${j}`, levelId: level, bounds: { kind: "outline", outline: box([x, 80_000 + y], [x + 3_000, 84_000 + y]) } };
+  }
+  const start = performance.now(), found = withPackSet(SET, () => evaluateSiteStatistics({ ...plan, elements: els as ModelState["elements"] }, limits));
+  expect(performance.now() - start).toBeLessThan(10_000);
+  expect(found.totalGfaSqFt).toBe(1_630.7);
+}, 90_000);

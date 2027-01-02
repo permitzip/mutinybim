@@ -248,24 +248,26 @@ export function segmentsIntersectStrict(a1: Vec2, a2: Vec2, b1: Vec2, b2: Vec2, 
   return false;
 }
 
-export function polygonsOverlap(polyA: readonly Vec2[], polyB: readonly Vec2[]): boolean {
+interface Extent { readonly west: number; readonly east: number; readonly south: number; readonly north: number }
+
+function extentOf(poly: readonly Vec2[]): Extent {
+  tally(2 * poly.length);
+  let west = Infinity, east = -Infinity, south = Infinity, north = -Infinity;
+  for (const p of poly) {
+    if (p.x < west) west = p.x;
+    if (p.x > east) east = p.x;
+    if (p.y < south) south = p.y;
+    if (p.y > north) north = p.y;
+  }
+  return { west, east, south, north };
+}
+
+/** `extent` gives an outline's box. Pass one that remembers them to compare the same outlines many times. */
+export function polygonsOverlap(polyA: readonly Vec2[], polyB: readonly Vec2[], extent: (poly: readonly Vec2[]) => Extent = extentOf): boolean {
   if (polyA.length < 3 || polyB.length < 3) return false;
   // Fast AABB reject
-  let minAx = Infinity, maxAx = -Infinity, minAy = Infinity, maxAy = -Infinity;
-  for (const p of polyA) {
-    if (p.x < minAx) minAx = p.x;
-    if (p.x > maxAx) maxAx = p.x;
-    if (p.y < minAy) minAy = p.y;
-    if (p.y > maxAy) maxAy = p.y;
-  }
-  let minBx = Infinity, maxBx = -Infinity, minBy = Infinity, maxBy = -Infinity;
-  for (const p of polyB) {
-    if (p.x < minBx) minBx = p.x;
-    if (p.x > maxBx) maxBx = p.x;
-    if (p.y < minBy) minBy = p.y;
-    if (p.y > maxBy) maxBy = p.y;
-  }
-  if (maxAx < minBx - 1 || maxBx < minAx - 1 || maxAy < minBy - 1 || maxBy < minAy - 1) return false;
+  const a = extent(polyA), b = extent(polyB);
+  if (a.east < b.west - 1 || b.east < a.west - 1 || a.north < b.south - 1 || b.north < a.south - 1) return false;
 
   tally(8 * polyA.length * polyB.length);
   // Edge crossing
@@ -498,14 +500,16 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   let roomAllSqFt = 0;
   // Rooms inside a space that is counted already (a suite) add no area of their own.
   const nestedRooms = new Set<string>();
-  const drawnSpaces = spaces.flatMap((sp) => {
-    if (sp.bounds.kind !== "outline") return [];
+  const drawnSpaces = new Map<Space["levelId"], (Extent & { readonly outline: readonly Vec2[] })[]>();
+  for (const sp of spaces) {
+    if (sp.bounds.kind !== "outline") continue;
     const { outline } = sp.bounds;
     const bounds = measuredAreaSqFt(outline) === null ? null : polygonBounds(outline);
-    if (!bounds) return [];
-    const { min, max } = bounds;
-    return [{ levelId: sp.levelId, outline, west: min.x - 1, east: max.x + 1, south: min.y - 1, north: max.y + 1 }];
-  });
+    if (!bounds) continue;
+    const { min, max } = bounds, here = drawnSpaces.get(sp.levelId) ?? [];
+    here.push({ outline, west: min.x - 1, east: max.x + 1, south: min.y - 1, north: max.y + 1 });
+    drawnSpaces.set(sp.levelId, here);
+  }
   const levelOfLinkedRoom = new Map<string, Space["levelId"]>();
   for (const sp of spaces) {
     if (sp.bounds.kind === "rooms") for (const rid of sp.bounds.roomIds) levelOfLinkedRoom.set(rid, sp.levelId);
@@ -565,10 +569,10 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
     if (sf > MIN_ROOM_SQFT) {
       // Nor does a room with a space of its own that lies inside a drawn space on that level.
       // The box around the space rules out nearly all of them before the exact test.
-      const spaceLevel = levelOfLinkedRoom.get(rm.id), corner = rm.outline?.[0];
-      const insideDrawnSpace = levelOfLinkedRoom.has(rm.id) && corner !== undefined && drawnSpaces.some((sp) =>
-        corner.x >= sp.west && corner.x <= sp.east && corner.y >= sp.south && corner.y <= sp.north
-        && sp.levelId === spaceLevel && containsOutline(sp.outline, rm.outline));
+      const corner = rm.outline?.[0], near = levelOfLinkedRoom.has(rm.id) ? drawnSpaces.get(levelOfLinkedRoom.get(rm.id)) ?? [] : [];
+      tally(near.length);
+      const insideDrawnSpace = corner !== undefined && near.some((sp) =>
+        corner.x >= sp.west && corner.x <= sp.east && corner.y >= sp.south && corner.y <= sp.north && containsOutline(sp.outline, rm.outline));
       const addedSqFt = nestedRooms.has(rm.id) || insideDrawnSpace ? 0 : sf;
       roomAllSqFt += addedSqFt;
       if ((!allSlabSqFt || (isGround && !groundSlabSqFt)) && parcel &&
@@ -626,8 +630,10 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   }
   const followersOf = (room: Room): readonly Space[] => followers.get(room.id) ?? [];
   /** True when a room with a space of its own can lie in this drawn one on its level. Then the drawn space is at least as large. A room that was never drawn lies nowhere. */
-  const canBeIn = (room: Room, space: Space): boolean => readOr(() => { tally(200); return space.bounds.kind === "outline" && (damaged.has(room) || room.outline?.[0] !== undefined) && followersOf(room).some((sp) => sp.levelId === space.levelId) && mayLieWithin(room.outline, space.bounds.outline); }, true);
-  const isSuiteOf = (space: Space, room: Room): boolean => readOr(() => { tally(200); return followersOf(room).some((sp) => ancestorsOf(model.elements, sp).includes(space)); }, true);
+  const canBeIn = (room: Room, space: Space): boolean => readOr(() => { tally(200 + 2 * followersOf(room).length); return space.bounds.kind === "outline" && (damaged.has(room) || room.outline?.[0] !== undefined) && followersOf(room).some((sp) => sp.levelId === space.levelId) && mayLieWithin(room.outline, space.bounds.outline); }, true);
+  /** The spaces this one is part of. */
+  const suitesOf = oncePer((space: Space): ReadonlySet<BimElement> => { const suites = ancestorsOf(model.elements, space); tally(50 * suites.length); return new Set(suites); });
+  const isSuiteOf = (space: Space, room: Room): boolean => readOr(() => { const own = followersOf(room); tally(200 + 20 * own.length); return own.some((sp) => suitesOf(sp).has(space)); }, true);
   /** True when a room adds nothing once all is repaired: it follows a space of its own, and lies in a drawn one or in a suite. */
   const mayLieIn = (room: Room, space: Space): boolean => canBeIn(room, space) || isSuiteOf(space, room);
   const once = <T>(read: () => T): (() => T) => {
@@ -692,7 +698,7 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   const levels = once(() => elementsOfKind(model.elements, "level"));
   /** What one room or space gives by itself. Only the levels, its own spaces and those they are part of can change that, so the rest is left out. */
   const sumsOf = (whole: Room | Space): RoomSums => readOr(() => {
-    const own = whole.kind === "room" ? followersOf(whole) : [], all = [...own, ...own.flatMap((sp) => ancestorsOf(model.elements, sp))];
+    const own = whole.kind === "room" ? followersOf(whole) : [], all = [...own, ...own.flatMap((sp) => { const suites = ancestorsOf(model.elements, sp); tally(50 * suites.length); return suites; })];
     tally(2_000 + 500 * (levels().length + all.length));
     // None of a suite's other rooms is there, so it needs no list of them.
     const related = all.flatMap((el) => (damaged.has(el) ? [] : [el.kind === "space" && el.bounds.kind === "rooms" && Array.isArray(el.bounds.roomIds) ? { ...el, bounds: { ...el.bounds, roomIds: own.includes(el) ? [whole.id] : [] } } : el]));
@@ -792,7 +798,7 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   };
   /** The same before it is rounded, for rules that are broken in part. */
   const leastSumOf = (limit: Effort, timesBroken: (outline: readonly Vec2[]) => number): number => {
-    const timesFor = (outline: readonly Vec2[]): number => readOr(() => timesBroken(outline), 0);
+    const timesFor = (outline: readonly Vec2[]): number => { tally(20); return readOr(() => timesBroken(outline), 0); };
     // Without a slab on the ground the rooms there are the building, so then they can break it instead.
     const byRooms = links.length > 0 && groundSlabSqFt > 0 && !isGroundLost ? soundRooms().outlines.reduce((sum, outline) => sum + timesFor(outline), 0) : 0;
     /** What shows that a slab is a floor on the ground, where that matters. It is too little to change how many break it. */
@@ -1357,13 +1363,14 @@ function statisticsOf(model: Pick<ModelState, "elements">, options: SiteStatisti
     : Math.max(sureEncroachments, surelyBrokenIds.length, building.leastBroken(comparing, (outline) => { tally(10 * envelopes.length); return envelopes.filter((isOutside) => isOutside(outline)).length; }));
 
   // Easement building conflict check
+  const extent = oncePer(extentOf);
   const easementZones = zones.filter((z) => isZoneOfCivilClass(z, SITE_LAYOUT_CLASS.easement));
   const easements: SiteEasementSummary[] = [], lasting: { readonly easement: SiteEasementSummary; readonly isCrossedBy: (outline: readonly Vec2[]) => boolean }[] = [];
   for (const ez of easementZones) {
     const ezOut = zoneOutlineOf(ez);
     const areaSqFt = ezOut ? outlineAreaMm2(ezOut) / SQMM_PER_SQFT : 0;
     const easementType = strVal(ez.values, SITE_LAYOUT_PARAM.easementType) ?? "public_utility";
-    const conflicts: string[] = [], isCrossedBy = keeping((outline) => ezOut !== null && polygonsOverlap(outline, ezOut));
+    const conflicts: string[] = [], isCrossedBy = keeping((outline) => ezOut !== null && polygonsOverlap(outline, ezOut, extent));
     if (ezOut && easementType !== "temporary_construction") {
       for (const fp of building.groundFootprints) {
         if (isCrossedBy(fp.outline)) {
