@@ -66,7 +66,7 @@ import { PgLineageStore } from "./lineages/store";
 import { PgLineageCheckpointStore, lineageCheckpointer } from "./lineages/checkpoints";
 import { connectionLineageFor, copyLine, recheckCopyRights } from "./lineages/admission";
 import { recordedSchemaVersion } from "./pg-migration-session";
-import { LeaseKeeper, type LeaseLossReason } from "./lease";
+import { LeaseKeeper, openOnce, type LeaseLossReason, type Opening } from "./lease";
 import { LoginVerifier, type LoginIssuer, type VerifiedLogin } from "./auth/verify";
 import { TestProjectAuthorizer } from "./auth/test-authorizer";
 import { nativeSocketAccess, readNativeSaveReceipt } from "./auth/native-socket";
@@ -404,16 +404,14 @@ const processChecksFor = (modelId: string) => (): boolean => !processChecksOff.h
 
 function runtimeFor(modelId: string): Promise<{ runtime: ModelRuntime; cold: boolean }> {
   const existing = models.get(modelId);
-  if (existing) return Promise.resolve({ runtime: existing, cold: false });
-  let pending = creating.get(modelId);
-  if (!pending) {
-    pending = createRuntime(modelId).finally(() => creating.delete(modelId));
-    creating.set(modelId, pending);
+  if (existing) {
+    if (!existing.keeper.holds()) return Promise.reject(new LeaseHeldError(modelId, null, null));
+    return Promise.resolve({ runtime: existing, cold: false });
   }
-  return pending.then((runtime) => ({ runtime, cold: true }));
+  return openOnce(creating, modelId, config.leaseRenewMs, (opening) => createRuntime(modelId, opening), () => unbindModelPacks(modelId)).then((runtime) => ({ runtime, cold: true }));
 }
 
-async function createRuntime(modelId: string): Promise<ModelRuntime> {
+async function createRuntime(modelId: string, opening: Opening): Promise<ModelRuntime> {
   const asBranch = parseBranchModelId(modelId);
   const branchRef = asBranch ? await branchRegistry.get(modelId) : null;
   if (asBranch && (!branchRef || branchRef.baseModelId !== asBranch.baseModelId)) throw new NoSuchBranchError(modelId);
@@ -425,7 +423,7 @@ async function createRuntime(modelId: string): Promise<ModelRuntime> {
   const store = new PostgresCommitStore(sql, {
     modelId,
     nativeSaveOrder: config.authMode === "native",
-    owner: config.owner,
+    owner: `${config.owner}/${opening.leaseId}`,
     ownerMachine: config.machineId,
     leaseTtlMs: config.leaseTtlMs,
     processLeaseChecks: processChecksFor(modelId),
@@ -441,6 +439,7 @@ async function createRuntime(modelId: string): Promise<ModelRuntime> {
         }
       : {}),
   });
+  opening.store = store;
   const t0 = performance.now();
   const sequencer = await Sequencer.start(store, config.groupCommit); // throws LeaseHeldError while another process owns the model
   if (modelSetupGate) sequencer.setModelSetupGate(modelSetupGate);
@@ -649,17 +648,21 @@ async function createRuntime(modelId: string): Promise<ModelRuntime> {
   });
   const generation = store.leaseTerm()?.generation ?? -1;
   const t1 = performance.now();
-  const keeper = new LeaseKeeper(modelId, store, config.leaseTtlMs, config.leaseRenewMs, (reason) => retire(modelId, reason), undefined, processChecksFor(modelId));
-  keeper.start();
-  let head;
-  try {
-    head = await store.head();
-    bindServedModelState(head);
-  } catch (err) {
-    keeper.stop();
-    await store.releaseLease().catch((releaseErr: unknown) => console.error("[bim-authority] release after failed load failed", { modelId, releaseErr }));
-    throw err;
-  }
+  const keeper = new LeaseKeeper(modelId, store, config.leaseTtlMs, config.leaseRenewMs, t0, (reason) => {
+    if (models.has(modelId)) return retire(modelId, reason);
+    console.error(`[bim-authority] lost the lease on ${modelId} while opening it: ${reason}`);
+    opening.lost(new LeaseHeldError(modelId, null, null));
+  }, undefined, processChecksFor(modelId));
+  opening.keeper = keeper;
+  // An open whose lease was lost has already been answered: it only has to end.
+  const stillOurs = (): void => {
+    if (!keeper.holds()) throw new LeaseHeldError(modelId, null, null);
+  };
+  await keeper.start();
+  stillOurs();
+  const head = await store.head();
+  stillOurs();
+  bindServedModelState(head);
   const t2 = performance.now();
   // Commands already resolve a switch from the model itself; this keeps reads by id (graph, schedules, warm-up) in step.
   sequencer.onCommit((changeset) => {
@@ -753,6 +756,7 @@ async function createRuntime(modelId: string): Promise<ModelRuntime> {
       }),
     );
   }
+  stillOurs(); // Nothing below waits before the model is served, so retire() can reach it from here on.
   const hub = new SyncHub(sequencer, {
     ...(config.authMode === "native" ? {
       readSaveReceipt: async (connectionId: string, key: string, digest: string) => {
@@ -772,7 +776,10 @@ async function createRuntime(modelId: string): Promise<ModelRuntime> {
     schedules: scheduleEvaluator,
     // Storage features ride in welcome so clients and drills can see what this database holds; none changes the wire.
     protocol: authorityProtocol(storage),
-    onLeaseLost: (err: StaleLeaseError) => retire(modelId, "stale_lease_on_write", err),
+    onLeaseLost: (err: StaleLeaseError) => {
+      // A refusal for an old connection cannot retire a new runtime of the same model.
+      if (models.get(modelId)?.store === store) retire(modelId, "stale_lease_on_write", err);
+    },
     onReport: ({ actorId, report }) => {
       const actorKind = actorId.startsWith("agent:") ? "agent" : "human";
       sessionReports.set(report.clientSessionId, { report, actorKind, receivedAt: new Date().toISOString() });
@@ -959,10 +966,7 @@ function onConnection(socket: WebSocket, req: IncomingMessage, urlModel: string 
         if (socket.readyState !== socket.OPEN) return;
         if (live) {
           // A paused or partitioned process finds out here before acting: no renewal for too long = not ours.
-          if (!live.runtime.keeper.fresh()) {
-            retire(live.conn.modelId, "renewal_deadline_passed");
-            return;
-          }
+          if (!live.runtime.keeper.holds()) return;
           await live.runtime.hub.handle(hubConn, raw);
           return;
         }

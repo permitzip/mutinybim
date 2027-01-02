@@ -128,6 +128,11 @@ export interface TraceSessionHeader {
   readonly imagesRedacted: false;
   readonly screenshotNotice: string;
   readonly budget: TraceBudget;
+  /**
+   * `"person"` when every step in this trace was made by a person (#3530). Set only through
+   * `TraceWriterOptions.actor`; a plain string on read so a newer writer's value never breaks this reader.
+   */
+  readonly actor?: string;
 }
 
 export interface TraceBudgetExceededLine {
@@ -205,6 +210,7 @@ export const traceSessionHeaderSchema: z.ZodType<TraceSessionHeader> = z.looseOb
   imagesRedacted: z.literal(false),
   screenshotNotice: z.string().min(1),
   budget: traceBudgetSchema,
+  actor: z.string().optional(),
 });
 
 export const traceSuppressedLineSchema: z.ZodType<SuppressedTraceStep> = z.looseObject({
@@ -1048,6 +1054,12 @@ export interface TraceWriterOptions {
   readonly redaction?: Pick<RedactTraceOptions, "unsafeDisableRedactionForTestFixture" | "caller" | "targetUrl">;
   /** Optional repo root override for containment checks. */
   readonly repoRoot?: string;
+  /**
+   * Set only by the person driver (`tools/ui/person-driver.ts`, #3530). The header and every line this writer
+   * writes then say `actor: "person"`. An `actor` field passed in a step's `extra` is always dropped, whoever
+   * the writer is, so an agent's steps can never carry the marker.
+   */
+  readonly actor?: "person";
 }
 
 export interface RecordStepInput {
@@ -1099,8 +1111,11 @@ export class TraceStoreWriter {
   readonly header: TraceSessionHeader;
   readonly budget: TraceBudget;
   readonly screenshotsOptIn: boolean;
+  /** `"person"` when every line this writer writes is marked as made by a person. */
+  readonly actor: "person" | undefined;
 
   private readonly redactionOptions: RedactTraceOptions;
+  private readonly marker: { readonly actor?: "person" };
   private readonly knownBlobs = new Set<string>();
   private totalBytes = 0;
   private events = 0;
@@ -1115,6 +1130,8 @@ export class TraceStoreWriter {
     this.traceDir = ensurePrivateTraceDir(options.traceDir, { repoRoot: options.repoRoot });
     this.traceFilePath = path.join(this.traceDir, TRACE_JSONL_FILENAME);
     this.screenshotsOptIn = options.screenshotsOptIn === true;
+    this.actor = options.actor === "person" ? "person" : undefined;
+    this.marker = this.actor ? { actor: this.actor } : {};
     this.redactionOptions = options.redaction ?? {};
     this.budget = {
       maxTotalBytes: options.budget?.maxTotalBytes ?? DEFAULT_TRACE_BUDGET.maxTotalBytes,
@@ -1134,6 +1151,7 @@ export class TraceStoreWriter {
       imagesRedacted: false,
       screenshotNotice: SCREENSHOT_OPT_IN_NOTICE,
       budget: parsedBudget,
+      ...this.marker,
     };
 
     const headerLine = `${JSON.stringify(this.header)}\n`;
@@ -1183,6 +1201,7 @@ export class TraceStoreWriter {
         observed,
         cap,
         message: `Stopped trace recording: ${limit} (${observed}) exceeded cap (${cap}).`,
+        ...this.marker,
       };
       this.budgetExceededLine = marker;
       this.totalBytes += this.appendJsonLine(marker);
@@ -1230,10 +1249,13 @@ export class TraceStoreWriter {
       const suppressedReason: SuppressedReason =
         input.suppressed?.reason ??
         (input.protectedField ? "protected_field" : input.privateWindow ? "private_window" : extraSuppressedReason ?? "suppressed");
-      const suppressedRecord = redactTraceRecord(
-        { step: input.step, timestamp },
-        { ...this.redactionOptions, suppressed: { reason: suppressedReason } },
-      ) as unknown as SuppressedTraceStep;
+      const suppressedRecord = {
+        ...redactTraceRecord(
+          { step: input.step, timestamp },
+          { ...this.redactionOptions, suppressed: { reason: suppressedReason } },
+        ),
+        ...this.marker,
+      } as unknown as SuppressedTraceStep;
 
       const lineBytes = Buffer.byteLength(`${JSON.stringify(suppressedRecord)}\n`, "utf8");
       if (lineBytes > this.budget.maxLineBytes) {
@@ -1323,8 +1345,12 @@ export class TraceStoreWriter {
     }
 
     // Build step record and pass EVERY field through redactTraceRecord before disk.
+    // A caller's own `actor` is dropped: only a writer opened for a person marks its lines.
+    const extra: Record<string, unknown> = { ...(input.extra ?? {}) };
+    delete extra["actor"];
     const rawStep: Record<string, unknown> = {
-      ...(input.extra ?? {}),
+      ...extra,
+      ...this.marker,
       type: "step",
       step: input.step,
       channel: "event",

@@ -8,19 +8,29 @@ import { structuralLoadPath } from "@permitzip/bim-pack-structural";
 import { to } from "@permitzip/bim-units";
 import { createShowcaseDemoModel } from "../src/seed";
 import { RAFTER_PLATES_IDS, RAFTER_PLATES_SHEET } from "../src/seed/showcase-rafter-plates";
-import { checkAsBuilt } from "../testing/showcase";
+import { checkAsBuilt, cutTo } from "../testing/showcase";
 
 const model: ModelState = createShowcaseDemoModel("showcase-s535");
 const mine = new Set<string>(Object.values(RAFTER_PLATES_IDS).flat());
 const [first] = RAFTER_PLATES_IDS.rafters;
+// Retain the complete authored S-535 study (including its sheet and views), all
+// level, site and organization/phase settings, and every referenced record.
+const studyIds = Object.values(model.elements).filter((el) =>
+  /(?:^|-)s535(?:-|$)/.test(el.id) || el.kind === "organization" || el.kind === "site" || el.kind === "level"
+).map((el) => el.id);
 
-const findings = (m: ModelState, onlyRules?: readonly string[]) => withModelStatePacks(m, () => {
-  const engine = new LintEngine();
-  engine.build(m, []);
-  const options = { config: DEFAULT_LINT_CONFIG };
-  const found = m === model && !onlyRules ? checkAsBuilt(engine, options) : engine.check({ ...options, ...(onlyRules ? { onlyRules } : {}) });
-  return found.filter((f) => onlyRules || f.elementIds.some((id) => mine.has(id))).map((f) => `${f.rule}: ${f.message}`);
-});
+const findings = (m: ModelState, onlyRules?: readonly string[]) => {
+  // The complete unchanged Showcase and the existing narrow BK-1 controls stay
+  // as they were. Every default rule still runs against the edited study.
+  const checked = m === model || onlyRules ? m : cutTo(m, studyIds);
+  return withModelStatePacks(checked, () => {
+    const engine = new LintEngine();
+    engine.build(checked, []);
+    const options = { config: DEFAULT_LINT_CONFIG };
+    const found = m === model && !onlyRules ? checkAsBuilt(engine, options) : engine.check({ ...options, ...(onlyRules ? { onlyRules } : {}) });
+    return found.filter((f) => onlyRules || f.elementIds.some((id) => mine.has(id))).map((f) => `${f.rule}: ${f.message}`);
+  });
+};
 
 it("gives each rafter end to the stud the note names", () => {
   const path = structuralLoadPath(model);

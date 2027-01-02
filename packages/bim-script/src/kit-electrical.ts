@@ -378,6 +378,20 @@ export type RacewayProductSpec = {
   readonly radiusMm: number;
   readonly inletStraightMm: number;
   readonly outletStraightMm: number;
+} | {
+  readonly kind: "coupling";
+  readonly lengthMm: number;
+  readonly outerDiameterMm: number;
+  readonly insertionDepthMm: number;
+  readonly couplingStyle?: "set_screw" | "compression" | "threaded" | "solvent_weld";
+} | {
+  readonly kind: "connector";
+  readonly bodyLengthMm: number;
+  readonly bodyDiameterMm: number;
+  readonly threadLengthMm: number;
+  readonly threadDiameterMm: number;
+  readonly insertionDepthMm: number;
+  readonly connectorStyle?: "set_screw" | "compression" | "threaded" | "insulated_throat";
 });
 
 export interface LuminaireSourceEvidenceSpec {
@@ -1077,7 +1091,13 @@ const RACEWAY_BASE = {
 const SWEEP_OPTIONS = knownOptionKeys<Extract<RacewayProductSpec, { kind: "sweep" }>>({
   ...RACEWAY_BASE, angleDeg: true, radiusMm: true, inletStraightMm: true, outletStraightMm: true,
 });
-const BODY_OPTIONS = knownOptionKeys<Exclude<RacewayProductSpec, { kind: "sweep" }>>({
+const COUPLING_OPTIONS = knownOptionKeys<Extract<RacewayProductSpec, { kind: "coupling" }>>({
+  ...RACEWAY_BASE, lengthMm: true, outerDiameterMm: true, insertionDepthMm: true, couplingStyle: true,
+});
+const CONNECTOR_OPTIONS = knownOptionKeys<Extract<RacewayProductSpec, { kind: "connector" }>>({
+  ...RACEWAY_BASE, bodyLengthMm: true, bodyDiameterMm: true, threadLengthMm: true, threadDiameterMm: true, insertionDepthMm: true, connectorStyle: true,
+});
+const BODY_OPTIONS = knownOptionKeys<Extract<RacewayProductSpec, { kind: "LB" | "LL" | "LR" | "T" | "C" }>>({
   ...RACEWAY_BASE, widthMm: true, lengthMm: true, depthMm: true, hubs: true, pullPointSource: true,
 });
 
@@ -1169,9 +1189,14 @@ function arcFlashInputPayload(spec: ArcFlashIeee1584Spec): Record<string, unknow
 }
 
 export const electrical = {
-  /** Compile one documented conduit body or sweep. Saving and placing it are separate edits. */
+  /** Compile one documented conduit body, sweep, coupling or connector. Saving and placing it are separate edits. */
   racewayProduct(ctx: ScriptContext, spec: RacewayProductSpec): PartTypeDefinition {
-    assertKnownOptions(spec, spec.kind === "sweep" ? SWEEP_OPTIONS : BODY_OPTIONS, "electrical.racewayProduct");
+    const allowed =
+      spec.kind === "sweep" ? SWEEP_OPTIONS
+      : spec.kind === "coupling" ? COUPLING_OPTIONS
+      : spec.kind === "connector" ? CONNECTOR_OPTIONS
+      : BODY_OPTIONS;
+    assertKnownOptions(spec, allowed, "electrical.racewayProduct");
     return ctx.read<PartTypeDefinition>("electrical.raceway_product", spec);
   },
   /** Declare field conditions once for every feeder assigned to this segment. */

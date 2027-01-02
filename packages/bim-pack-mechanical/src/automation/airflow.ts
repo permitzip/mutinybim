@@ -3,7 +3,7 @@ import {
   connectorRoleOf, elementsOfKind, isLiveElement, leafSpaceIndex, runNodeConnected, orderedPartSections, partNode, runNeighbours,
   spaceAreaM2, spaceAt, zoneSpaceIds, zonesServedBy,
   isPlaced,
-  type ElementId, type ModelState, type PartConnector, type PartInstance, type PartTypeDefinition, type ServiceLink,
+  type ElementId, type ModelState, type PartConnector, type PartInstance, type PartTypeDefinition, type ServiceLink, type Zone,
 } from "@permitzip/bim-kernel";
 import { readHvacProductData } from "@permitzip/bim-pack-thermal";
 import { convert, to } from "@permitzip/bim-units";
@@ -81,6 +81,11 @@ interface Trace {
   readonly complete: boolean;
 }
 
+/** Only air-zone assignments can imply that equipment serves a room. */
+export function isLiveAirZone(zone: Zone): boolean {
+  return isLiveElement(zone) && !zone.phaseDemolished && (zone.purpose === "thermal" || zone.purpose === "ventilation");
+}
+
 /**
  * The grilles whose air reaches a unit through the ceiling plenum: return grilles in the rooms it serves, with
  * nothing on their necks. No duct says which unit they belong to, so a room with a second unit is left unknown.
@@ -90,6 +95,7 @@ function plenumGrilles(elements: ModelState["elements"], part: PartInstance, rea
   const served = new Set<ElementId>();
   for (const zone of zonesServedBy(elements, part.id).filter(isLiveElement)) {
     reads.add(zone.id);
+    if (!isLiveAirZone(zone)) continue;
     for (const room of zoneSpaceIds(zone).flatMap(leaves)) served.add(room);
   }
   const visited = new Set<string>();
@@ -98,7 +104,7 @@ function plenumGrilles(elements: ModelState["elements"], part: PartInstance, rea
   if (!served.size) return { kind: "return_air", visited, terminals, complete: false, placementReads };
   let complete = true;
   for (const zone of elementsOfKind(elements, "zone")) {
-    if (!isLiveElement(zone) || !zone.servedBy || zone.servedBy === part.id) continue;
+    if (!isLiveAirZone(zone) || !zone.servedBy || zone.servedBy === part.id) continue;
     if (zoneSpaceIds(zone).flatMap(leaves).some(room => served.has(room))) complete = false;
   }
   for (const el of elementsOfKind(elements, "part")) {

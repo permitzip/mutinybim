@@ -89,6 +89,7 @@ import { assistantAnchor, AssistantPermissions, eligibleAssistant } from "./assi
 import { approveAuthorize, checkAuthorize, errorRedirect, verifyAccessToken, type AssistantAuthOptions } from "./assistant-auth";
 import { modelAccessRequestSchema } from "@permitzip/bim-script";
 import { accessPanel, companyAction, companyInventory, ownerSettingsAction, creationLimit, resolveAudience } from "./company-access";
+import { trackConnection } from "./live-connections";
 import { modelAccessActions, ModelAccessRefusal, type ForkAction } from "./model-access-actions";
 import { createAssistantTools, type AttachModel, type ModelEndpoint } from "./assistant-tools";
 import { accountModelLimit, localScriptHost, meetingRelayAnswer, reservationLimit, type OAuthProviderConfig, type WebConfig } from "./config";
@@ -100,6 +101,7 @@ import { NotePublication } from "./note-publication";
 import { openSupabaseStore } from "./db-supabase";
 import { createThermalWorkerFetch } from "./thermal-fetch";
 import { messagesNamed, startRequest } from "./loop-delay";
+import { elapsedWebTime } from "./web-latency";
 import { esc, formatWhen, setWaitingApprovals, withApprovalNotices, type Flash } from "./ui";
 import { DEFAULT_STARTER, type ModelStore, isStarterKind, previewOfStarter, TEMPLATE_START } from "./models";
 import { summarize } from "./model-summary";
@@ -3733,6 +3735,20 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
       const receipt = digest(focus + assistantPermissions.read(user.id, focus).version);
       return redirect(res, "/connect?saved=" + receipt + "#" + assistantAnchor(focus));
     }
+    const pdfChoice = pathname.match(/^\/connect\/assistants\/([0-9a-f-]{36})\/shared-pdfs$/);
+    if (user && method === "POST" && pdfChoice?.[1] && uploads?.savePdf) {
+      if (!sameOrigin(req) || req.headers.origin !== config.origin) throw new Refusal(403, "Open Connect in Mutiny BIM.");
+      const form = await readForm(req);
+      const model = form.get("model"), previous = form.get("previous"), action = form.get("action");
+      if (!model || !/^[a-z0-9-]+$/.test(model) || !previous || (action !== "allow" && action !== "ask") ||
+          ["model", "previous", "action"].some(key => form.getAll(key).length !== 1)) throw new Refusal(400, "Choose one model on Connect.");
+      const grant = (await db.assistantGrantsOf(user.id)).find(a => a.id === pdfChoice[1] && eligibleAssistant(a));
+      if (!grant || (await db.modelById(model))?.owner_id !== user.id) throw new Refusal(403, "Choose your own model and a current connection.");
+      if (!assistantPermissions.savePdfChoice(user.id, grant.id, model, previous, action === "allow")) {
+        throw new Refusal(409, "This permission changed. Reload Connect before trying again.");
+      }
+      return redirect(res, "/connect#" + assistantAnchor(grant.id));
+    }
     const permissionRoute = pathname.match(/^\/connect\/assistants\/([0-9a-f-]{36})\/permissions$/);
     if (user && method === "POST" && permissionRoute?.[1]) {
       if (req.headers.origin !== config.origin) throw new Refusal(403, "Open Connect in Mutiny BIM.");
@@ -4516,6 +4532,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
   const guestSockets = new WebSocketServer({ noServer: true, maxPayload: 64 * 1024, perMessageDeflate: false, handleProtocols: () => GUEST_LINE });
   server.on("upgrade", (req, socket, head) => {
     if (closing) { socket.destroy(); return; }
+    const upgrading = performance.now();
     const onPreUpgradeError = () => {
       socket.destroy();
     };
@@ -4584,7 +4601,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     })().catch((err: unknown) => {
       console.error("[mutinybim-web] model socket upgrade failed", { err });
       socket.destroy();
-    }));
+    }).finally(() => elapsedWebTime("socket upgrade", upgrading)));
   });
 
   /** Open model connections, by base model, so losing access or revoking a session disconnects at once. */
@@ -4779,6 +4796,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     onJoined?: () => void,
   ): ReturnType<AttachModel> {
     let entry: LiveModelConnection | null = null;
+    let untrack: (() => void) | undefined;
     const seesPrivateNotes = () => entry?.access === "owner";
     // A view or edit grant does not include internal notes. Apply the same
     // rule to a complete welcome before the hub slices it into opaque text.
@@ -4906,9 +4924,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
             ...(verifiedNoteAccountId ? { verifiedNoteAccountId } : {}),
           };
           entry = { base, modelId: requested, userId: person.id, access: found.access, canWrite: admitted.canWrite, connectionId: conn.id, principal, auth, active: true, endpoint, hub };
-          const set = live.get(base) ?? new Set();
-          set.add(entry);
-          live.set(base, set);
+          untrack = trackConnection(live, entry);
           if (!(await current(entry))) return;
           if (savedSnapshotReceipts && requested === base && found.access !== "view") {
             const binding = entry;
@@ -4929,7 +4945,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
         await joined.handle(conn, raw);
       },
       async leave() {
-        if (entry) for (const set of live.values()) set.delete(entry);
+        untrack?.();
         await joined?.leave(conn);
       },
     };
@@ -4978,7 +4994,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     ...(renderer ? { renderer } : {}),
     ...(ifc ? { ifcPlans: ifc.plans, ifcSurfaces: ifc.surfaces, ifcRegistrationEmpty: ifc.registrationEmpty, ifcRevisions: ifc.revisions } : {}),
     ...(uploads?.folders ? { uploadFolders: { uploads, allow: (user: string) => folderChanges.allow(user) } } : {}),
-    ...(uploads?.savePdf ? { pdfUpload: { save: uploads.savePdf, allow: (user: string) => fileUploads.allow(user) } } : {}),
+    ...(uploads?.savePdf ? { pdfUpload: { save: uploads.savePdf, standing: assistantPermissions.standingPdf, allow: (user: string) => fileUploads.allow(user) } } : {}),
     ...(ifc ? { ifcPlacement: { references: ifc, allow: (user: string) => fileUploads.allow(user) } } : {}),
     ...(ifc && uploads ? {
       ...(ifc.changeOutcome && ifc.conversionStatus ? {
@@ -5005,6 +5021,7 @@ function buildApp(config: WebConfig, options: AppOptions<WebModels>, db: Db, sto
     const choices = new Map(assistants.filter(eligibleAssistant).map(a => [a.id, assistantPermissions.read(user.id, a.id)]));
     const savedAssistant = receipt && [...choices].find(([id, choice]) => digest(id + choice.version) === receipt)?.[0];
     return connectPage(config, user, { models: ownModels, keys, assistants, newKey, linkedLabels, choices,
+      ...(uploads?.savePdf && { pdfChoices: new Map([...choices.keys()].map(id => [id, assistantPermissions.pdfChoices(user.id, id)])) }),
       ...(savedAssistant && { savedAssistant }) }, flash);
   }
 

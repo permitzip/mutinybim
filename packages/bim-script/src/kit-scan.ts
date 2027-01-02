@@ -84,6 +84,12 @@ export interface ScanLinkRead {
   readonly boundsMm: { readonly min: readonly [number, number, number]; readonly max: readonly [number, number, number] };
 }
 
+/** A linked scan's bounded 3D sample, with its stated units and placement already applied. */
+export interface ScanOverlay extends ScanLinkRead {
+  /** Flat x, y, z triples in model millimetres, in the host's sample order. */
+  readonly pointsMm: readonly number[];
+}
+
 /** A horizontal cut through a linked cloud, as `building.scanSlice` returns it. Pass it to `building.fitWalls`. */
 export interface ScanSlice {
   readonly link: string;
@@ -146,6 +152,7 @@ export interface ScanDeviationReport {
   readonly partlyMeasured: number;
 }
 
+const OVERLAY_OPTIONS = knownOptionKeys<Parameters<typeof scanOverlay>[1]>({ link: true });
 const SLICE_OPTIONS = knownOptionKeys<Parameters<typeof scanSlice>[1]>({ link: true, at: true, thickness: true, level: true });
 const FIT_OPTIONS = knownOptionKeys<FitWallsSpec>({ minLength: true, minThickness: true, maxThickness: true, faceTolerance: true, gap: true });
 const DEVIATION_OPTIONS = knownOptionKeys<ScanDeviationSpec>({ link: true, walls: true, tolerance: true, search: true, gap: true });
@@ -160,7 +167,9 @@ function lengthMm(m: Measure, what: string): number {
 function clouds(ctx: ScriptContext): readonly ScanCloud[] {
   const slice = sliceOf(ctx);
   if (!slice?.reads.pointClouds) throw new ScriptReadError("Declare reads: { pointClouds: true } (or the link ids) to read linked point clouds. The host sends their samples with the run.");
-  return slice.pointClouds ?? [];
+  const requested = slice.reads.pointClouds;
+  const available = slice.pointClouds ?? [];
+  return requested === true ? available : available.filter((c) => requested.includes(c.linkId));
 }
 
 function cloudOf(ctx: ScriptContext, link: string): ScanCloud {
@@ -201,11 +210,25 @@ function round1(n: number): number {
 
 /** The linked point clouds this run has, without their points. */
 export function scanLinks(ctx: ScriptContext): readonly ScanLinkRead[] {
-  return clouds(ctx).map((c) => ({
+  return clouds(ctx).map(scanLinkRead);
+}
+
+function scanLinkRead(c: ScanCloud): ScanLinkRead {
+  return {
     link: c.linkId, label: c.label, digest: c.digest, format: c.format, version: c.version, units: c.units, basis: c.basis,
     crs: c.crs, synthetic: c.synthetic, pointCount: c.pointCount, samplePoints: c.points.length / 3,
     sampleSpacing: mmLength(c.voxelMm), boundsMm: c.boundsMm,
-  }));
+  };
+}
+
+/** The exact host sample in model mm. Keep a script's changes to its copy out of subsequent fits and cuts. */
+export function scanOverlay(ctx: ScriptContext, spec: { readonly link: string }): ScanOverlay {
+  if (spec) assertKnownOptions(spec, OVERLAY_OPTIONS, "building.scanOverlay");
+  if (!spec || typeof spec.link !== "string" || !spec.link.trim()) {
+    throw new ScriptRunError("building.scanOverlay requires a link id from building.scanLinks.");
+  }
+  const cloud = cloudOf(ctx, spec.link);
+  return { ...scanLinkRead(cloud), pointsMm: cloud.points.slice() };
 }
 
 /**

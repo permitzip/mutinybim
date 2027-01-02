@@ -10,7 +10,7 @@ import { fittedFixture } from "./mixed-fixture.mjs";
 import { roomSnapshot,reviewedExchange,roomConverged,refinementIssue } from "./reviewed-exchange.mjs";
 import { planFromModel } from "./room-study-plan.mjs";
 import { solveWindow } from "./coupled-window.mjs";
-import { humiditySummary } from "./humidity.mjs";
+import { humiditySummary, roomSpecificHeat } from "./humidity.mjs";
 import { solarSummary } from "./solar.mjs";
 
 installFirstPartyAddOns();
@@ -38,19 +38,23 @@ test("agent and trusted worker agree on a long window without dropping minutes o
   assert.ok(plan.spec.playbackFrames<4 && plan.spec.playbackFrames>=1);
   const a = roomSnapshot(plan,current);
   const b = roomSnapshot(plan,current,true);
+  assert.equal(a.protocol.version,14);
   assert.equal(a.protocol.minutes,30);
   assert.equal(b.protocol.minutes,725);
   assert.equal(a.playback.frames,48*plan.spec.playbackFrames);
   assert.ok(a.playback.samples<=500000);
   assert.equal(a.solar.windowCount,1);
   assert.match(a.humidity,/well-mixed/i);
+  assert.match(a.humidity,/specific heat/i);
   assert.equal(a.turbulence.model,"realizableKE");
   assert.notEqual(a.fingerprint,b.fingerprint);
   const decline = reviewedExchange(plan,{current,extended:true,review:()=>a.fingerprint});
   assert.equal((await decline.done).status,"declined");
   for (const changed of [{start:1350},{withSolar:false},{withHumidity:false},{withTurbulence:false}]) {
     const next = await planFromModel(model,{...intent,study:{...intent.study,...changed}});
-    assert.notEqual(roomSnapshot(next,current).fingerprint,a.fingerprint);
+    const changedReceipt = roomSnapshot(next,current);
+    if (changed.withHumidity===false) assert.equal(changedReceipt.protocol.version,13);
+    assert.notEqual(changedReceipt.fingerprint,a.fingerprint);
   }
   assert.equal(JSON.stringify(model),before);
   openings[0].schedule.pop();
@@ -59,7 +63,7 @@ test("agent and trusted worker agree on a long window without dropping minutes o
 
 test("bound the physical request before preflight and prevent profile or solver injection",async ()=>{
   const {intent,model} = morning();
-  for (const patch of [{intervals:49},{start:1438},{intervals:1.5},{withSolar:"yes"},{extended:true},{substeps:1},{approval:"ok"}]) {
+  for (const patch of [{intervals:49},{start:1438},{intervals:1.5},{withSolar:"yes"},{extended:true},{specificHeatJkgK:1018},{substeps:1},{approval:"ok"}]) {
     const data = {...intent,study:{...intent.study,...patch}};
     assert.equal(roomStudyIntent("#room-study="+encodeURIComponent(JSON.stringify(data))),null);
     await assert.rejects(planFromModel(model,data));
@@ -88,6 +92,8 @@ test("real three-minute morning transient with live HVAC, RANS, water balance an
     const run = await solveWindow({...receipt,model:receipt.epJSON,spec,captureFrames:2});
     assert.equal(run.mode,"two-way",run.reason);
     assert.equal(run.qualified,false);
+    const expected = 1004.84+1858.95*Math.max(1e-5,run.parent.steps[0].humidity.humidityRatio);
+    assert.equal(run.specificHeatJkgK,expected);
     assert.deepEqual(run.steps.map(s=>s.envelope.index),[330,331,332]);
     assert.deepEqual(run.fields.frames.map(f=>f.endS),[30,60,90,120,150,180]);
     const rh = humiditySummary(run.steps), solar = solarSummary(run.steps);
@@ -176,13 +182,15 @@ for (const [start,intervals] of [[330,12],[0,12],[330,48]]) {
         Array.from({length:intervals*captureFrames},(_,i)=>60*(i+1)/captureFrames));
       assert.equal(run.steps.length,intervals);
       const {hvacBalance} = await import("./live-hvac.mjs");
+      const cp = roomSpecificHeat(run.parent,true);
+      assert.equal(run.specificHeatJkgK,cp);
       const balances = run.steps.map(({envelope,air,appliedHVAC,timeStep,durationS},i)=>{
         assert.equal(envelope.index,start+i);
         assert.equal(durationS,60);
         assert.equal(air.ventilation.openingJ!==0,i===0);
         assert.ok(air.maxCo<=0.5 && timeStep.attempts<=12);
         assert.ok(Number.isFinite(envelope.returnW));
-        return hvacBalance(appliedHVAC,envelope.hvac,air.ventilation,durationS,envelope.returnW);
+        return hvacBalance(appliedHVAC,envelope.hvac,air.ventilation,durationS,envelope.returnW,cp);
       });
       const peak = fn=>Math.max(...run.steps.map(fn));
       t.diagnostic(JSON.stringify({start,humidity:humiditySummary(run.steps),solar:solarSummary(run.steps),
@@ -216,6 +224,8 @@ for (const intervals of [3,48]) {
         }
       }
       const {hvacBalance} = await import("./live-hvac.mjs");
+      const cp = roomSpecificHeat(result.parent,true);
+      assert.equal(result.ledger.specificHeatJkgK,cp);
       const residuals = steps.map(({air,envelope,appliedHVAC,durationS},i)=>{
         assert.equal(envelope.index,330+i);
         assert.equal(durationS,60);
@@ -224,7 +234,7 @@ for (const intervals of [3,48]) {
         const [coarse,fine,half] = timeSteps.map(grid=>grid[i]);
         assert.equal(coarse.steps,fine.steps);
         assert.equal(half.steps,2*fine.steps);
-        return Math.abs(hvacBalance(appliedHVAC,envelope.hvac,air.ventilation,durationS,envelope.returnW).differenceJ)/durationS;
+        return Math.abs(hvacBalance(appliedHVAC,envelope.hvac,air.ventilation,durationS,envelope.returnW,cp).differenceJ)/durationS;
       });
       const {viewerFile} = await import("./room-review.mjs");
       const {playback} = JSON.parse(viewerFile(record,model));

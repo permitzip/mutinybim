@@ -27,6 +27,10 @@ and a seeded Agent Review Queue) against an in-memory model
 on the dev server. The first start
 builds the editor (about a minute); later starts reuse that build. Open the
 same address in a second window with `&name=Priya` added to edit together.
+Add `&access=view` instead to open it view only: the server refuses every
+edit from that window, whatever it sends, and the editor root reads
+`data-mutiny-edit-access="view"`. A check that drives the editor by clicks
+and keys opens it this way and starts only once the root says `view`.
 Nothing is saved when you stop the server.
 
 [Open revision history](http://127.0.0.1:3095/m/showcase-demo?view=history)

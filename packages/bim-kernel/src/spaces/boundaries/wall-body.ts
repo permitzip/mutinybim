@@ -17,7 +17,7 @@ export function inElementBody(elements: Elements, id: ElementId, at: Vec2): bool
 const PAST_FACE_MM = 1;
 
 /** The room-bounding walls whose bodies hold a point, by id. Reads the one index cell the point is in. */
-function bodiesAt(elements: Elements, levelId: ElementId, at: Vec2): ElementId[] {
+export function bodiesAt(elements: Elements, levelId: ElementId, at: Vec2): ElementId[] {
   const near = boundarySegmentsNear(elements, levelId, { minX: at.x, minY: at.y, maxX: at.x, maxY: at.y });
   return [...new Set(near.map((seg) => seg.elementId))].filter((id) => inElementBody(elements, id, at));
 }

@@ -68,6 +68,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.alignWall`](#buildingalignwall): Moves an existing structural wall across its footing: `align` center, left or right (that face flush with the footing's edge), or `offset`, any distance from the footing's centerline (positive to the left of the footing's direction, negative to the right) that keeps the whole wall over the footing.
 - [`building.setWallSupport`](#buildingsetwallsupport): Stands an existing wall on a footing, or frees it. `footing` is the footing's id, or `null` to free the wall: it stays exactly where it is and records no footing. `associative` (default true) sets the base to the footing's top and keeps following it; `false` keeps the wall's elevation and only records the footing.
 - [`building.scanLinks`](#buildingscanlinks): The point clouds the host links to the model, without their points: link id, label, the file's `sha384:` digest and LAS version, the `units` and `basis` (placement) the person stated when linking it, any coordinate system records the file carries (cited with the WKT text, never interpreted: no unit, datum or transformation is read from them), `synthetic` for a made-up demo cloud, the file's point count and the run's sample size and spacing.
+- [`building.scanOverlay`](#buildingscanoverlay): Reads a linked point cloud for a 3D overlay as flat x, y, z triples in `pointsMm`, in model millimetres.
 - [`building.scanSlice`](#buildingscanslice): A horizontal cut through a linked point cloud's sample: the points within half of `thickness` (default 50 mm, at most 2 m) of `at`, measured above `level` when given, else above the model's zero.
 - [`building.fitWalls`](#buildingfitwalls): Straight wall candidates fitted to a `building.scanSlice` cut, longest first.
 - [`building.fitHorizontalPlanes`](#buildingfithorizontalplanes): Candidate floor, ceiling and horizontal slab planes fitted from a linked point cloud, sorted by `elevationMm` ascending.
@@ -3071,6 +3072,48 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     ctx.report("Linked scans", building.scanLinks(ctx).map((s) => ({ link: s.link, units: s.units, basis: s.basis.kind, crs: s.crs.wkt ?? "none cited", points: s.pointCount, sample: s.samplePoints })));
+  },
+});
+```
+
+</details>
+
+## building.scanOverlay
+
+Reads a linked point cloud for a 3D overlay as flat x, y, z triples in `pointsMm`, in model millimetres. The host has already applied the stated units and placement. Use `boundsMm` to check its position. Includes the same metadata as `building.scanLinks` and the same bounded sample (up to 60,000 points) used by `building.scanSlice`. Declare `reads: { pointClouds: true }` or the link ids. Read only. The script gets no file path and creates no model elements.
+
+```ts
+scanOverlay(ctx: ScriptContext, spec: { readonly link: string }): ScanOverlay
+```
+
+Topics: point cloud, scan overlay, 3D point cloud, LAS, model coordinates, existing conditions
+
+Search phrases: point cloud viewer, show scan in 3D, registered scan, read point cloud XYZ, LAS overlay
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Check the synthetic room scan against the model coordinates on G-928.
+import { building, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { pointClouds: ["showcase-scan"] },
+  parameters: {},
+  run(ctx) {
+    const [scan] = building.scanLinks(ctx);
+    if (!scan) {
+      ctx.report("3D scan overlay", "The synthetic showcase-scan link is unavailable for this run.");
+      return;
+    }
+    const overlay = building.scanOverlay(ctx, { link: scan.link });
+    // The host applied the placement. Report a small check instead of printing the full sample.
+    ctx.report("3D scan overlay", {
+      link: overlay.link, synthetic: overlay.synthetic, sourceUnits: overlay.units,
+      sourcePoints: overlay.pointCount, samplePoints: overlay.samplePoints,
+      boundsMm: overlay.boundsMm, firstPointMm: overlay.pointsMm.slice(0, 3),
+    });
   },
 });
 ```
@@ -6852,10 +6895,10 @@ export default defineScript({
 
 ## building.resizeOpening
 
-Resize a door, window or opening in place. Keep the centre and sill. For round openings give the diameter twice.
+Resize a door, window or opening in place. Keep the centre and sill. For round openings give the diameter twice. A plain opening may grow into others in its wall when `combineWith` names them (an id or ids): each keeps its own record and the wall is cut once (example `combine-openings`).
 
 ```ts
-resizeOpening(ctx: ScriptContext, openingId: string, size: { readonly width?: Measure; readonly height?: Measure }): void
+resizeOpening(ctx: ScriptContext, openingId: string, size: { readonly width?: Measure; readonly height?: Measure; readonly combineWith?: string | readonly string[] }): void
 ```
 
 Topics: set_opening_size, resize opening, architecture
@@ -8115,13 +8158,13 @@ export default defineScript({
 
 ## building.wallOpening
 
-A plain opening in a wall that nothing fills (a sleeve or framed hole for a pipe or duct), its centre `along` the wall from its start and its bottom `sill` above the wall's base, or above its level with `sillFrom: "level"`; a straight duct, pipe or conduit whose whole section passes through it, or ends inside it at a louver or wall cap, is listed as a `penetration`, not a `clash-hard`, and a part seated in it (a packaged unit's wall plenum in a louver opening, a wall cap's or intake hood's sleeve, a sidewall register's boot) meets no wall, whatever stands outside the wall's faces (a cap's hood, a register's face) being left out; a run or part that clips its rim is still a `clash-hard` that says the opening is too small or off-centre (example `duct-through-wall-opening`). Cut as a beam pocket, a girder or column passing through it meets no wall in `struct.member_clash`, and one too big for it still clashes (example `beam-pocket-check`). **`pastTop: true` lets it run past the wall's top**, for a sleeve centred on the wall's head: its size and place stay as given and only the wall that is there is cut. Its bottom still has to be in the wall, the answer says the top edge is cut, and `envelope-opening-past-top` keeps that as a warning. **`combine: "name"` lets openings that share the name overlap** (a sleeve that breaks into a louver opening): each keeps its own id, size and mark, and the wall is cut once. One that would lie wholly inside another is refused. For openings already in the wall, set the same two on them: `ctx.edit({ type: "set_element_values", elementIds: [id], values: { "opening.combine": "name" } })`, or `"opening.past_top": true`. Example `wall-head-sleeve`. It can run the full width of a wall over a door's head. Where a door or window is, it is refused, because it would cut away the wall that holds it, and the answer says where it does fit. To run a pocket past a door, cut `building.wallRecess` around the whole of it (example `door-in-recess`). To outdoors with nothing in it, it is not glass: the loads count it as wall, and `building.envelopeAudit` names it. Use `diameter` for a round bore or `width` and `height` for a rectangle. Returns its id. A jamb may lie right on either end of the wall (example `openings-at-wall-ends`); past the end by more than 0.5 mm is refused.
+A plain opening in a wall that nothing fills (a sleeve or framed hole for a pipe or duct), its centre `along` the wall from its start and its bottom `sill` above the wall's base, or above its level with `sillFrom: "level"`; a straight duct, pipe or conduit whose whole section passes through it, or ends inside it at a louver or wall cap, is listed as a `penetration`, not a `clash-hard`, and a part seated in it (a packaged unit's wall plenum in a louver opening, a wall cap's or intake hood's sleeve, a sidewall register's boot) meets no wall, whatever stands outside the wall's faces (a cap's hood, a register's face) being left out; a run or part that clips its rim is still a `clash-hard` that says the opening is too small or off-centre (example `duct-through-wall-opening`). Cut as a beam pocket, a girder or column passing through it meets no wall in `struct.member_clash`, and one too big for it still clashes (example `beam-pocket-check`). **`pastTop: true` lets it run past the wall's top**, for a sleeve centred on the wall's head: its size and place stay as given and only the wall that is there is cut. Its bottom still has to be in the wall, the answer says the top edge is cut, and `envelope-opening-past-top` keeps that as a warning. **`combine: "name"` lets openings that share the name overlap** (a sleeve that breaks into a louver opening): each keeps its own id, size and mark, and the wall is cut once. One that would lie wholly inside another is refused. **To run into an opening that is already there, such as after the wall was raised, name it: `combineWith: id` (or ids)** gives it the shared name and changes nothing else about it; a door, a window, one in another wall, one this doesn't reach or one either would cover whole is refused with nothing changed (example `combine-openings`). For the rest already in the wall, set the same two on them: `ctx.edit({ type: "set_element_values", elementIds: [id], values: { "opening.combine": "name" } })`, or `"opening.past_top": true`. Example `wall-head-sleeve`. It can run the full width of a wall over a door's head. Where a door or window is, it is refused, because it would cut away the wall that holds it, and the answer says where it does fit. To run a pocket past a door, cut `building.wallRecess` around the whole of it (example `door-in-recess`). To outdoors with nothing in it, it is not glass: the loads count it as wall, and `building.envelopeAudit` names it. Use `diameter` for a round bore or `width` and `height` for a rectangle. Returns its id. A jamb may lie right on either end of the wall (example `openings-at-wall-ends`); past the end by more than 0.5 mm is refused.
 
 ```ts
 wallOpening(ctx: ScriptContext, spec: WallOpeningSpec): string
 ```
 
-Topics: opening at wall end, jamb at wall end, wall head, sleeve at top of wall, past the top of the wall, pastTop, opening.past_top, overlapping openings, combine openings, opening.combine, round wall bore, core drill wall, opening, sleeve, penetration, wall opening, pipe through wall, duct through wall, louver opening, wall cap, opening too small, beam pocket, girder pocket, architecture, coordination
+Topics: opening at wall end, jamb at wall end, wall head, sleeve at top of wall, past the top of the wall, pastTop, opening.past_top, overlapping openings, combine openings, combineWith, merge openings, raised wall, opening.combine, round wall bore, core drill wall, opening, sleeve, penetration, wall opening, pipe through wall, duct through wall, louver opening, wall cap, opening too small, beam pocket, girder pocket, architecture, coordination
 
 <details><summary>Example script</summary>
 

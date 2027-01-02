@@ -217,7 +217,7 @@ export function roomSnapshot(plan,current,extended=false) {
     const budget = (turbulence ? "Run the round jet benchmark too. " : "")+
       "Reference cavity then three room runs. Each run allows 12 trials and 300 seconds per interval including retries. "+
       "The study has "+minutes+" minutes of runtime.";
-    receipt.protocol = {...receipt.protocol,version:13,scope:context+scope,budget,minutes,
+    receipt.protocol = {...receipt.protocol,version:humidity ? 14 : 13,scope:context+scope,budget,minutes,
       ...(openings && {pressure:"Review each opening schedule, adjacent conditions and two pressure bands. Count wind only once."})};
   }
   if (liveHVAC?.airLoops) {
@@ -341,7 +341,7 @@ async function verifyWindow(input,signal) {
     return {mode:"one-way",qualified:false,parent:refined.parent,diagnostics,failureCode:"refinement",
       reason:"Room sensitivity or mean air check failed."};
   }
-  const ledger = faceLedger(runs,input.originM,input.dimensionsM,protocol,input.domainReview?.faces);
+  const ledger = faceLedger(runs,input.originM,input.dimensionsM,protocol,input.domainReview?.faces,input.spec.withHumidity);
   const radiation = input.radiation && occupiedRadiation(refined,input);
   const {fields,...result} = refined;
   const playback = input.spec.playbackFrames && projectPlayback(input,fields,result.steps);

@@ -1835,6 +1835,8 @@ export default defineScript({
       status: electric.status,
       ratedFlowGpm: electric.detail.ratedFlowGpm,
       ratedPressurePsi: electric.detail.ratedPressurePsi,
+      dischargePressureAtRatedPsi: electric.detail.dischargePressureAtRatedPsi,
+      dischargePressureAtOverloadPsi: electric.detail.dischargePressureAtOverloadPsi,
       maxSystemPressurePsi: electric.detail.maxSystemPressurePsi,
       driverHp: electric.detail.selectedDriverHp,
       flaA: Math.round((electric.detail.fullLoadAmps ?? 0) * 10) / 10,
@@ -1850,6 +1852,8 @@ export default defineScript({
       status: diesel.status,
       ratedFlowGpm: diesel.detail.ratedFlowGpm,
       ratedPressurePsi: diesel.detail.ratedPressurePsi,
+      dischargePressureAtRatedPsi: diesel.detail.dischargePressureAtRatedPsi,
+      dischargePressureAtOverloadPsi: diesel.detail.dischargePressureAtOverloadPsi,
       maxSystemPressurePsi: diesel.detail.maxSystemPressurePsi,
       totalDeratePct: diesel.detail.totalDeratePct,
       driverHp: diesel.detail.selectedDriverHp,
@@ -8111,6 +8115,12 @@ export default defineScript({
     thermal.importVelocityFrames(ctx, plan, { spaceId, solver: "Synthetic", runId: "test-A", ranAt: "2026-01-01T00:00:00Z",
       unit: "m/s", grid: { x0Mm: 500, y0Mm: 500, dxMm: 1000, dyMm: 1000, nx: 10, ny: 6, zMm: [3900, 4800] },
       frames, printFrame: 1, printLayer: 0 });
+    thermal.attachTemperatureCloud(ctx, plan, {
+      runId: "test-A",
+      edgesMm: [Array.from({ length: 11 }, (_, i) => i * 1000), Array.from({ length: 7 }, (_, i) => i * 1000), [3000, 4350, 4800]],
+      frames: frames.map(({seconds, vectors}) => ({ seconds, temperaturesK: vectors.map((v,i) =>
+        v ? 295 - seconds * (1 - i % 10 / 10) : null) })),
+    });
     const sheet = documents.sheet(ctx, { number: "M-716", name: "Sample airflow only" });
     documents.place(ctx, sheet, plan, { x: units.mm(230), y: units.mm(200) });
     ctx.report("Airflow playback", { spaceId, plan, sheet, frames: frames.length });
@@ -9057,6 +9067,84 @@ export default defineScript({
     ctx.report("Exceptions", report.exceptions);
     ctx.report("Not covered", report.notCovered);
     ctx.label("One piece of every steel family, NOT FOR FABRICATION");
+  },
+});
+```
+
+## End plates, clip angles, flange plates and a splice on one steel frame, kept for the 3D fabrication view, not for fabrication
+
+Models 15 members turned 30 degrees: W10X33 columns, W18X35 girders, one of them in two pieces, W12X26 beams and a filler. States an end plate, a pair of clip angles for a column's web and one for a girder's, flange plates with a plate on the web, and a beam splice. Keeps the job in the model with structural.saveSteelFrameJob, so Structural > Fabrication view shows its plates, angles, holes, bolts and welds in 3D, and writes a check print in one ZIP with structural.exportSteelFrameFabrication. The connection sizes are made up for the example and were not designed.
+
+Run it: `npm run example -- steel-connection-kinds`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/steel-connection-kinds.ts`](../../packages/bim-script/examples/steel-connection-kinds.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Experimental: end plates, clip angles, flange plates and a splice on one small steel frame, seen in 3D. NOT FOR FABRICATION.
+ *
+ * The members come from the model. Every connection size is stated here, as its document would state it. The sizes are made up to show
+ * the files. Nobody designed them, and no strength is checked.
+ *
+ * The job is kept in the model. Open the 3D view and choose Structural > Fabrication view to see the steel as it is made, in place of
+ * the design steel or over it. Change a beam and its solids are worked out again.
+ *
+ * Run it: `npm run example -- steel-connection-kinds`.
+ */
+import { building, defineScript, structural, units, type SteelFrameJob } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["beam", "column", "grid", "element_type", "site"] },
+  run(ctx) {
+    const { ft, in: inch } = units;
+    ctx.note({ publicNote: "Synthetic frame and connections. Not designed and not for fabrication." });
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+
+    // 1. The steel: two bays of 18 ft, one of 24 ft, all turned 30 degrees. The drawings and files follow whatever angle it stands at.
+    const turn = Math.PI / 6, at = (x: number, y: number) => ({ x: ft(2100 + x * Math.cos(turn) - y * Math.sin(turn)), y: ft(800 + x * Math.sin(turn) + y * Math.cos(turn)) });
+    const columns = [0, 18, 36].flatMap((x, i) => [0, 24].map((y, j) => building.column(ctx, { level, at: at(x, y), section: "W10X33", grade: "A992", height: ft(14), rotationDeg: 30, mark: `CK-C${i}${j}` })));
+    const beam = (mark: string, section: string, from: readonly [number, number], to: readonly [number, number], drop = 0, values: Record<string, string> = {}) =>
+      building.beam(ctx, { level, from: at(...from), to: at(...to), section, grade: "A992", baseOffset: inch(12 * 12 - drop), mark: `CK-${mark}`, values });
+    const ends = beam("G0", "W18X35", [0, 0], [0, 24]), moment = beam("G1", "W18X35", [18, 0], [18, 24]);
+    const pieces = [beam("G2A", "W18X35", [36, 0], [36, 9]), beam("G2B", "W18X35", [36, 9], [36, 24])] as const;
+    // The second bay's beams are 1 ft down. At one height, the angles on both sides of the middle columns would need the same holes.
+    const ties = [0, 18].flatMap((x, i) => [0, 24].map((y, j) => beam(`B${i}${j}`, "W12X26", [x, y], [x + 18, y], 12 * i)));
+    // Its top is 2 1/2 in. down, so it clears the girders' flanges without a cope. It names the girders that carry it.
+    const filler = beam("F0", "W12X26", [0, 12], [18, 12], 2.5, { "struct.start_support": ends, "struct.end_support": moment });
+
+    // 2. The designs. A size left out is listed as missing. None is assumed, and none is worked out from a load.
+    const design = { basis: "synthetic_example", document: "EXAMPLE-3", revision: "A" } as const;
+    const bolt = { design, boltDiameter: inch(3 / 4), holeDiameter: inch(13 / 16), boltGrade: "A325" } as const;
+    const angle = { name: "L3-1/2X3X5/16", legOnBeam: inch(3.5), legOnSupport: inch(3), thickness: inch(5 / 16), rootRadius: inch(3 / 8) } as const;
+    const clip = { ...bolt, kind: "clip_angles", angle, angleGrade: "A36", angleTopBelowBeamTop: inch(2), boltPitch: inch(3), boltVerticalEdge: inch(1.5), beamBoltsFromSupport: inch(2.25), supportBoltsFromWeb: inch(1.75), beamBoltLength: inch(2.25), supportBoltLength: inch(2), beamEndGap: inch(0.5) } as const;
+    const specifications: SteelFrameJob["specifications"] = {
+      end_plate: { ...bolt, kind: "end_plate", support: "column_flange", plateThickness: inch(0.5), plateWidth: inch(7.5), plateHeight: inch(18.75), plateGrade: "A572 Gr 50", plateAboveBeam: inch(0.5), boltLength: inch(2), boltRows: 4, boltPitch: inch(3), boltGauge: inch(5), firstRowBelowPlateTop: inch(4.875), weldType: "fillet_all_around", weldSize: inch(0.25) },
+      moment_web: { ...bolt, kind: "single_plate", support: "column_flange", cope: "none", plateThickness: inch(7 / 16), plateWidth: inch(5), plateHeight: inch(12), plateGrade: "A572 Gr 50", plateTopBelowBeamTop: inch(2.75), boltLength: inch(2), boltRows: 4, boltPitch: inch(3), boltVerticalEdge: inch(1.5), boltLineFromSupport: inch(3), firstBoltBelowBeamTop: inch(4.25), weldType: "fillet_both_sides", weldSize: inch(5 / 16), beamEndGap: inch(0.5) },
+      moment: { ...bolt, kind: "moment_plates", support: "column_flange", webSpecification: "moment_web", plateThickness: inch(5 / 8), plateWidth: inch(7), plateLength: inch(10), plateGrade: "A572 Gr 50", boltLength: inch(2.25), boltRows: 3, boltPitch: inch(3), boltGauge: inch(3.5), firstBoltFromBeamEnd: inch(2), boltEndEdge: inch(1.5), weldType: "fillet_both_sides", weldSize: inch(5 / 16) },
+      splice: { ...bolt, kind: "splice_plates", endGap: inch(0.5), plateGrade: "A572 Gr 50", flangePlateThickness: inch(0.5), flangePlateWidth: inch(6), flangePlateLength: inch(18.5), flangeBoltRows: 3, flangeBoltPitch: inch(3), flangeBoltGauge: inch(3.5), flangeBoltEdge: inch(1.5), flangeBoltLength: inch(2.25), webPlateThickness: inch(5 / 16), webPlateHeight: inch(12), webPlateLength: inch(6.5), webBoltRows: 4, webBoltColumns: 1, webBoltPitch: inch(3), webBoltColumnPitch: inch(3), webBoltEdge: inch(1.5), webBoltLength: inch(2.25) },
+      clip_column: { ...clip, support: "column_web", angleLength: inch(9), boltRows: 3 },
+      clip_girder: { ...clip, support: "girder_web", angleLength: inch(6), boltRows: 2 },
+    };
+
+    // 3. Which design goes where: this script's own choice for each beam end, and one splice.
+    const both = (id: string, specification: string) => (["start", "end"] as const).map((end) => ({ beam: id, end, specification }));
+    const job: SteelFrameJob = {
+      members: [...columns, ends, moment, ...pieces, ...ties, filler], specifications, columnBases: "not_in_this_job",
+      joints: [...both(ends, "end_plate"), ...both(moment, "moment"), { beam: pieces[0], end: "start", specification: "end_plate" }, { beam: pieces[1], end: "end", specification: "end_plate" }, ...ties.flatMap((t) => both(t, "clip_column")), ...both(filler, "clip_girder")],
+      splices: [{ members: pieces, specification: "splice" }],
+      fabricator: { source: "Synthetic shop preferences", plateSide: "left_from_support", drawingUnits: "feet_inches", paper: "ARCH-D" }, titleBlock: { project: "Steel connection kinds" },
+    };
+
+    // 4. Keep the job for the 3D view, and write the files. A check print has provisional marks.
+    structural.saveSteelFrameJob(ctx, "Connection kinds", job);
+    const report = structural.exportSteelFrameFabrication(ctx, { ...job, output: "complete_job" });
+    ctx.report("Status", `${report.status}. ${report.note}`);
+    ctx.report("Joints", report.joints.map((j) => ({ joint: j.id, support: j.support, design: j.specification, geometry: j.geometry, needs: j.reasons.join(". ") })));
+    ctx.report("Pieces", report.pieces);
+    ctx.report("Totals", report.totals);
+    ctx.report("Exceptions", report.exceptions);
+    ctx.report("Not covered", report.notCovered);
+    ctx.label("Steel connection kinds, NOT FOR FABRICATION");
   },
 });
 ```
@@ -16100,12 +16188,12 @@ export default defineScript({
 
 ## Effective device load
 
-Report R-01 on Showcase E-001 beside the connected load its circuit counts, including any connection type override.
+Report R-01 on Showcase E-001 beside the connected load its circuit counts, including any connection type override. Then list the motors on LP-U1 (E-205) whose typed load is counted instead of their horsepower, with both figures.
 
 Run it: `npm run example -- effective-device-load --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/effective-device-load.ts`](../../packages/bim-script/examples/effective-device-load.ts).
 
 ```ts
-/** Read the load shown under Needs after choosing a connection type on Showcase R-01. */
+/** Read the load shown under Needs after choosing a connection type on Showcase R-01, and the motor loads panel LP-U1 set aside. */
 import { defineScript, electrical, units } from "@permitzip/bim-script";
 
 export default defineScript({
@@ -16127,6 +16215,12 @@ export default defineScript({
       needsVa: load === null ? null : units.in_(load, "VA"),
       circuitId: circuit?.linkId ?? null,
       memberVa: member?.va ?? null,
+    });
+    // BP-U1 on E-205 gives 1/2 hp and a typed 500 W. The panel counts the 500 W and keeps the other figure beside it.
+    const unit = ctx.read<{ links: { members: { name: string; va: number; motorSetAside?: { hp: number; va?: number } }[] }[]; demand: { notes: string[] } }>("electrical.loads", { panel: "lp-u1", nec_edition: "2023" });
+    ctx.report("Motor loads set aside on LP-U1", {
+      motors: unit.links.flatMap((l) => l.members).filter((m) => m.motorSetAside).map((m) => ({ name: m.name, countedVa: m.va, setAside: m.motorSetAside })),
+      notes: unit.demand.notes.filter((n) => n.includes("typed load")),
     });
   },
 });
@@ -23350,15 +23444,80 @@ export default defineScript({
 });
 ```
 
+## Work out how hard each wheel of a vehicle presses
+
+Reads the wheels of the two site dumpers on G-480 and gives each wheel and axle its lowest and highest load: level, with a pivoting rear axle, up and down a grade, towing, and with the skip raised until it tips. Weight, center of mass and limits are samples typed in the script. Changes nothing.
+
+Run it: `npm run example -- check-wheel-loads --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/check-wheel-loads.ts`](../../packages/bim-script/examples/check-wheel-loads.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * How hard each wheel of the two site dumpers on Showcase sheet G-480 presses on the ground.
+ *
+ * The wheels' places and sizes are read from the modeled dumper. The weights, centers of mass, pull and limits are
+ * samples typed here, no maker's: weigh the real machine and replace them. Loads are in kN, each the lowest and the
+ * highest it can be, rounded outward. Zero means that wheel may carry nothing. It changes nothing.
+ *
+ * Run it: `npm run example -- check-wheel-loads`.
+ */
+import { checks, defineScript, units, type WheelLoadSpec } from "@permitzip/bim-script";
+
+const meters = (low: number, high: number) => [units.m(low), units.m(high)] as const;
+const kN = (value: number) => units.of("force", value, "kN");
+const percent = (value: number) => units.of("slope", value, "%");
+
+const loaded: Omit<WheelLoadSpec, "part"> = {
+  axles: [
+    { id: "front", wheels: ["front_wheel_left", "front_wheel_right"] },
+    { id: "rear", wheels: ["rear_wheel_left", "rear_wheel_right"] },
+  ],
+  weight: [units.of("mass", 4200, "kg"), units.of("mass", 4600, "kg")],
+  // From the part's own middle: x to the right, y ahead, z up from the ground.
+  center: { x: meters(-0.05, 0.05), y: meters(0.2, 0.35), z: meters(0.85, 1) },
+  ground: "level",
+  // The most the front axle should carry, and the least the rear one should, since it steadies the machine.
+  limits: [{ axle: "front", max: kN(34) }, { axle: "rear", min: kN(9) }],
+};
+const cases: readonly { readonly label: string; readonly mark: string; readonly more: Partial<WheelLoadSpec> }[] = [
+  { label: "Level, loaded", mark: "WHEELS-1", more: {} },
+  { label: "Level, rear axle pivots at its middle", mark: "WHEELS-1", more: { balanced: [["rear_wheel_left", "rear_wheel_right"]] } },
+  { label: "Up 15%, left side high by 5%", mark: "WHEELS-1", more: { ground: { grade: percent(15), crossSlope: percent(5) } } },
+  { label: "Down 15%", mark: "WHEELS-1", more: { ground: { grade: percent(-15), crossSlope: percent(0) } } },
+  { label: "Level, towing 6 to 8 kN", mark: "WHEELS-1", more: { drawbar: { pull: [kN(6), kN(8)], down: [kN(0), kN(0.5)], at: { x: meters(0, 0), y: meters(-1.6, -1.5), z: meters(0.45, 0.55) } } } },
+  { label: "Skip raised, load still in it", mark: "WHEELS-2", more: { center: { x: meters(-0.05, 0.05), y: meters(0.95, 1.1), z: meters(1.2, 1.5) } } },
+];
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Worked out how hard each wheel of two dumpers presses." },
+  reads: { kinds: ["part"] },
+  parameters: {},
+  async run(ctx) {
+    const parts = ctx.model.ofKind("part");
+    for (const { label, mark, more } of cases) {
+      const part = parts.find((p) => p.mark === mark);
+      if (!part) {
+        ctx.report("Open Showcase", "Use the dumpers on G-480 for this check.");
+        return;
+      }
+      const { verdict, tips, sharing, wheels, axles, reasons } = await checks.wheelLoads(ctx, { ...loaded, ...more, part });
+      const loads = [...axles, ...wheels].map(({ id, load }) => [id, load && [Math.floor(units.in_(load[0], "kN") * 10) / 10, Math.ceil(units.in_(load[1], "kN") * 10) / 10]] as const);
+      ctx.report(label, { verdict, tips, sharing, kN: Object.fromEntries(loads), reasons });
+    }
+  },
+});
+```
+
 ## Check how far a trailer folds when it backs up
 
-Replays the three declarations charted on G-477. Pulling forward stays within the limit. Backing up 12 m passes it, and pulling forward again doesn't undo that. Starting exactly at the limit is not proven. Checks the hitch angle only, not what the trailer sweeps, and changes nothing.
+Replays the declarations charted on G-477. Pulling forward stays within the limit. Backing up 12 m passes it, and pulling forward again doesn't undo that. Starting exactly at the limit is not proven. In a tight turn, a hitch 2.2 m behind the axle swings past a limit that a hitch over the axle keeps within. Backing up a wagon folds both its joints, and the second passes its limit. Checks the angles only, not what the trailer sweeps, and changes nothing.
 
 Run it: `npm run example -- check-trailer-hitch`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/check-trailer-hitch.ts`](../../packages/bim-script/examples/check-trailer-hitch.ts).
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
-/** The declared paths on G-477: how far a centered trailer folds at its hitch. The angle only, not what the trailer sweeps. */
+/** The declared paths on G-477: how far a trailer folds at its hitch, and a wagon at both its joints. The angles only, not what the trailer sweeps. */
 import { checks, defineScript, type TrailerHitchInput } from "@permitzip/bim-script";
 
 export default defineScript({
@@ -23371,15 +23530,26 @@ export default defineScript({
       trailerAxleDistanceM: 8, initialAngleRad: [0.1, 0.1], limitRad: 0.3,
       segments: [{ signedLengthM: 10, curvaturePerM: 0 }],
     };
+    // 2.8 m around a 4 m radius is 40 degrees of turn.
+    const turn: TrailerHitchInput = { trailerAxleDistanceM: 4.5, initialAngleRad: [0, 0], limitRad: 0.6, segments: [{ signedLengthM: 2.8, curvaturePerM: 0.25 }] };
+    const wagon: TrailerHitchInput = {
+      trailerAxleDistanceM: 2, hitchSetBackM: 1, initialAngleRad: [0.05, 0.05], limitRad: 0.6,
+      secondJoint: { axleDistanceM: 3, initialAngleRad: [-0.05, -0.05], limitRad: 0.6 },
+      segments: [{ signedLengthM: -4.5, curvaturePerM: 0 }],
+    };
     const cases: readonly (readonly [string, TrailerHitchInput])[] = [
       ["Pull forward", forward],
       ["Back up, then pull forward", { ...forward, segments: [{ signedLengthM: -12, curvaturePerM: 0 }, { signedLengthM: 12, curvaturePerM: 0 }] }],
       ["Start at the limit", { ...forward, initialAngleRad: [0.3, 0.3] }],
+      ["Tight turn, hitch over the axle", turn],
+      ["Tight turn, hitch 2.2 m behind it", { ...turn, hitchSetBackM: 2.2 }],
+      ["Back up a wagon", wagon],
     ];
     for (const [name, input] of cases) {
       const { witness } = await checks.trailerHitch(input);
       const { check } = await checks.trailerHitch(input, { witness });
       ctx.report(name, check.status === "accepted" ? check.verdict : check.reason);
+      if (check.status === "accepted" && check.secondJoint) ctx.report(`${name}, second joint`, check.secondJoint.verdict);
     }
   },
 });
@@ -35007,9 +35177,9 @@ export default defineScript({
 });
 ```
 
-## Conduit body and manufactured sweep
+## Conduit body, sweep, coupling and connector
 
-Saves a synthetic LL conduit body and a 90 degree sweep for 3/4 inch EMT from dimensioned records. See the body on Showcase E-207.
+Saves synthetic LL conduit body, 90 degree sweep, inline coupling and box/enclosure connector types for 3/4 inch EMT from dimensioned records. See the fittings on Showcase E-207.
 
 Run it: `npm run example -- raceway-product`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/raceway-product.ts`](../../packages/bim-script/examples/raceway-product.ts).
 
@@ -35024,7 +35194,10 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     const bodyId = "example.raceway-ll", sweepId = "example.raceway-sweep";
-    if (ctx.model.find(bodyId) || ctx.model.find(sweepId)) throw new Error("The sample types already exist. Use a fresh model.");
+    const couplingId = "example.raceway-coupling", connectorId = "example.raceway-connector";
+    if (ctx.model.find(bodyId) || ctx.model.find(sweepId) || ctx.model.find(couplingId) || ctx.model.find(connectorId)) {
+      throw new Error("The sample types already exist. Use a fresh model.");
+    }
     const section = {
       maker: "Synthetic", source: "Example drawing A, page 1", conduitType: "emt",
       tradeInches: 0.75, outsideDiameterMm: 23.42, internalAreaMm2: 343,
@@ -35040,9 +35213,30 @@ export default defineScript({
       ...section, catalog: "SW-1", kind: "sweep", angleDeg: 90, radiusMm: 157,
       inletStraightMm: 30, outletStraightMm: 50,
     });
-    ctx.report("Type dimensions in mm and mm²", { body: body.typeValues, sweep: sweep.typeValues });
-    ctx.edit({ type: "save_part_types", types: [{ typeId: bodyId, definition: body }, { typeId: sweepId, definition: sweep }] });
-    ctx.note({ publicNote: "Add two synthetic EMT fitting types for the drawing example." });
+    const coupling = electrical.racewayProduct(ctx, {
+      ...section, catalog: "CP-1", kind: "coupling", lengthMm: 52, outerDiameterMm: 28,
+      insertionDepthMm: 22, couplingStyle: "set_screw",
+    });
+    const connector = electrical.racewayProduct(ctx, {
+      ...section, catalog: "CN-1", kind: "connector", bodyLengthMm: 34, bodyDiameterMm: 30,
+      threadLengthMm: 14, threadDiameterMm: 26.6, insertionDepthMm: 22, connectorStyle: "insulated_throat",
+    });
+    ctx.report("Type dimensions in mm and mm²", {
+      body: body.typeValues,
+      sweep: sweep.typeValues,
+      coupling: coupling.typeValues,
+      connector: connector.typeValues,
+    });
+    ctx.edit({
+      type: "save_part_types",
+      types: [
+        { typeId: bodyId, definition: body },
+        { typeId: sweepId, definition: sweep },
+        { typeId: couplingId, definition: coupling },
+        { typeId: connectorId, definition: connector },
+      ],
+    });
+    ctx.note({ publicNote: "Add synthetic EMT body, sweep, coupling and connector fitting types for the drawing example." });
   },
 });
 ```
@@ -55569,8 +55763,12 @@ export default defineScript({
     const l1 = building.level(ctx, { name: "HS Level 1", elevation: ft(0) });
     const l2 = building.level(ctx, { name: "HS Level 2", elevation: ft(10) });
     const at = (x: number, y: number) => ({ x: inch(X0 + x), y: inch(Y0 + y) });
-    const wall = (level: string, from: [number, number], to: [number, number], height: number, thickness = 5.5) =>
-      building.wall(ctx, { level, from: at(...from), to: at(...to), thickness: inch(thickness), height: inch(height) });
+    const walls: string[] = [];
+    const wall = (level: string, from: [number, number], to: [number, number], height: number, thickness = 5.5) => {
+      const id = building.wall(ctx, { level, from: at(...from), to: at(...to), thickness: inch(thickness), height: inch(height) });
+      walls.push(id);
+      return id;
+    };
     for (const [level, height] of [[l1, LOWER], [l2, UPPER]] as const) {
       wall(level, [E, E], [L - E, E], height);
       wall(level, [E, W - E], [L - E, W - E], height);
@@ -55581,25 +55779,31 @@ export default defineScript({
     const closet = wall(l1, [300, 220], [360, 220], LOWER, 3.5);
     const floor = building.floor(ctx, { level: l2, thickness: inch(0.75), points: [at(0, 0), at(L, 0), at(L, W), at(0, W)] });
     // 2x8 at 6/12: a 2 in. heel at the walls' outer face, 12 in. in from the eave edge.
-    building.roof(ctx, { level: l2, form: "gable", slopeRise: 0.5, slopeDirectionDeg: 90, thickness: inch(1), baseOffset: inch(UPPER + 7.25 * Math.sqrt(1.25) - 2 - 6), points: [at(0, -12), at(L, -12), at(L, W + 12), at(0, W + 12)] });
+    const roof = building.roof(ctx, { level: l2, form: "gable", slopeRise: 0.5, slopeDirectionDeg: 90, thickness: inch(1), baseOffset: inch(UPPER + 7.25 * Math.sqrt(1.25) - 2 - 6), points: [at(0, -12), at(L, -12), at(L, W + 12), at(0, W + 12)] });
 
     // The engineer's choices: stock, spacing, and the longest spans to accept.
     const spec = {
+      only: [...walls, floor, roof],
       floors: { joistSize: "2x10", spacing: inch(16), maxSpan: ft(13), headerPlies: 2, trimmerPlies: 2 },
       roofs: { rafterSize: "2x8", spacing: inch(16), ridge: { kind: "beam", size: "3-2x12", postSize: "6x6", maxPostSpacing: ft(14) } },
       walls: { studSize: "2x6", studSpacing: inch(16), topPlates: 2, headerSize: "2-2x10", jacksPerSide: 1, kingsPerSide: 1, others: "non_bearing" },
     } as const;
+    // Before the floor is framed, both walls underneath it wait for a decision.
+    const pending = structural.proposeHouseFraming(ctx, { only: [middle, closet], walls: spec.walls });
+    ctx.report("Before framing the floor", pending.map((i) => ({ wall: i.key, action: i.action, possibleLoads: i.possibleLoads })));
     const items = structural.proposeHouseFraming(ctx, spec);
     const words = (i: (typeof items)[number]) => ({ item: i.key, action: i.action, pieces: i.members, because: i.because, findings: i.findings.map((f) => `${f.severity}: ${f.message}`) });
     ctx.report("1. Proposed", items.filter((i) => i.kind !== "wall" || i.elementIds[0] === middle || i.elementIds[0] === closet).map(words));
 
-    // The closet is 2x4: leave it out here and frame it on its own.
+    // The closet uses 2x4s. Check it on its own once the joists are in.
+    // If the floor is still undecided, its walls must wait, including the closet.
     const made = structural.applyHouseFraming(ctx, items, { skip: [`wall:${closet}`] });
-    structural.frameWall(ctx, { wall: closet, studSize: "2x4", studSpacing: inch(16), topPlates: 2, bearing: "non_bearing", headerSize: "2-2x6", jacksPerSide: 1, kingsPerSide: 1 });
+    const closetItems = structural.proposeHouseFraming(ctx, { only: [closet], walls: { ...spec.walls, studSize: "2x4", headerSize: "2-2x6" } });
+    const closetSets = structural.applyHouseFraming(ctx, closetItems);
     const floorId = made[`floor:${floor}`];
-    ctx.report("2. Applied", { sets: Object.keys(made).length, floor: floorId ? structural.floorFraming(ctx, floorId).schedule.map((r) => `${r.count} ${r.role.replace(/_/g, " ")} ${r.size}`) : [] });
+    ctx.report("2. Applied", { sets: Object.keys(made).length + Object.keys(closetSets).length, closet: closetItems.map(words), floor: floorId ? structural.floorFraming(ctx, floorId).schedule.map((r) => `${r.count} ${r.role.replace(/_/g, " ")} ${r.size}`) : [] });
 
-    // Again: everything is kept.
+    // The second proposal keeps every set we placed.
     ctx.report("3. Proposed again", structural.proposeHouseFraming(ctx, spec).map((i) => `${i.key}: ${i.action}`));
     ctx.label("House framing set up from stated lumber. SAMPLE sizes; not a design.");
   },
@@ -62335,7 +62539,7 @@ export default defineScript({
       {label:"Both at 15 psi",minimums:[{typeId:"T612-A-type",minimumPsi:15},{typeId:"T612-B-type",minimumPsi:15}]},
     ]});
     ctx.report("Cases",rows.map(row => "refused" in row ? row : {
-      label:row.label,entryPsi:row.report.entryPsi,marginPsi:row.report.audit.supplyCurve?.marginPsi ?? null,
+      label:row.label,entryPsi:row.report.entryPsi,supply:row.report.audit.supplyCurve ?? null,marginPsi:row.report.audit.supplyCurve?.marginPsi ?? null,
       change:row.delta,perPsi:row.sensitivity,withheld:row.withheld,snapshot:row.report.receipt.snapshotDigest,
     }));
     const sheet = documents.sheet(ctx,{id:"sheet-fp615",number:"FP-615",name:"WET PRESSURE CASES",
@@ -62360,7 +62564,7 @@ import { building, defineScript, parts, plumbing, units } from "@permitzip/bim-s
 
 export default defineScript({
   kind: "layout",
-  reads: { all: true },
+  reads: { all: true, calc: ["plumbing.fire_hydraulics"] },
   parameters: {},
   run(ctx) {
     const levelId = ctx.model.levels()[0]?.id ?? building.level(ctx, { name:"Level 1", elevation:units.mm(0) });
@@ -62388,7 +62592,13 @@ export default defineScript({
     if (!pipe) throw Error("Missing listed pipe for the entry run");
     if (!curve || curve.id !== markerId || curve.availablePsi === null || curve.marginPsi === null)
       throw Error("Expected an in-range entry comparison with complete loss coverage");
-    ctx.report("Entry supply", {curve, receipt:result.receipt});
+    // Same branch and pressure minimum. Keep the two methods and their full-precision margins separate.
+    const explicit = plumbing.fireHydraulics(ctx, {
+      design_density_gpm_sqft:0.1, c_factor:120, min_operating_psi:10,
+      branch_heads:[{id,k_factor:5.6,coverage_area_sqft:100,length_to_next_ft:5000/304.8,internal_diameter_in:pipe.listedBoreMm/25.4}],
+      water_supply:{static_psi:curve.staticPsi,residual_psi:curve.residualPsi,test_flow_gpm:curve.residualGpm,source:curve.source},
+    });
+    ctx.report("Entry supply", {curve, explicit:explicit.supply, receipt:result.receipt});
     const sheetId = "sheet-fp605";
     ctx.edit({type:"create_sheet",sheetId,number:"FP-605",name:"WET ENTRY SUPPLY",
       discipline:"fire_protection",group:"Fire protection",titleBlock:"ansi_b_mutinybim"});
@@ -62407,6 +62617,8 @@ export default defineScript({
       "Pressure drop scales with (flow / residual flow) raised to "+curve.exponent+". No extrapolation.",
     ]);
     note("demand",126,3.2,[
+      "Explicit Q^"+explicit.supply.exponent+"   /   "+explicit.supply.marginPsi.toFixed(3)+" psi margin   /   "+
+        (explicit.supply.extrapolated ? "extrapolated beyond " : "within ")+explicit.supply.testFlowGpm+" gpm test   /   "+explicit.status,
       id+"   /   K = 5.6 gpm per square root psi   /   10 psi minimum",
       "5000 mm level run   /   "+pipe.listedBoreMm.toFixed(3)+" mm bore, Schedule 40 black steel   /   Hazen-Williams C = 120",
     ]);
@@ -75746,6 +75958,71 @@ export default defineScript({
 });
 ```
 
+## Raise a wall and run a new opening into one already there
+
+A 20 ft wall with a door and a louver opening, raised from 8 to 12 ft. A duct opening that starts inside the louver opening is refused, then lands with `combineWith`; the louver opening is then widened into a third the same way. Each keeps its own record, and the report gives what is cut from the wall before and after.
+
+Run it: `npm run example -- combine-openings`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/combine-openings.ts`](../../packages/bim-script/examples/combine-openings.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Raise a wall, then run a new opening into one that is already there (#492).
+ *
+ * The wall is 20 ft long and 8 ft high, with a 24 x 12 in. louver opening L-1 near its head
+ * and a door. Raised to 12 ft, it has room above for a 12 x 36 in. duct opening that starts
+ * inside L-1. Raising the wall leaves both openings as they were, so the new one is refused
+ * until the script says which opening it may run into: `combineWith`.
+ *
+ * Each opening keeps its own id, size and mark, and the wall is cut once: 2 + 3 sq ft, less
+ * the 0.5 sq ft they share. Then L-1 is widened over a third opening the same way.
+ * Overlapping holes near a wall's head still need a look at what carries the wall above.
+ *
+ * Run it: `npm run example -- combine-openings`.
+ */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+const { ft, in: inch } = units;
+const at = (xFt: number, yFt: number) => ({ x: ft(3300 + xFt), y: ft(1700 + yFt) });
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  notes: { publicNote: "After a wall is raised, run a new opening into one already there, or widen one into another." },
+  run(ctx) {
+    const level = building.level(ctx, { name: "Level 1", elevation: ft(0) });
+    const wall = building.wall(ctx, { level, from: at(0, 0), to: at(20, 0), thickness: inch(8), height: ft(8), values: { mark: "W-1" } });
+    building.door(ctx, { wall, along: ft(4), width: inch(36), height: inch(84), mark: "D-1" });
+    const louver = building.wallOpening(ctx, { wall, along: ft(12), width: inch(24), height: inch(12), sill: ft(6.5), mark: "L-1" });
+
+    building.setWallTop(ctx, wall, { level, offset: ft(12) });
+
+    const attempt = (cut: () => void): string => {
+      try {
+        cut();
+        return "";
+      } catch (error) {
+        return error instanceof Error ? error.message : String(error);
+      }
+    };
+    const net = () => Math.round((240 - 21 - units.in_(building.wallRecesses(ctx, wall).volume, "ft3") * 1.5) * 100) / 100;
+    const before = net();
+    // Starts 6 in. below the top of L-1.
+    const duct = { wall, along: ft(12), width: inch(12), height: inch(36), sill: ft(7), mark: "D-2" } as const;
+    const refused = attempt(() => building.wallOpening(ctx, duct));
+    const second = building.wallOpening(ctx, { ...duct, combineWith: louver });
+    const combined = net();
+
+    const third = building.wallOpening(ctx, { wall, along: ft(14), width: inch(12), height: inch(12), sill: ft(6.5), mark: "SL-3" });
+    building.resizeOpening(ctx, louver, { width: inch(40), combineWith: third });
+
+    ctx.report("Openings run together after the wall was raised", { refused, cutSqFt: [before, combined, net()], openings: [louver, second, third] });
+    ctx.label("Raise a wall and combine openings in it");
+  },
+});
+```
+
 ## Ducts through wall openings
 
 A 6 in. round outside-air duct ending in a 7 in. round wall opening and a 12 x 8 in. exhaust duct through a 13 x 9 in. louver opening, both listed as penetrations rather than hard clashes, and a 6 in. duct at a 5 in. opening that is still a hard clash because the opening is too small.
@@ -83438,6 +83715,38 @@ export default defineScript({
       const unit = r.targets.find((t) => t.mark === "ST-RTU-1")!;
       return { viewpoint: r.viewpoint, verdict: unit.verdict, screen: unit.critical.occluderLabel, clearance: unit.clearanceText };
     }));
+  },
+});
+```
+
+## Check a 3D scan overlay
+
+Reports the Showcase room's synthetic point count, sample bounds and first XYZ point in model millimetres for comparison with the 3D overlay and the bounds printed on G-928. Leaves the model unchanged.
+
+Run it: `npm run example -- scan-overlay`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/scan-overlay.ts`](../../packages/bim-script/examples/scan-overlay.ts).
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Check the synthetic room scan against the model coordinates on G-928.
+import { building, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { pointClouds: ["showcase-scan"] },
+  parameters: {},
+  run(ctx) {
+    const [scan] = building.scanLinks(ctx);
+    if (!scan) {
+      ctx.report("3D scan overlay", "The synthetic showcase-scan link is unavailable for this run.");
+      return;
+    }
+    const overlay = building.scanOverlay(ctx, { link: scan.link });
+    // The host applied the placement. Report a small check instead of printing the full sample.
+    ctx.report("3D scan overlay", {
+      link: overlay.link, synthetic: overlay.synthetic, sourceUnits: overlay.units,
+      sourcePoints: overlay.pointCount, samplePoints: overlay.samplePoints,
+      boundsMm: overlay.boundsMm, firstPointMm: overlay.pointsMm.slice(0, 3),
+    });
   },
 });
 ```

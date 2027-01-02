@@ -229,3 +229,46 @@ it('saves work, creation and submission together against one Main revision', () 
     autoCreateBranches: ['review/*', 'A-??'], autoSubmitBranches: ['draft/*'],
   } })
 })
+
+it('keeps commas and literal quotes inside a single saved rule when more names are added', () => {
+  const autoCreateBranches = ['Wing A, phase 1', 'Grid "B"']
+  const autoSubmitBranches = ['Plans, checks', '+existing']
+  const configured = { ...main, settings: { ...main.settings, branchReviewRules: { autoCreateBranches, autoSubmitBranches } } }
+  const submit = jest.fn().mockReturnValue(null)
+  render(<BranchApprovalDialog main={configured} pending={false} onClose={jest.fn()} submit={submit} />)
+  const create = screen.getByLabelText('Allowed branch names')
+  const reviews = screen.getByLabelText('Automatic review submissions and updates')
+  const ready = { status: 'ready' as const, branches: [], reviewRules: { autoCreateBranches, autoSubmitBranches } }
+  expect(reviewRuleWords(ready, null)).toContain('"Wing A, phase 1", "Grid ""B"""')
+  expect(create).toHaveValue('"Wing A, phase 1", "Grid ""B"""')
+  expect(reviews).toHaveValue('"Plans, checks", +existing')
+  const save = screen.getByRole('button', { name: 'Save branch rules' })
+  expect(save).toBeDisabled()
+  fireEvent.change(create, { target: { value: '"Wing A, phase 1", "Grid ""B""", review/*' } })
+  fireEvent.change(reviews, { target: { value: '"Plans, checks, +existing, A-??' } })
+  expect(save).toBeDisabled()
+  fireEvent.change(reviews, { target: { value: '"Plans, checks", +existing, A-??' } })
+  fireEvent.click(save)
+  expect(submit).toHaveBeenCalledWith('each_step', {
+    autoCreateBranches: [...autoCreateBranches, 'review/*'],
+    autoSubmitBranches: [...autoSubmitBranches, 'A-??'],
+  }, expect.anything())
+})
+
+it('does not turn a missing opening quote into an unrestricted branch grant', () => {
+  const patterns = ['*, phase 1']
+  const configured = { ...main, settings: { ...main.settings, branchReviewRules: { autoCreateBranches: patterns, autoSubmitBranches: patterns } } }
+  const submit = jest.fn().mockReturnValue(null)
+  render(<BranchApprovalDialog main={configured} pending={false} onClose={jest.fn()} submit={submit} />)
+  const save = screen.getByRole('button', { name: 'Save branch rules' })
+  for (const name of ['Allowed branch names', 'Automatic review submissions and updates']) {
+    const field = screen.getByLabelText(name)
+    expect(field).toHaveValue('"*, phase 1"')
+    fireEvent.change(field, { target: { value: '*, phase 1"' } })
+    expect(save).toBeDisabled()
+    expect(screen.getByRole('alert')).toHaveTextContent('Check the quotes')
+    fireEvent.click(save)
+    fireEvent.change(field, { target: { value: '"*, phase 1"' } })
+  }
+  expect(submit).not.toHaveBeenCalled()
+})

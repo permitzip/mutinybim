@@ -26,6 +26,24 @@ it.each(["checks.trailerHitch", "hitch angle", "G-477"])("is found by %s", (quer
   expect(searchReference(query, 3).map((hit) => hit.name)).toContain("checks.trailerHitch");
 });
 
+it("answers for a hitch set back and for both joints of a wagon, and replays them", async () => {
+  const turn: TrailerHitchInput = { trailerAxleDistanceM: 4.5, initialAngleRad: [0, 0], limitRad: 0.6, segments: [{ signedLengthM: 2.8, curvaturePerM: 0.25 }] };
+  expect((await checks.trailerHitch(turn)).check).toMatchObject({ verdict: "within_declared_limit" });
+  expect((await checks.trailerHitch({ ...turn, hitchSetBackM: 2.2 })).check).toMatchObject({ verdict: "outside_declared_limit" });
+  const wagon: TrailerHitchInput = { ...turn, trailerAxleDistanceM: 2, hitchSetBackM: 1, secondJoint: { axleDistanceM: 3, initialAngleRad: [0.6, 0.6], limitRad: 0.6 } };
+  const answer = await checks.trailerHitch(wagon);
+  expect(answer.check).toMatchObject({ status: "accepted", verdict: "not_proven", hitchVerdict: "within_declared_limit", secondJoint: { verdict: "not_proven" }, reason: expect.stringContaining("second joint") });
+  expect(await checks.trailerHitch(wagon, { witness: plain(answer.witness) })).toEqual(answer);
+  expect(await checks.trailerHitch(turn, { witness: answer.witness })).toEqual(rejected("invalid or stale declaration"));
+  expect(await checks.trailerHitch({ ...turn, hitchSetBackM: 6 })).toEqual(rejected("unsupported hitch declaration"));
+});
+
+it("takes an optional value that is undefined as left out", async () => {
+  const answer = await checks.trailerHitch(input);
+  expect(await checks.trailerHitch({ ...input, hitchSetBackM: undefined, secondJoint: undefined })).toEqual(answer);
+  expect(answer.check.status).toBe("accepted");
+});
+
 it("solves once, then replays a stored receipt without solving", async () => {
   const answer = await checks.trailerHitch(input);
   expect(answer.check).toMatchObject({ status: "accepted", verdict: "within_declared_limit" });
@@ -79,15 +97,16 @@ it("answers about the declaration and receipt as they were when it was called, a
   expect(again.check).toEqual(before.check);
 });
 
-/** The top of the enclosure at the start and at 24 even steps of each leg, by distance traveled either way. */
-function upperBounds({ request, endpoints }: moves.TrailerHitchWitness): [number, number][] {
-  const points: [number, number][] = [[0, request.initialAngleRad[1]]];
+/** The largest angle, either way, that the enclosure allows at the start and at 24 even steps of each leg, by distance traveled. */
+function upperBounds(request: TrailerHitchInput, start: readonly [number, number], endpoints: moves.TrailerHitchWitness["endpoints"]): [number, number][] {
+  const size = (range: readonly [number, number]) => Math.max(Math.abs(range[0]), Math.abs(range[1]));
+  const points: [number, number][] = [[0, size(start)]];
   let before = 0;
   request.segments.forEach(({ signedLengthM }, leg) => {
     const states = endpoints[leg] ?? [], length = Math.abs(signedLengthM);
     for (let i = 1; i <= 24; i++) {
       const n = Math.round((states.length * i) / 24), state = states[n - 1];
-      if (state) points.push([before + (length * n) / states.length, state[1]]);
+      if (state) points.push([before + (length * n) / states.length, size(state)]);
     }
     before += length;
   });
@@ -103,13 +122,21 @@ it("records what G-477 charts, from the example's own declarations", async () =>
   // Each path is solved, then replayed: the replay is the answer that counts.
   const calls = asked.mock.calls.filter(([, replay]) => replay !== undefined);
   const answers = await Promise.all(asked.mock.results.filter((_, i) => asked.mock.calls[i]?.[1] !== undefined).map((r) => r.value as ReturnType<typeof checks.trailerHitch>));
+  const reported = (out.report ?? []).filter((row) => !row.label.endsWith(", second joint"));
   const rows = answers.map(({ witness, check }, i) => {
     if (check.status !== "accepted") throw new Error(check.reason);
-    const { verdict, endRad, rangeRad } = check;
-    return { label: out.report?.[i]?.label, input: calls[i]?.[0], verdict, endRad, rangeRad, upper: upperBounds(witness as moves.TrailerHitchWitness) };
+    const { verdict, endRad, rangeRad, hitchVerdict, secondJoint } = check, { request, endpoints, secondJoint: second } = witness as moves.TrailerHitchWitness;
+    return {
+      label: reported[i]?.label, input: calls[i]?.[0], verdict, endRad, rangeRad, upper: upperBounds(request, request.initialAngleRad, endpoints),
+      ...(secondJoint && second && request.secondJoint ? { hitchVerdict, secondJoint: { ...secondJoint, upper: upperBounds(request, request.secondJoint.initialAngleRad, second.endpoints) } } : {}),
+    };
   });
-  expect(out.report?.map((row) => row.value)).toEqual(rows.map((row) => row.verdict));
-  expect(rows.map((row) => row.verdict)).toEqual(["within_declared_limit", "outside_declared_limit", "not_proven"]);
+  expect(reported.map((row) => row.value)).toEqual(rows.map((row) => row.verdict));
+  expect(out.report?.at(-1)).toMatchObject({ label: "Back up a wagon, second joint", value: rows.at(-1)?.secondJoint?.verdict });
+  expect(rows.map((row) => row.verdict)).toEqual(["within_declared_limit", "outside_declared_limit", "not_proven", "within_declared_limit", "outside_declared_limit", "outside_declared_limit"]);
+  // The same turn swings about 30 degrees over the axle and 43 with the hitch behind it.
+  expect(rows[3]!.endRad[1] * (180 / Math.PI)).toBeCloseTo(30, 0);
+  expect(rows[4]!.endRad[1] * (180 / Math.PI)).toBeCloseTo(43, 0);
   // The second path ends inside the limit it passed on the way, near the exact angle 2 atan(tan(0.05) e^(12/8)).
   const there = rows[1]!;
   expect(there.endRad[1]).toBeLessThan(0.3);
@@ -120,12 +147,18 @@ it("records what G-477 charts, from the example's own declarations", async () =>
 type Range = readonly [number, number];
 interface RecordedHitch {
   readonly label: string;
-  readonly input: { readonly trailerAxleDistanceM: number; readonly initialAngleRad: Range; readonly limitRad: number; readonly segments: readonly { readonly signedLengthM: number; readonly curvaturePerM: number }[] };
+  readonly input: {
+    readonly trailerAxleDistanceM: number; readonly hitchSetBackM?: number; readonly initialAngleRad: Range; readonly limitRad: number;
+    readonly secondJoint?: { readonly axleDistanceM: number; readonly initialAngleRad: Range; readonly limitRad: number };
+    readonly segments: readonly { readonly signedLengthM: number; readonly curvaturePerM: number }[];
+  };
   readonly verdict: "within_declared_limit" | "outside_declared_limit" | "not_proven";
+  readonly hitchVerdict?: RecordedHitch["verdict"];
   readonly endRad: Range;
   readonly rangeRad: Range;
-  /** Distance traveled in metres, and the top of the proven range there in radians. */
+  /** Distance traveled in metres, and the largest angle the proven range allows there, either way, in radians. */
   readonly upper: readonly Range[];
+  readonly secondJoint?: { readonly verdict: RecordedHitch["verdict"]; readonly endRad: Range; readonly rangeRad: Range; readonly upper: readonly Range[] };
 }
 
 export const RECORDED_HITCHES: readonly RecordedHitch[] = ${JSON.stringify(rows)};

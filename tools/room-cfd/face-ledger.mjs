@@ -1,6 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 // Internal projection of an accepted study. No external result ingestion.
 import { solarConverged } from "./solar.mjs";
+import { roomSpecificHeat } from "./humidity.mjs";
 import { hvacBalance } from "./live-hvac.mjs";
 import { centreM as patchCentre, patches } from "./room-faces.mjs";
 
@@ -18,7 +19,7 @@ function refinement(previousJ,currentJ,durationS,limit) {
 
 /** Derive the face and room accounts inside the trusted host, after all release checks.
  * A room-wide pass cannot resolve a local mesh warning. */
-export function faceLedger(runs,originM,dimensionsM,limits,geometry) {
+export function faceLedger(runs,originM,dimensionsM,limits,geometry,withHumidity=false) {
   if (originM.length !== 3 || dimensionsM.length !== 3 || !originM.every(Number.isFinite) ||
       !dimensionsM.every(d => Number.isFinite(d) && d > 0) ||
       ![limits.meshFraction,limits.timeFraction].every(v => Number.isFinite(v) && v >= 0)) {
@@ -27,6 +28,14 @@ export function faceLedger(runs,originM,dimensionsM,limits,geometry) {
   const [coarse,fine,refined] = runs;
   if (runs.length !== 3 || runs.some(r => r.mode !== "two-way" || !r.steps.length ||
       r.steps.length !== refined.steps.length)) throw Error("Expected three complete room runs.");
+  // Reconstruct the reference from each native parent before accounting
+  // for the resolved supply and return. Do not trust a port to set it.
+  const specificHeatJkgK = roomSpecificHeat(refined.parent,withHumidity);
+  if (runs.some(r => roomSpecificHeat(r.parent,withHumidity)!==specificHeatJkgK ||
+      r.specificHeatJkgK!==(withHumidity ? specificHeatJkgK : undefined) ||
+      r.steps.some(s=>Boolean(s.envelope.humidity)!==withHumidity))) {
+    throw Error("Room heat capacity differs across refinements.");
+  }
   const seen = new Set();
   const intervals = refined.steps.map((step,i) => {
     const {stepId,durationS,air,envelope} = step;
@@ -81,7 +90,7 @@ export function faceLedger(runs,originM,dimensionsM,limits,geometry) {
       if (Boolean(air.turbulence && envelope.hvac?.airLoops)!==(envelope.returnW!==undefined)) {
         throw Error("Check the reviewed return heat measurement.");
       }
-      hvac = hvacBalance(step.appliedHVAC,envelope.hvac,air.ventilation,durationS,envelope.returnW);
+      hvac = hvacBalance(step.appliedHVAC,envelope.hvac,air.ventilation,durationS,envelope.returnW,specificHeatJkgK);
     } else if (!(Math.abs(terminalJ/durationS-(envelope.terminalW ?? 0))<=1e-6)) {
       throw Error("Terminal heat readback differs.");
     }
@@ -97,7 +106,7 @@ export function faceLedger(runs,originM,dimensionsM,limits,geometry) {
   const review = intervals.flatMap(row => row.faces.filter(f => f.review).map(f => ({
     stepId:row.stepId,patch:f.patch,id:f.id,mesh:f.mesh.review,time:f.time.review,
   })));
-  return {intervals,review,warning:review.length
+  return {intervals,review,...(withHumidity && {specificHeatJkgK}),warning:review.length
     ? "Review local heat sensitivity before using these faces. The room check is aggregate."
     : "Research window only. Local sensitivity checks do not validate placement."};
 }

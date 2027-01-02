@@ -81,7 +81,7 @@ export function drawingOf(pdf: Uint8Array): { readonly texts: readonly Drawn[]; 
 /** The words of the drawing itself, without its bill and title block. */
 export function drawingWords(pdf: Uint8Array): readonly SheetText[] {
   const { width, print } = paperSize(pdf), start = columnStart(width), first = pagesOf(pdf)[0];
-  return first ? readSheet(first).map((t) => ({ ...t, x: t.x / print, y: t.y / print })).filter((t) => t.x < start) : [];
+  return first ? drawn(first, print).texts.filter((t) => t.x < start).map((t) => ({ text: t.text, x: t.x, y: t.y, turned: Math.abs(t.s) > 1e-6, end: { x: t.x + t.c * t.width, y: t.y + t.s * t.width } })) : [];
 }
 
 export interface PrintedColumn {
