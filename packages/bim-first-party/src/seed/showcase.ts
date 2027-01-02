@@ -1478,6 +1478,21 @@ export const SHOWCASE_RULE_SETTINGS = {
 
 const SHOWCASE_RULE_SETTINGS_NOTE = "Synthetic Showcase standard, for demonstration only";
 
+/**
+ * The Showcase firm's severity floors by stage (#2387), saved as its "Firm" `lint_settings` record and
+ * printed on G-027: a view that draws nothing is a warning at review and an error at issue. A check that
+ * names no stage is unchanged; one run at a stage applies the floor.
+ */
+export const SHOWCASE_FIRM_RULE_SETTINGS = {
+  "view-shows-nothing": { stages: { review: "warning", issue: "error" } },
+} as const satisfies Readonly<Record<string, { readonly stages: Readonly<Partial<Record<"author" | "review" | "issue", "error" | "warning" | "info">>> }>>;
+
+const SHOWCASE_FIRM_RULE_SETTINGS_NOTE = "Synthetic Showcase firm standard, for demonstration only";
+
+function showcaseStageWords(stages: Readonly<Partial<Record<"author" | "review" | "issue", string>>>): string {
+  return (["author", "review", "issue"] as const).flatMap((stage) => (stages[stage] ? [`${stage} ${stages[stage]}`] : [])).join(", ");
+}
+
 function showcaseRuleSettingWords(setting: { readonly severity?: string; readonly enabled?: boolean; readonly params?: Readonly<Record<string, number | string | boolean>> }): string {
   const words: string[] = [];
   if (setting.enabled !== undefined) words.push(setting.enabled ? "on" : "off");
@@ -11178,13 +11193,15 @@ function buildShowcase(modelId: string): ModelState {
   });
   // Sheet G-027 (#1128): the project's own check rule settings, kept in the model as the "Project"
   // `lint_settings` record, so every check of the Showcase (the Coordination pane, a script, the tool
-  // server) starts from them. The sheet prints the same settings the record holds.
+  // server) starts from them. The sheet prints the same settings the record holds. The "Firm" record
+  // (#2387) keeps the firm's severity floors by stage, which apply only to a check that names a stage.
   m = runCmds(m, [
     { type: "save_catalog_entry", entry: { type: "lint_settings", name: "Project", note: SHOWCASE_RULE_SETTINGS_NOTE, rules: SHOWCASE_RULE_SETTINGS } },
+    { type: "save_catalog_entry", entry: { type: "lint_settings", name: "Firm", note: SHOWCASE_FIRM_RULE_SETTINGS_NOTE, rules: SHOWCASE_FIRM_RULE_SETTINGS } },
     { type: "create_sheet", sheetId: "sheet-g027-rules", number: "G-027", name: "CHECK RULE SETTINGS", discipline: "general", group: "Coordination", sortOrder: 814 },
-    { type: "add_drawing_item", itemId: "g027-frame", ownerId: "sheet-g027-rules", shape: "rect", points: [{ x: 20, y: 20 }, { x: 336, y: 230 }] },
+    { type: "add_drawing_item", itemId: "g027-frame", ownerId: "sheet-g027-rules", shape: "rect", points: [{ x: 20, y: 20 }, { x: 336, y: 258 }] },
     { type: "add_drawing_item", itemId: "g027-hdr-rule", ownerId: "sheet-g027-rules", shape: "line", points: [{ x: 20, y: 36 }, { x: 336, y: 36 }], lineStyle: { colour: "#1d4ed8" } },
-    { type: "create_text_note", itemId: "note-g027-rules", ownerId: "sheet-g027-rules", at: { x: 28, y: 26 }, width: 300, textSize: 3.9,
+    { type: "create_text_note", itemId: "note-g027-rules", ownerId: "sheet-g027-rules", at: { x: 28, y: 26 }, width: 300, textSize: 3.5,
       paragraphs: [
         { runs: [{ text: "PROJECT CHECK RULE SETTINGS  •  KEPT IN THE MODEL", bold: true }] },
         { runs: [{ text: "" }] },
@@ -11197,6 +11214,12 @@ function buildShowcase(modelId: string): ModelState {
         { runs: [{ text: "• Set them in Manage, Coordination, Rules (open a rule), or from a script with checks.configureRules. List them with checks.rules." }] },
         { runs: [{ text: "• A script's change is a staged edit: nothing is saved until a person approves the preview." }] },
         { runs: [{ text: `• Basis: ${SHOWCASE_RULE_SETTINGS_NOTE}` }] },
+        { runs: [{ text: "" }] },
+        { runs: [{ text: "THE FIRM'S FLOORS BY STAGE", bold: true }] },
+        ...Object.entries(SHOWCASE_FIRM_RULE_SETTINGS).map(([ruleId, setting]) => ({ runs: [{ text: `• ${ruleId}: ${showcaseStageWords(setting.stages)}` }] })),
+        { runs: [{ text: "• A check run at a stage (checks.clashes with stage: \"issue\") makes each finding at least that serious. With no stage, nothing changes." }] },
+        { runs: [{ text: "• A project can raise a floor but not lower it, or turn the rule off: that setting is refused in words. See stage-rule-settings." }] },
+        { runs: [{ text: `• Basis: ${SHOWCASE_FIRM_RULE_SETTINGS_NOTE}` }] },
         { runs: [{ text: "" }] },
         { runs: [{ text: "WET WALL   /   L1 COLD WATER HEADER AT SETUP", bold: true }] },
         { runs: [{ text: `${headerId}   •   ${headerCheck.checkedSegments === 0 ? "Unchecked" : headerCheck.violations.length ? "Review route" : "Fits"}   •   Sample allowance of 5 mm from the outside surface to each wall face.` }] },

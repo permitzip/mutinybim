@@ -9,7 +9,7 @@
 import { LINT_SETTINGS_FIRM_ID, LINT_SETTINGS_PROJECT_ID, type ModelState } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { ALL_RULES, DEFAULT_LINT_CONFIG, LintEngine, activeLintRules, effectiveLintConfig, inspectLintRules, ruleSettingSources, storedRuleOverrides } from "@permitzip/bim-lint";
-import { SHOWCASE_RULE_SETTINGS, createShowcaseDemoModel } from "../src/seed/showcase";
+import { SHOWCASE_FIRM_RULE_SETTINGS, SHOWCASE_RULE_SETTINGS, createShowcaseDemoModel } from "../src/seed/showcase";
 import { withoutSheetLabels } from "../testing/showcase";
 
 const STALE = "linked-detail-stale";
@@ -27,10 +27,10 @@ function check(model: ModelState) {
 describe("Showcase: project check rule settings (#1128)", () => {
   const model = createShowcaseDemoModel();
 
-  it("keeps the project's settings as one record in the model, and no firm record", () => {
+  it("keeps the project's settings as one record in the model, and the firm's stage floors (#2387) as another", () => {
     expect(model.elements[LINT_SETTINGS_PROJECT_ID]).toMatchObject({ kind: "service_catalog", entry: { type: "lint_settings", name: "Project", rules: SHOWCASE_RULE_SETTINGS } });
-    expect(model.elements[LINT_SETTINGS_FIRM_ID]).toBeUndefined();
-    expect(storedRuleOverrides(model)).toEqual({ firm: {}, project: SHOWCASE_RULE_SETTINGS });
+    expect(model.elements[LINT_SETTINGS_FIRM_ID]).toMatchObject({ kind: "service_catalog", entry: { type: "lint_settings", name: "Firm", rules: SHOWCASE_FIRM_RULE_SETTINGS } });
+    expect(storedRuleOverrides(model)).toEqual({ firm: SHOWCASE_FIRM_RULE_SETTINGS, project: SHOWCASE_RULE_SETTINGS });
   });
 
   it("a check with default settings reports the stale detail as an error; without the record it is the shipped warning", () => {
@@ -38,6 +38,7 @@ describe("Showcase: project check rule settings (#1128)", () => {
     expect(stale).toEqual([expect.objectContaining({ severity: "error", elementIds: expect.arrayContaining(["view-detail-wh-assembly"]) })]);
 
     // Control: the same model without the project's record.
+    // The firm's floors apply only to a check that names a stage, so this one runs without them.
     const { [LINT_SETTINGS_PROJECT_ID]: _record, ...elements } = model.elements;
     const plain = check({ ...model, elements });
     expect(plain.filter((f) => f.rule === STALE)).toEqual([expect.objectContaining({ severity: "warning", elementIds: stale[0]?.elementIds })]);
@@ -50,7 +51,9 @@ describe("Showcase: project check rule settings (#1128)", () => {
   it("the rule list shows the project's values against the shipped defaults", () => {
     const entries = withModelStatePacks(model, () =>
       inspectLintRules(activeLintRules(), effectiveLintConfig(model, DEFAULT_LINT_CONFIG), new Set(ALL_RULES.map((r) => r.id)), ruleSettingSources(model, DEFAULT_LINT_CONFIG)));
-    expect(entries.filter((e) => e.setBy).map((e) => e.id).sort()).toEqual([DRIFT, STALE]);
+    // The firm's record (#2387) sets stage floors on one more rule; its severity with no stage is unchanged.
+    expect(entries.filter((e) => e.setBy).map((e) => e.id).sort()).toEqual([DRIFT, STALE, "view-shows-nothing"]);
+    expect(entries.find((e) => e.id === "view-shows-nothing")).toMatchObject({ severity: "warning", setBy: ["firm"] });
     expect(entries.find((e) => e.id === STALE)).toMatchObject({ defaultSeverity: "warning", severity: "error", setBy: ["project"] });
     expect(entries.find((e) => e.id === DRIFT)?.parameters.find((p) => p.name === "numericRelativeTolerance")).toMatchObject({ default: 1e-4, value: 0.02, overridden: true });
   });
