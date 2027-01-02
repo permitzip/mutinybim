@@ -4,7 +4,7 @@
  * A slab whose stored outline lost a corner is never sound. The site calculation gives what it gave before and names
  * the slab, so nothing passes. No truck path passes either, and it keeps the conflicts it had. The model is synthetic.
  */
-import { DEFAULT_SETTINGS, MEASURE_RULE_POINT, SURFACE_FACE_POINT, asElementId, commandSchema, draftElements, elementValues, elementsOfKind, executeCommand, fieldProviderRegistry, notingReads, slabClassMeasureRule, structureAboveAt, surfaceFaceKinds, withUpgradePolicy, type Command, type ElementId, type ModelState, type Primitive, type Revision, type Slab, type Vec2, type ViewElement } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, MEASURE_RULE_POINT, ReadIndex, SURFACE_FACE_POINT, asElementId, commandSchema, draftElements, elementValues, elementsOfKind, executeCommand, fieldProviderRegistry, notingReads, slabClassMeasureRule, structureAboveAt, surfaceFaceKinds, withElementReads, withUpgradePolicy, type BimElement, type Command, type ElementId, type ModelState, type Primitive, type Revision, type Slab, type Vec2, type ViewElement } from "@permitzip/bim-kernel";
 import { openSchedule } from "@permitzip/bim-kernel/schedules";
 import { PackSet, contribute, definePack, runPackCalc, runPackLint, withPackSet } from "@permitzip/bim-pack";
 import { CIVIL_PACK, CIVIL_SITE_GRAPHICS_ROW, CIVIL_SITE_STATISTICS_TEMPLATE, CREATE_FEATURE_LINE, SITE_LAYOUT_CLASS, SITE_LAYOUT_PARAM, evaluateCivilSiteStatisticsForm, evaluateSiteStatistics, solveVehicleSweptPath, DESIGN_VEHICLES } from "../src";
@@ -1998,6 +1998,15 @@ describe("rooms that give the area when no ground slab counts", () => {
     expect(outcome(withoutFirst(sound, space), false).found).toMatch(/^FAR, impervious, open space/);
   });
 
+  it("gives the same for a preview where a key that held nothing is filled", () => {
+    const space = [[6_000, 3_000], [9_000, 7_000]] as const;
+    const stored = withoutFirst(changed(split(space, room("rm", [13_000, 0], [21_000, 5_000]), withSpace("rm"), ...study("pit")), "rm", { outline: [], areaSqM: 40 }), space), { L2, ...rest } = stored.elements;
+    const preview = { ...stored, elements: draftElements(Object.assign({ L2: undefined }, rest) as ModelState["elements"]) };
+    Object.assign(preview.elements, { L2 });
+    expect(outcome(preview, false).found).toMatch(/^FAR, impervious, open space/);
+    expect(outcome(preview, false)).toEqual(outcome(stored, false));
+  });
+
   it("keeps a coverage failure when the damaged slab can only be a roof", () => {
     const top = [[0, 0], [12_000, 5_000]] as const;
     const sound = smallLot(level("B", -3_000), slab("basement", ...top, { levelId: "B" }), spaceAt("B", [100, 100], [4_900, 4_900]), slab("deck", [0, 0], [5_000, 5_000]), room("shop", [13_000, 0], [21_000, 5_000]), slab("top", ...top, { offsetMm: 3_000 }));
@@ -2493,6 +2502,55 @@ it("reads a preview again through a view that notes what is read", () => {
   expect(reads().all).toBe(false);
   Object.assign(source, { deck, roof });
   expect(floorArea(view)).toEqual([1_076.4, false]);
+});
+
+it("notes what an easement in a changed preview depends on", () => {
+  const plan = underRoof(wall("upper", { x: 100, y: 2_000 }, { x: 9_500, y: 2_000 }, 3_200), zone("ease", SITE_LAYOUT_CLASS.easement, [100, 100], [900, 900]));
+  const { upper, deck, ...rest } = plan.elements, draft = draftElements(rest);
+  const status = (elements: ModelState["elements"]) => CIVIL_FIELD_PROVIDER.fields?.find((f) => f.path === "civil.easement_status")?.read?.(elements["ease"] as BimElement, { elements });
+  withPackSet(SET, () => {
+    expect(status(draft)).toBe("CLEAR");
+    Object.assign(draft, { deck });
+    const { result, reads } = withElementReads(draft, status), index = new ReadIndex();
+    expect(result).toBe("CLEAR");
+    index.put("status", reads);
+    expect(index.touchedBy([{ id: "upper", was: undefined, is: upper }]).has("status")).toBe(true);
+    expect(status(Object.assign({ ...draft }, { upper }))).toBe("CONFLICT (1)");
+  });
+});
+
+describe("a preview where a key that held nothing is filled", () => {
+  // The record is the last one then, and which of two levels is the ground level goes by their order.
+  const fill = (model: ModelState, key: string, ...more: Record<string, unknown>[]) => {
+    const { [key]: filled, ...rest } = model.elements, preview = { ...model, elements: draftElements(Object.assign({ [key]: undefined }, rest) as ModelState["elements"]) };
+    return { preview, write: () => Object.assign(preview.elements, { [key]: filled }, ...more) };
+  };
+  const level = (levelId: string, name: string, elevationMm: number): Command => ({ type: "create_level", levelId, name, elevationMm });
+
+  it("keeps the building on the ground beside another level there", () => {
+    const { preview, write } = fill(build(FLOOR, zone("ease", SITE_LAYOUT_CLASS.easement, [100, 100], [900, 900]), level("annex", "Annex", 0)), "annex");
+    const read = () => withPackSet(SET, () => [easementStatus(openEasements(preview)), solveVehicleSweptPath([{ x: 5_000, y: -10_000 }, { x: 5_000, y: 15_000 }], DESIGN_VEHICLES.fire_apparatus, { model: preview }).conflicts.map((c) => c.obstacleId)]);
+    expect(read()).toEqual([["CONFLICT (1)"], ["floor"]]);
+    write();
+    expect(read()).toEqual([["CONFLICT (1)"], ["floor"]]);
+  });
+
+  it.each([["annex", 1_076.4], ["L1", 538.2]])("finds the level of a room by its name when %s is last", (key, total) => {
+    const plan = build(level("annex", "Level -1", -4_000), FLOOR, slab("deck", [0, 0], [10_000, 5_000], { levelId: "L2" }), room("rm", [100, 100], [9_800, 4_900])), { deck, rm, ...rest } = plan.elements;
+    const named = { ...rm, levelId: undefined, partition: { ...(rm as { partition?: object }).partition, level: "LEVEL 01" } };
+    const { preview, write } = fill({ ...plan, elements: rest }, key, { deck, rm: named });
+    floorArea(preview);
+    write();
+    const fresh = { ...plan, elements: Object.fromEntries(elementValues(preview.elements).map((el) => [el.id, el])) };
+    expect([floorArea(preview)[0], floorArea(fresh)[0]]).toEqual([total, total]);
+  });
+
+  it("shows an add-on the slabs in their order when it looks for roofs", () => {
+    const plan = withBounds(bothStoredAs(addCanopy(underRoof()), "floor", box([0, 0], [4_800, 5_000])), "sp", box([100, 100], [4_600, 4_400])), { preview, write } = fill(plan, "deck"), seen: string[][] = [];
+    write();
+    expect(floorArea(preview, withCanopy((elements) => { const slabs = elementsOfKind(elements, "slab"); seen.push(slabs.map((s) => s.id)); return slabs.at(-1)?.outline ?? null; }))).toEqual([796.5, false]);
+    for (const ids of seen) expect(ids).toEqual(["floor", "deck"]);
+  });
 });
 
 it("counts two easements that were stored with one id", () => {

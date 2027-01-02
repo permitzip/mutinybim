@@ -230,32 +230,50 @@ export function oncePer<K extends object, T>(work: (key: K) => T): (key: K) => T
 const behind = (elements: Elements): Elements => readingKinds(elements, []);
 /** The same elements under the same keys, in an object of its own. */
 function copyOf(elements: Elements): Elements {
-  // Not Object.keys() on a preview, which stops when a key that held nothing was filled later.
-  const from = behind(elements), copy: Elements = Object.fromEntries((recordSlots(from) ? Object.keys(from) : elementKeys(from)).map((key): readonly [string, BimElement] => [key, elements[key] as BimElement]));
+  const copy = { ...elements };
   // The kernel indexes a model once. Until then its lists also hold what is stored as nothing.
   recordSlots(copy);
   return copy;
 }
-/** What a model that can still be written to holds: each record and the key it is under. */
-const heldIn = (elements: Elements): readonly unknown[] => (recordSlots(elements) ? [] : [...elementKeys(elements), ...elementValues(elements)]);
 const areSame = (a: readonly unknown[], b: readonly unknown[]): boolean => a.length === b.length && a.every((part, i) => part === b[i]);
-/** What a preview of an edit held when it was first read here. */
-const firstRead = new WeakMap<Elements, readonly unknown[]>();
-
 /**
- * What `work` gives for a model, worked out once for each revision and set of add-ons: an add-on can say which slabs are floors.
- * A preview of an edit can still be written to, so it also has to hold the same records as before. Once it holds others than at
- * first, `work` gets a copy, because the kernel can still have what it read from the first ones.
+ * What a preview of an edit holds now, in an object nobody writes to: the same one until the preview changes. Any other model is given
+ * back. The kernel keeps what it read from a record, so after a write it could still go by what the preview held before.
  */
+export function atRest(elements: Elements): Elements {
+  if (behind(elements) !== elements || recordSlots(elements)) return elements;
+  const known = activePackSet().memo("civil.previews", () => new WeakMap<Elements, { readonly copy: Elements; readonly keys: readonly string[]; readonly values: readonly BimElement[] }>());
+  const keys = elementKeys(elements), values = elementValues(elements), held = known.get(elements);
+  if (held && areSame(held.keys, keys) && areSame(held.values, values)) return held.copy;
+  // A key that held nothing and was filled later is listed twice, and the record is in the last place.
+  const last = [...new Set(keys.toReversed())].reverse();
+  const copy: Elements = Object.fromEntries(last.flatMap((key): (readonly [string, BimElement])[] => { const el = elements[key]; return el ? [[key, el]] : []; }));
+  known.set(elements, { copy, keys, values });
+  return copy;
+}
+/** What `work` gives for `held`, which has the elements `elements` has. If that is a view that notes what is read, it notes what `work` reads. */
+function readFrom<T>(held: Elements, elements: Elements, work: (elements: Elements) => T): T {
+  if (behind(elements) === elements) return work(held);
+  const noted = notingReads(held);
+  try {
+    return work(noted.elements);
+  } finally {
+    const { ids, kinds, hosts, all } = noted.reads();
+    readingKinds(elements, [...kinds]);
+    for (const id of ids) Reflect.has(elements, id);
+    // Listing a preview can stop, but it is noted first.
+    if (all || hosts) readOr(() => Object.keys(elements), []);
+  }
+}
+
+/** What `work` gives for a model, worked out once for each revision and set of add-ons: an add-on can say which slabs are floors. */
 export function oncePerRevision<T>(id: string, work: (model: Pick<ModelState, "elements">) => T): (model: Pick<ModelState, "elements">) => T {
   return (model) => {
-    const { elements } = model, known = activePackSet().memo(id, () => new WeakMap<Elements, { readonly value: T; readonly parts: readonly unknown[] }>());
-    const from = behind(elements), parts = heldIn(from), held = known.get(elements);
-    if (held && areSame(held.parts, parts)) return held.value;
-    const first = firstRead.get(from) ?? parts;
-    firstRead.set(from, first);
-    const value = work(areSame(first, parts) ? model : { elements: copyOf(elements) });
-    known.set(elements, { value, parts });
+    const { elements } = model, from = behind(elements), now = atRest(from), key = elements === from ? now : elements;
+    const known = activePackSet().memo(id, () => new WeakMap<Elements, { readonly value: T; readonly now: Elements }>()), held = known.get(key);
+    if (held?.now === now) return held.value;
+    const value = now === from ? work(model) : readFrom(now, elements, (seen) => work({ elements: seen }));
+    known.set(key, { value, now });
     return value;
   };
 }
@@ -1218,7 +1236,7 @@ export const buildingSlabs = oncePerRevision("civil.sortedSlabs", ({ elements })
     const because = only.damaged ? [] : lower();
     return { floors: [only.slab], pads: [], ...(because.length > 0 ? { inDoubt: [{ slab: only.slab, maybe: "roof", because }], links: [{ slab: only.slab, because, ...ANYTHING }] } : { inDoubt: [] }) };
   };
-  return slabs.length > 1 ? sortSlabs(elements, slabs, shapeless) : { ...(readOr(() => sortSlabs(copyOf(elements), slabs, shapeless), undefined) ?? unsorted()), floors: [only.slab], pads: [] };
+  return slabs.length > 1 ? sortSlabs(elements, slabs, shapeless) : { ...(readOr(() => readFrom(copyOf(behind(elements)), elements, (apart) => sortSlabs(apart, slabs, shapeless)), undefined) ?? unsorted()), floors: [only.slab], pads: [] };
 });
 
 /**
