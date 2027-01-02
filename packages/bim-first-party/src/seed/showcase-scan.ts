@@ -205,7 +205,8 @@ export function showcaseScanToWallsSheet(): Command[] {
       type: "create_text_note", itemId: "note-g928-scan-to-walls", ownerId: SHEET, at: { x: 19, y: 21 }, width: 320, textSize: 2.5,
       paragraphs: [
         { runs: [{ text: "A LINKED POINT CLOUD, FITTED BEFORE ANY WALL IS PLACED. THE CLOUD IS MADE UP, NOT A REAL SCAN.", bold: true }] },
-        { runs: [{ text: "The link names the LAS file by its digest and keeps the unit (metres) and placement the person stated: the file says neither, so neither is guessed. A script reads the same with building.scanSlice, building.fitWalls and building.scanDeviation, and places the walls it accepts through the normal preview and approval." }] },
+        { runs: [{ text: "The LAS link records the digest, metres and stated placement. Compare the 3D overlay with this sample before accepting any wall." }] },
+        { runs: [{ text: `3D sample bounds in model mm (X, Y, Z) from (${cloud.boundsMm.min.map(Math.round).join(", ")}) to (${cloud.boundsMm.max.map(Math.round).join(", ")}). Run scan-overlay to check the same coordinates.` }] },
       ],
     },
     { type: "place_viewport", viewportId: "vp-g928-scan-candidates", sheetId: SHEET, viewId: CANDIDATES, center: { x: 150, y: 75 }, title: "none" },

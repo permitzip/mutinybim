@@ -11,6 +11,7 @@ import { pdfLimit, pdfParts } from "./pdf-upload-parts";
 export interface PdfHost {
   save: HostedUploads["savePdf"];
   allow(user: string): boolean;
+  standing?(user: string, grant: string, model: string): string | undefined;
 }
 interface Session {
   projectId: string;
@@ -29,7 +30,7 @@ const help = {
   script, check: { tool: "bim_check_output", args: target },
   preview: { tool: "bim_run_script", args: { ...target, values: { name: "drawing.pdf", part0: "<base64>", part1: "<continuation>" } } },
   example: 'const values = { name: "drawing.pdf" }; bytes.toString("base64").match(/.{1,400}/g).forEach((s,i) => { values["part"+i] = s });',
-  instructions: "Use a Node Buffer of PDF bytes up to 32 MiB. No URLs or paths. For multiple requests, send up to 2 MiB of raw bytes per request, restarting part0 each time. Set values.totalBytes to the full decimal byte count as a string on every call. Include the returned upload and offset strings in subsequent values. Finish within ten minutes. For clients that reconnect between chunks, include values.expectedDigest on every request from the first chunk onward. Use sha384: or sha512: followed by the lowercase hex digest of the entire original file. Keep the same account, grant, model, upload ID and file name. Without this pin keep the same session. A complete preview can be approved after reconnecting under the same grant. Uploads are shared across all branches. Show the name, size and digest, then send apply_with.args unchanged to bim_apply_output for approval. Preview again after 30 minutes or a host restart. Use the returned assetRef and digest in a separate branch script for PDF page evidence. Use Files in the browser for larger PDFs.",
+  instructions: "Use a Node Buffer of PDF bytes up to 32 MiB. No URLs or paths. For multiple requests, send up to 2 MiB of raw bytes per request, restarting part0 each time. Set values.totalBytes to the full decimal byte count as a string on every call. Include the returned upload and offset strings in subsequent values. Finish within ten minutes. For clients that reconnect between chunks, include values.expectedDigest on every request from the first chunk onward. Use sha384: or sha512: followed by the lowercase hex digest of the entire original file. Keep the same account, grant, model, upload ID and file name. Without this pin keep the same session. A complete preview can be approved after reconnecting under the same grant. Uploads are shared across all branches. Owners may allow new PDF uploads for one model and connection under Connect > Assistants signed in > Shared PDF uploads. Show the name, size and digest. Send apply_with.args unchanged to bim_apply_output. When standingApproval is true, apply without asking again. Otherwise the host asks for approval. Preview again after 30 minutes or a host restart. Use the returned assetRef and digest in a separate branch script for PDF page evidence. Use Files in the browser for larger PDFs.",
 };
 const key = z.object({ script: z.object({ key: z.string() }) });
 const request = z.object({
@@ -75,7 +76,13 @@ export function pdfUploads(host: PdfHost) {
       // Keep the originating run in the receipt. Only the host supplies it.
       const row = proposed ? undefined : previews.get(token);
       if (apply && (!row || row.user !== user || row.grantId !== grantId || row.expires <= Date.now())) return refuse(stale);
-      const hash = "sha256:" + createHash("sha256").update(canonicalJson({ user, grantId, runId: row?.runId ?? runId, envelope })).digest("hex");
+      // Bind the server-only version to this exact preview. Enabling, revoking
+      // or re-granting permission cannot turn an older preview into consent.
+      const standing = () => access === "owner" ? host.standing?.(user, grantId, model) : undefined;
+      const version = standing();
+      const hash = "sha256:" + createHash("sha256").update(canonicalJson({
+        user, grantId, runId: row?.runId ?? runId, envelope, ...(version && { pdfPermission: version }),
+      })).digest("hex");
       const expected = { ...envelope, output_hash: hash };
       const summary = "Add PDF to shared model files: " + details.name;
       const reasons = ["Everyone with model access can read this file on all branches.", details.bytes + " bytes. " + details.digest];
@@ -86,21 +93,24 @@ export function pdfUploads(host: PdfHost) {
           return refuse("Finish an upload or wait for a preview to expire.");
         const timer = setTimeout(() => previews.delete(token), lifetime).unref();
         previews.set(token, { user, runId, grantId, bytes: proposed.bytes, expires: Date.now() + lifetime, hash, timer });
-        return reply({ status: "preview", summary, reasons, nothing_changed: true, apply_with: { tool: "bim_apply_output", args: expected } });
+        return reply({ status: "preview", summary, reasons, nothing_changed: true, ...(version && { standingApproval: true }), apply_with: { tool: "bim_apply_output", args: expected } });
       }
       if (!details.name || !row || row.hash !== hash || canonicalJson(args) !== canonicalJson(expected)) return refuse(stale);
       // Reconnected clients can submit the same preview while the first prompt is open.
       if (row.reviewing) return refuse("This PDF preview is already awaiting approval. Wait for that request to finish and check Files.");
-      const allowed = async () => await ctx.access(model) === access && await ctx.revision(model) === revision && await ctx.access(model) === access;
+      const allowed = async () => await ctx.access(model) === access && await ctx.revision(model) === revision &&
+        await ctx.access(model) === access && (!version || version === standing());
       row.reviewing = true;
       try {
-        const decision = await ctx.approvals.decide(extra, {
-          tool, projectId, modelId: model, summary, reasons, tier: "ask_every_time", previewBinding: hash,
-          outputEvidence: { baseRevision: revision, previewHash: hash, outputHash: hash },
-        }, approvalIoFromRequest(extra));
-        if (!decision.approved) {
-          if (decision.declined && previews.delete(token)) clearTimeout(row.timer);
-          return refuse(decision.message);
+        if (!version) {
+          const decision = await ctx.approvals.decide(extra, {
+            tool, projectId, modelId: model, summary, reasons, tier: "ask_every_time", previewBinding: hash,
+            outputEvidence: { baseRevision: revision, previewHash: hash, outputHash: hash },
+          }, approvalIoFromRequest(extra));
+          if (!decision.approved) {
+            if (decision.declined && previews.delete(token)) clearTimeout(row.timer);
+            return refuse(decision.message);
+          }
         }
         if (!await allowed() || row.expires <= Date.now() || !previews.delete(token)) return refuse(stale);
       } finally {
@@ -114,7 +124,7 @@ export function pdfUploads(host: PdfHost) {
         const saved = await host.save(user, model, details.name, row.bytes, allowed);
         if (saved === "full") return refuse("There is not enough upload space for this PDF.");
         if (!saved || await ctx.access(model) !== access) return unconfirmed();
-        return reply({ status: "saved", assetRef: saved.id, digest: details.digest, name: details.name,
+        return reply({ status: "saved", ...(version && { standingApproval: true }), assetRef: saved.id, digest: details.digest, name: details.name,
           message: "The PDF is shared. Attach page evidence to elements in your branch in a separate script." });
       } catch { return unconfirmed(); }
     }

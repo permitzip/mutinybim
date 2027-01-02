@@ -5,16 +5,16 @@
  * panel LP-U1. The panel serves it because one of its ratings (208 V) runs
  * on the panel; its 20 A MCA is read at 208 V; its tag prints both ratings.
  */
-import { fieldText } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, fieldText } from "@permitzip/bim-kernel";
 import { CONNECTED_LOAD_ONLY, ElectricalLoadEngine, equipmentConnectionOf, panelSchedule } from "@permitzip/bim-pack-electrical";
 import { createShowcaseDemoModel } from "../src/seed/showcase";
-import { DUAL_RATED_LINK, DUAL_RATED_PANEL, DUAL_RATED_SHEET, DUAL_RATED_UNIT, DUAL_RATED_VIEW } from "../src/seed/showcase-dual-rated";
+import { DUAL_RATED_LINK, DUAL_RATED_PANEL, DUAL_RATED_SHEET, DUAL_RATED_UNIT, DUAL_RATED_VIEW, TYPED_LOAD_LINK } from "../src/seed/showcase-dual-rated";
 
 describe("Showcase E-205 dual-rated air handler", () => {
   const model = createShowcaseDemoModel();
 
   it("AH-U1 (208/230 V) is on a 2-pole circuit of LP-U1 (120/208 V 1-phase 3-wire) and loads at 208 V", () => {
-    expect(panelSchedule(model.elements, DUAL_RATED_PANEL)?.circuits.map((c) => [c.linkId, c.poles, c.ratingA])).toEqual([[DUAL_RATED_LINK, 2, 30]]);
+    expect(panelSchedule(model.elements, DUAL_RATED_PANEL)?.circuits.map((c) => [c.linkId, c.poles, c.ratingA])).toEqual([[DUAL_RATED_LINK, 2, 30], [TYPED_LOAD_LINK, 2, 15]]);
     expect(equipmentConnectionOf(model.elements, DUAL_RATED_UNIT)).toMatchObject({ voltage: 230, ratedVoltages: [208, 230], poles: 2 });
     const member = new ElectricalLoadEngine(CONNECTED_LOAD_ONLY).report(model, DUAL_RATED_PANEL)?.links[0]?.members[0];
     expect(member).toMatchObject({ from: "mca" });
@@ -29,6 +29,12 @@ describe("Showcase E-205 dual-rated air handler", () => {
         position: [0, 0, height], direction: [0, 0, 1], flowDirection: "in",
       });
     }
+  });
+
+  it("prints on E-205 which motor load its panel set aside", () => {
+    // Half a horsepower at 208 V, single phase: 5.4 A x 208 V = 1,123 VA.
+    const words = buildSheetSceneFor(model, DUAL_RATED_SHEET, { projectName: "Showcase" }).primitives.flatMap((p) => (p.kind === "text" ? [p.text] : []));
+    expect(words.filter((w) => /typed load/i.test(w)).map((w) => w.toUpperCase())).toEqual(["BP-U1 COUNTS ITS TYPED LOAD, 500 VA, NOT THE 1,123 VA ITS 0.5 HP GIVES."]);
   });
 
   it("puts the LP-U1 panel schedule on sheet E-205", () => {

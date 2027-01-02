@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { isCodeRecordOf } from "../code-record";
-import { areaText, elementsOfKind, unitSystemOf, fineLengthText, type BimElement, type UnitSystem, lengthText, quantityText, type ClassPlanGraphicsRow, type ClassSolidPart, type ClassSolidsRow, type ModelState, type PlanGraphic, type Vec2 } from "@permitzip/bim-kernel";
+import { areaText, elementsOfKind, unitSystemOf, fineLengthText, stockSizeText, type BimElement, type UnitSystem, lengthText, quantityText, type ClassPlanGraphicsRow, type ClassSolidPart, type ClassSolidsRow, type ModelState, type PlanGraphic, type Vec2 } from "@permitzip/bim-kernel";
 import type { CalcSheetBuildRequest, CalcSheetSpec, CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
 import type { BlockDependencyDef, PlayValuesRow } from "@permitzip/bim-pack/runtime";
 import { printableCalcText as print, stockThickness } from "../calc-words";
@@ -135,7 +135,7 @@ export function fireBlockingSheetSpec(model: ModelState, request: CalcSheetBuild
         ["Code of Record", print(read.record.ok ? `IRC ${read.record.record.edition}` : "NOT CONFIRMED"), print(read.record.ok ? read.record.record.source : read.record.reason)],
         ["Building", scope ? scope.dwelling.kind.replace(/_/g, " ") : "NOT STATED", print(scope?.dwelling.source ?? "-")],
         ["Material", print(scope ? FIREBLOCK_MATERIALS[scope.material.kind] : "NOT STATED"), print(scope?.material.source ?? "-")],
-        ...(batts ? [["Batts", print(`${batts.product.replace(/_/g, " ")}, ${stockThickness(batts.heightIn * 25.4, units)} high, ${stockThickness(batts.thicknessIn * 25.4, units)} thick. Held by: ${batts.heldBy}. Packed tightly round any pipe (R302.11.1.2): not checked`), print(scope?.material.source ?? "-")]] : []),
+        ...(batts ? [["Batts", print(`${batts.product.replace(/_/g, " ")}, ${stockSizeText(batts.heightIn * 25.4, units)} high, ${stockSizeText(batts.thicknessIn * 25.4, units)} thick. Held by: ${batts.heldBy}. Packed tightly round any pipe (R302.11.1.2): not checked`), print(scope?.material.source ?? "-")]] : []),
         ...(scope?.material.test ? [["Tested as", print(scope.material.test), print(scope.material.source)]] : []),
         ["Local amendments", print(scope?.amendments?.text ?? "NOT STATED: model code only"), print(scope?.amendments?.source ?? "-")],
         ["Structural blocking in the floors", `${read.structuralBlocking} pieces`, "not counted as fire blocking"],

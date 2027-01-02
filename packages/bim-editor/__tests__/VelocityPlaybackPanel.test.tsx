@@ -2,7 +2,7 @@
 /** @jest-environment jsdom */
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { asElementId, type ModelState, type ViewElement } from '@permitzip/bim-kernel'
-import { readVelocityPlayback, velocityGlyphs, velocityPlaybackCommand, velocitySliceCommand, type VelocityPlaybackInput } from '@permitzip/bim-pack-thermal'
+import { airflowTemperatureCommand, airflowTemperatureSeries, type AirflowTemperatures, readVelocityPlayback, velocityGlyphs, velocityPlaybackCommand, velocitySliceCommand, type VelocityPlaybackInput } from '@permitzip/bim-pack-thermal'
 import { VelocityPlaybackPanel } from '../src/editor/ventilation/VelocityPlaybackPanel'
 
 const view = { id: 'plan', name: 'Upper plane', kind: 'view', viewType: 'floor_plan', props: { level: 'Upper' } } as unknown as ViewElement
@@ -235,5 +235,64 @@ it('can open the model from plan and clears the old viewer on exit', () => {
   rerender(<VelocityPlaybackPanel model={saved} vectorViewer={viewer} />)
   expect(viewer.setVectorField.mock.lastCall?.[0]).toHaveLength(3)
   unmount()
+  expect(viewer.setVectorField).toHaveBeenLastCalledWith(null)
+})
+
+const cloud: AirflowTemperatures = {
+  runId: 'A', edgesMm: [[0, 1000, 2000], [0, 1000], [3000, 4400, 5400]],
+  frames: spec.frames.map(f => ({ seconds: f.seconds, temperaturesK: [295.15 - f.seconds, null, 291.15, 294.15] })),
+}
+function withCloud() {
+  const result = airflowTemperatureCommand(saved, 'plan', cloud)
+  const viewWithField = { ...plan, props: { ...plan.props, ...result.props } }
+  return { ...saved, elements: { ...saved.elements, plan: viewWithField } } as ModelState
+}
+
+it('stores the volume with the original airflow and clears it on a newer run', () => {
+  const paired = withCloud()
+  const s = readVelocityPlayback(paired, paired.elements.plan as ViewElement)
+  if (typeof s === 'string') throw Error(s)
+  expect(s.frames).toEqual(spec.frames)
+  const field = airflowTemperatureSeries(s)
+  expect(field?.originM).toEqual([0, 0, 3])
+  expect(field?.widths).toEqual([[1, 1], [1], [1.4, 1]])
+  expect(field?.activeCells).toEqual([0, 2, 3])
+  expect(field?.frames[1]).toEqual({ endS: 0.5, temperaturesK: [294.65, 291.15, 294.15] })
+  expect(field?.probeK(2, 500, 500, 3900)).toBeCloseTo(293.15)
+  expect(field?.probeK(2, 1500, 500, 3900)).toBeNull()
+  expect(() => airflowTemperatureCommand(paired, 'plan', cloud)).toThrow(/new airflow run/)
+  const next = velocityPlaybackCommand(paired, 'plan', { ...spec, replacesRunId: 'A', runId: 'B', ranAt: '2026-05-01T00:00:00Z' })
+  expect(next.props.velocityPlayback).not.toHaveProperty('temperatureCloud')
+})
+
+it('refuses stale inputs, shifted fields, unsafe temperatures, moving masks and mismatched clocks', () => {
+  expect(() => airflowTemperatureCommand(changed, 'plan', cloud)).toThrow(/out of date/)
+  for (const bad of [
+    { runId: 'B' }, { frames: cloud.frames.slice(1) },
+    { frames: cloud.frames.map(f => ({ ...f, seconds: f.seconds + 0.1 })) },
+    { edgesMm: [[0, 200, 300], [0, 1000], [3000, 4400, 5400]] },
+    { edgesMm: [[0, 1000, 2000], [0, 1000], [3000, 4400, 6000]] },
+    ...[[295, 295, 295, 295], [295, null, 295], [295, null, NaN, 290], [350, null, 290, 295]]
+      .map(temperaturesK => ({ frames: cloud.frames.map((f, i) => i ? f : { ...f, temperaturesK }) })),
+  ]) expect(() => airflowTemperatureCommand(saved, 'plan', { ...cloud, ...bad } as AirflowTemperatures)).toThrow()
+})
+
+it('shows both layers, seeks on the same clock and releases both when inputs change', () => {
+  const viewer = { setVectorField: jest.fn(), frameVectorField: jest.fn(), setTemperatureCloud: jest.fn(() => true) }
+  const paired = withCloud()
+  const { rerender } = render(<VelocityPlaybackPanel model={paired} initialPlanId="plan" vectorViewer={viewer} />)
+  fireEvent.click(screen.getByText('Show in 3D'))
+  expect(screen.getByText('Air temperature 22.00 °C')).toBeTruthy()
+  expect(viewer.setVectorField.mock.lastCall?.[0]).toHaveLength(3)
+  fireEvent.change(screen.getByLabelText('Velocity frame'), { target: { value: '1' } })
+  expect(viewer.setTemperatureCloud).toHaveBeenLastCalledWith(expect.anything(), 0.5, 1)
+  expect(screen.getByText('Air temperature 21.50 °C')).toBeTruthy()
+  fireEvent.click(screen.getByText('Temperature cloud'))
+  expect(viewer.setTemperatureCloud).toHaveBeenLastCalledWith(null)
+  expect(viewer.setVectorField.mock.lastCall?.[0]).toHaveLength(3)
+  fireEvent.click(screen.getByText('Temperature cloud'))
+  rerender(<VelocityPlaybackPanel model={{ ...changed, elements: { ...changed.elements, plan: paired.elements.plan as ViewElement } }}
+    initialPlanId="plan" vectorViewer={viewer} />)
+  expect(viewer.setTemperatureCloud).toHaveBeenLastCalledWith(null)
   expect(viewer.setVectorField).toHaveBeenLastCalledWith(null)
 })

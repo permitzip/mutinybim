@@ -34,6 +34,7 @@ import {
   type VelocityPlaybackInput,
   velocityPlaybackKeys,
   velocityPlaybackCommand,
+  airflowTemperatureCommand, airflowTemperatureKeys, type AirflowTemperatures,
   type DesignDayImport,
   checkCfdMeshes, type CheckCfdMeshesSpec, type CheckCfdMeshesResult,
   GAIN_KIND_SCHEDULE_PARAM,
@@ -1819,6 +1820,20 @@ export const thermal = {
         return velocityPlaybackCommand(model, viewId, spec);
       } catch (error) {
         throw new ScriptRunError(`${what}: ${error instanceof Error ? error.message : "Check the samples."}`);
+      }
+    });
+    ctx.edit(command);
+  },
+
+  /** Pair a temperature cloud with the clock of a saved velocity playback. */
+  attachTemperatureCloud(ctx: ScriptContext, viewId: string, spec: AirflowTemperatures): void {
+    const what = "thermal.attachTemperatureCloud";
+    assertKnownOptions(spec, new Set(airflowTemperatureKeys), what);
+    const command = onCompleteWorking(ctx, what, model => {
+      try {
+        return airflowTemperatureCommand(model, viewId, spec);
+      } catch (error) {
+        throw new ScriptRunError(`${what}: ${error instanceof Error ? error.message : "Check the temperature field."}`);
       }
     });
     ctx.edit(command);

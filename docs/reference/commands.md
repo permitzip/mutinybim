@@ -291,9 +291,11 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 | [`split_space`](#split_space) | kernel |
 | [`stretch_to_side`](#stretch_to_side) | kernel |
 | [`struct.create_column_head_contact`](#structcreate_column_head_contact) | add-on |
+| [`struct.delete_fabrication_job`](#structdelete_fabrication_job) | add-on |
 | [`struct.delete_pad_calc`](#structdelete_pad_calc) | add-on |
 | [`struct.delete_wood_design`](#structdelete_wood_design) | add-on |
 | [`struct.save_fabrication_issue`](#structsave_fabrication_issue) | add-on |
+| [`struct.save_fabrication_job`](#structsave_fabrication_job) | add-on |
 | [`struct.save_pad_calc`](#structsave_pad_calc) | add-on |
 | [`struct.save_wood_design`](#structsave_wood_design) | add-on |
 | [`struct.set_w_beam_section`](#structset_w_beam_section) | add-on |
@@ -2524,6 +2526,10 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - notch?: { side: "x+"|"x-"|"y+"|"y-"; widthMm: number; depthMm: number; slopeSeat?: boolean }
 - connector?: { specification: string; partId?: string }
 
+## struct.delete_fabrication_job
+
+- id: string
+
 ## struct.delete_pad_calc
 
 - id: string
@@ -2538,6 +2544,12 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - job: string
 - previousId: string | null
 - record: { status: "NOT FOR FABRICATION"; recordVersion: 1; model: string; revisions: { revision: string; date: string; note: string; modelRevision: number }[]; sheets: { sheet: string; number: string; rev: string; date: string; note: string; hash: string; says: string; modelRevision: number; parts?: object }[]; marks: { id: string; m: string; p: number; s: string; ids: string[] }[]; members: { id: string; kind: "beam"|"column"; section: string; grade: string; at: unknown[]; to: unknown[]; turn: number; mark: string; assembly: string; steel: string; version?: number }[]; files: { name: string; sha384: string; rev: string }[]; boltAccess?: { joint: string; result: "PASS"|"FAIL"|"NOT CHECKED"; digest: string }[] }
+
+## struct.save_fabrication_job
+
+- id: string
+- job: string
+- request: { members: string[] }
 
 ## struct.save_pad_calc
 

@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { areaConvexPieces, ceilingHeightAtPoint, derivedId, elementsOfKind, recordsOfKinds, lengthText, layerBandsMm, levelOf, materialIn, planHostHoles, pointInPolygon, sampleWallProfileMm, convexIntersectionArea, type BimElement, type Command, type PartTypeDefinition, type Vec2 } from "@permitzip/bim-kernel";
+import { areaConvexPieces, ceilingHeightAtPoint, derivedId, elementsOfKind, recordsOfKinds, lengthText, stockSizeText, layerBandsMm, levelOf, materialIn, planHostHoles, pointInPolygon, sampleWallProfileMm, convexIntersectionArea, type BimElement, type Command, type PartTypeDefinition, type Vec2 } from "@permitzip/bim-kernel";
 import { codeRecordFor, codeRecordIds, type CodeRecordRead } from "../code-record";
 import { inputDigest } from "../json-parts";
 import { STRUCTURAL_MATERIAL } from "../materials";
@@ -139,6 +139,8 @@ const toSegment = (p: Vec2, a: Vec2, b: Vec2): number => {
 /** An area in both units. */
 export const areaBoth = (mm2: number): string => `${(mm2 / FT2).toFixed(1)} sq ft (${(mm2 / 1e6).toFixed(2)} m²)`;
 /** A length in both units: the reading doesn't know the sheet's. */
+// The drawing rounds to the nearest 1/16 inch or millimetre. Material checks can distinguish closer sizes.
+const stockBoth = (mm: number): string => `${stockSizeText(mm, "imperial")} (${stockSizeText(mm, "metric")})`;
 const both = (mm: number): string => `${lengthText(mm, "imperial")} (${lengthText(mm, "metric")})`;
 const nearEdge = (p: Vec2, ring: readonly Vec2[], near: number): boolean => ring.some((a, i) => toSegment(p, a, ring[(i + 1) % ring.length] ?? a) <= near);
 /** Whether `p` is on an area, or this near its edge: a wall out in the middle of a stair hole is beside nothing. */
@@ -215,7 +217,7 @@ function readSet(elements: Elements, el: BimElement): FireBlockingRead {
     const put = (p: Place, status: FirePlace["status"], fillResult: number | { spaces: number; depth: number | null } = 0) => {
       const spaces = typeof fillResult === "number" ? fillResult : fillResult.spaces;
       const depth = typeof fillResult === "number" ? null : fillResult.depth;
-      const why = status === "blocked" && (p.closure ?? "fireblocking") === "fireblocking" ? materialGap(scope.material, depth, both) : null;
+      const why = status === "blocked" && (p.closure ?? "fireblocking") === "fireblocking" ? materialGap(scope.material, depth, stockBoth) : null;
       if (why) { const g = gaps.get(why) ?? { p, count: 0 }; g.count++; gaps.set(why, g); }
       places.push({ closure: "fireblocking", ...p, status: why ? "input" : status, spaces });
     };
@@ -276,6 +278,10 @@ function readSet(elements: Elements, el: BimElement): FireBlockingRead {
         const stud = w.read.members.find((m) => m.key === b.key.split(">")[0]);
         blocks.push({ id: derivedId(`${el.id}~${key}`), key, place, wallId: w.read.wallId ?? "", size: stud?.size ?? "2x", lengthMm: b.u1 - b.u0, outline: [world(f, b.u0, b.v0), world(f, b.u1, b.v0), world(f, b.u1, b.v1), world(f, b.u0, b.v1)], z0: base + z0, z1: base + z0 + LUMBER_MM });
       }
+      // Each stud face is rounded to 0.1 mm. Use the exact dressed depth for a
+      // full-width space so that rounding neither admits short batts nor rejects a fit.
+      const dressed = w.read.settings.settings.studSize?.depthMm;
+      if (depth !== null && dressed !== undefined && Math.abs(depth - dressed) <= 0.1 + 1e-6) depth = dressed;
       return { spaces: bays.length, depth };
     };
 
@@ -632,7 +638,12 @@ function readSet(elements: Elements, el: BimElement): FireBlockingRead {
       ask(p, "Say what divides the joist spaces between them, or why R302.12 doesn't ask for draftstops there.");
     }
 
-    for (const [why, { p, count }] of gaps) find({ code: "input-material", severity: "warning", ids: [el.id, ...p.ids], at: p.at, z: p.z, message: `${count} place${count === 1 ? " is" : "s are"} not closed by the stated material: ${why}.` });
+    for (const [why, { p, count }] of gaps) {
+      // Retain the full sizes and section in the 160-character live warning.
+      const subject = `${count} place${count === 1 ? " is" : "s are"} not closed`;
+      const message = `${subject} by the stated material: ${why}.`;
+      find({ code: "input-material", severity: "warning", ids: [el.id, ...p.ids], at: p.at, z: p.z, message: message.length > 160 ? `${subject} because ${why}.` : message });
+    }
     for (const s of settings.spaces) if (!stated.has(s)) find({ code: "space-lost", severity: "warning", ids: [el.id], message: s.kind === "stringers" || s.kind === "under_stair" ? `${s.kind === "stringers" ? "Stringers are" : "The space under it is"} stated for stair ${s.stair}, which is not in this house.` : s.kind === "unit_separation" ? "A dwelling units' separation is stated, and the dwelling is not two-family: R302.11 item 6 doesn't apply." : `The ${s.kind === "soffit" ? s.what.replace("_", " ") : s.kind} ${s.id} is stated on ${s.level}, which is not a level in the model.` });
     for (const d of settings.decisions) if (!used.has(d.at) && !d.at.startsWith("service:")) find({ code: "decision-lost", severity: "warning", ids: [el.id], message: `The decision at ${d.at} is about a place the model no longer has. Take it out, or restate it.` });
     // One for a service is matched by the model check, which reads the services' bodies.

@@ -132,7 +132,7 @@ export function WalkShell({
             onSubmitSuggestion={onSubmitSuggestion}
           />
         )}
-        {walking && viewer && shown && <Keys deck={liveEditActive ? undefined : deck} album={album} viewer={viewer} walk={walk} hint={hint} units={units} />}
+        {walking && viewer && shown && <Keys edit={edit} deck={liveEditActive ? undefined : deck} album={album} viewer={viewer} walk={walk} hint={hint} units={units} />}
       </div>
       {alone && viewer && (
         <div className="absolute right-3 top-3 z-30 flex flex-col items-end gap-1.5">
@@ -213,7 +213,7 @@ function OnFoot({ viewer, edit, hint, liveEditActive, walk: { me, view } }: Pick
   )
 }
 
-function Keys({ deck, viewer, hint, album, units, walk: { me, view, meet } }: Pick<Props, 'walk' | 'units' | 'album' | 'deck'> & { readonly viewer: ModelViewer3D; readonly hint: WalkHint }) {
+function Keys({ deck, edit, viewer, hint, album, units, walk: { me, view, meet } }: Pick<Props, 'walk' | 'units' | 'album' | 'deck' | 'edit'> & { readonly viewer: ModelViewer3D; readonly hint: WalkHint }) {
   const [flying, setFlying] = useState(false)
   useEffect(() => viewer.onGameFlightChange?.(setFlying), [viewer])
 
@@ -233,7 +233,7 @@ function Keys({ deck, viewer, hint, album, units, walk: { me, view, meet } }: Pi
   return (
     <>
       <TouchWalkKeys light={light !== 'none'} driving={hint.driving} />
-      <WalkInspection deck={deck && <WalkDeckButton viewer={viewer} source={deck} room={meet.room} />} album={album} key={view?.id} viewer={viewer} units={units} />
+      <WalkInspection deck={deck && <WalkDeckButton writer={edit ? { edit, author: me.name } : undefined} key={deck.model()?.modelId} viewer={viewer} source={deck} room={meet.room} />} album={album} key={view?.id} viewer={viewer} units={units} />
       <div
         className="pointer-coarse:hidden flex w-max max-w-[62%] shrink-0 flex-wrap justify-center gap-x-3 gap-y-1 self-center text-center rounded-xl border bg-background/90 px-3.5 py-1.5 text-xs text-foreground shadow-md"
         data-testid="walk-controls-hud"

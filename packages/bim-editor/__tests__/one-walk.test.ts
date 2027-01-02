@@ -10,7 +10,9 @@ import path from 'node:path'
 
 const ROOT = path.join(__dirname, '../../..')
 const EDITOR = 'packages/bim-editor/src/editor'
-const text = (file: string) => readFileSync(path.join(ROOT, file), 'utf8')
+/** Text with LF line endings: a Windows checkout with core.autocrlf has CRLF on disk, and the checks below match across lines. */
+const lf = (source: string) => source.replace(/\r\n/g, '\n')
+const text = (file: string) => lf(readFileSync(path.join(ROOT, file), 'utf8'))
 const names = (file: string) => {
   const found = new Map<string, string[]>()
   for (const [, what = '', from = ''] of text(file).matchAll(/import\s+(?:type\s+)?([^'"]*?)\s*from\s*['"]([^'"]+)['"]/g)) {
@@ -55,9 +57,17 @@ test('neither page tells the 3D view about anything a walk does', () => {
   }
 })
 
+const MAY_EDIT_IN_WALK = /const mayEditInWalk = canEdit && !sessionChrome\.viewOnly && socketLive && switchModelId !== null && walkModelId === switchModelId\n\s*const walkEdit = useMemo\(\(\) => mayEditInWalk \?/
+
+test('reads a checkout with CRLF line endings the same as LF', () => {
+  const surface = text(`${EDITOR}/BuildingModelSurface.tsx`)
+  expect(lf(surface.replace(/\n/g, '\r\n'))).toBe(surface)
+  expect(lf(surface.replace(/\n/g, '\r\n'))).toMatch(MAY_EDIT_IN_WALK)
+})
+
 test("only the editor lends the walk a way to edit, and only to someone who may", () => {
   expect(text(`${EDITOR}/walk/GuestWalk.tsx`)).not.toMatch(/\bedit=|submitCommand|bim-pack-/)
-  expect(text(`${EDITOR}/BuildingModelSurface.tsx`)).toMatch(/const mayEditInWalk = canEdit && !sessionChrome\.viewOnly && socketLive && switchModelId !== null && walkModelId === switchModelId\n\s*const walkEdit = useMemo\(\(\) => mayEditInWalk \?/)
+  expect(text(`${EDITOR}/BuildingModelSurface.tsx`)).toMatch(MAY_EDIT_IN_WALK)
   // Nothing in the 3D view's walk and games names the model's commands.
   const walks = readdirSync(path.join(ROOT, 'packages/bim-viewer-3d/src')).filter((f) => /^(walk|game-walk)/.test(f))
   expect(walks).toContain('walk-pull.ts')

@@ -732,11 +732,24 @@ export function checkApprovalMarkerPolicy(
   look: ScreenLook,
   targetNodeId: string,
 ): ApprovalMarkerPolicyResult {
-  const nodeMap = new Map<string, ScreenNode>();
-  for (const node of look.nodes) {
-    nodeMap.set(node.id, node);
-  }
+  return indexApprovalMarkers(look).check(targetNodeId);
+}
 
+/** Index one observation for a batch of approval checks. Never reuse across observations. */
+export function indexApprovalMarkers(look: ScreenLook) {
+  const nodes = new Map<string, ScreenNode>();
+  for (const node of look.nodes) nodes.set(node.id, node);
+  return {
+    node: (id: string) => nodes.get(id),
+    check: (id: string) => checkIndexedApprovalMarker(look, nodes, id),
+  };
+}
+
+function checkIndexedApprovalMarker(
+  look: ScreenLook,
+  nodeMap: ReadonlyMap<string, ScreenNode>,
+  targetNodeId: string,
+): ApprovalMarkerPolicyResult {
   const target = nodeMap.get(targetNodeId);
   if (!target) {
     return {

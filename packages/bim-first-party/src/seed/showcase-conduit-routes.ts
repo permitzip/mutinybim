@@ -66,6 +66,23 @@ export function showcaseConduitRoutes(): readonly Command[] {
       }),
     },
     {
+      type: "place_part", partId: "e207-coupling", typeId: "showcase-e207-coupling", levelId: "L1", mark: "CP-1",
+      position: at(2.45, 0.16), offsetMm: 1000, partType: racewayProductDefinition({
+        maker: "Synthetic", catalog: "CP-1", source: "Example drawing A, page 1", conduitType: "emt",
+        tradeInches: 0.75, outsideDiameterMm: 23.42, internalAreaMm2: 343,
+        kind: "coupling", lengthMm: 52, outerDiameterMm: 28, insertionDepthMm: 22, couplingStyle: "set_screw",
+      }),
+    },
+    {
+      type: "place_part", partId: "e207-connector", typeId: "showcase-e207-connector", levelId: "L1", mark: "CN-1",
+      position: at(2.45, -0.16), offsetMm: 1000, partType: racewayProductDefinition({
+        maker: "Synthetic", catalog: "CN-1", source: "Example drawing A, page 1", conduitType: "emt",
+        tradeInches: 0.75, outsideDiameterMm: 23.42, internalAreaMm2: 343,
+        kind: "connector", bodyLengthMm: 34, bodyDiameterMm: 30, threadLengthMm: 14, threadDiameterMm: 26.6,
+        insertionDepthMm: 22, connectorStyle: "insulated_throat",
+      }),
+    },
+    {
       type: "create_element", elementId: "e207-footing", kind: "component", category: "footing", classId: "struct.footing_pad", levelId: "L1",
       placement: { kind: "point", position: at(10, 9.5) }, size: { widthMm: 5 * FT, depthMm: 5 * FT }, values: { "struct.footing_thickness_mm": 1.5 * FT },
     },
@@ -97,14 +114,14 @@ export function showcaseConduitRoutesSheet(model: ModelState): readonly Command[
     { type: "place_viewport", viewportId: "vp-e207-plan", sheetId: CONDUIT_ROUTES_SHEET, viewId: PLAN, center: { x: 402, y: 330 } },
     {
       type: "create_view", viewId: "view-e207-body", name: "LL conduit body", viewType: "floor_plan",
-      crop: { min: at(1.7, -0.4), max: at(2.3, 0.4) },
+      crop: { min: at(1.7, -0.4), max: at(2.7, 0.4) },
       props: { level: "Level 1", discipline: "electrical", scale: 2, showLineCodes: false, groupDisplay: { [CONDUIT_ROUTES_GROUP]: "show" } },
     },
     { type: "place_viewport", viewportId: "vp-e207-body", sheetId: CONDUIT_ROUTES_SHEET, viewId: "view-e207-body", center: { x: 670, y: 107 } },
     {
       type: "create_text_note", itemId: "note-e207-body", ownerId: CONDUIT_ROUTES_SHEET, at: { x: 595, y: 203 }, width: 155, textSize: 3.2,
-      paragraphs: [{ runs: [{ text: "LL-1   /   3/4 IN. EMT CONDUIT BODY", bold: true }] },
-        { runs: [{ text: "Separate fitting study from synthetic dimensions. See the raceway-product script." }] }],
+      paragraphs: [{ runs: [{ text: "LL-1, CP-1 & CN-1   /   3/4 IN. EMT FITTINGS", bold: true }] },
+        { runs: [{ text: "Separate fitting study (body, coupling, connector) from synthetic dimensions. See the raceway-product script." }] }],
     },
     {
       type: "create_3d_view", viewId: "view-e207-offset", name: "Box offset", projection: "orthographic", showCropBox: false,

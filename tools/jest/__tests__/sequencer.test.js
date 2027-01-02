@@ -79,11 +79,23 @@ it("starts the long suites first, after any that failed last time, and keeps Jes
   expect(sorted.slice(4).sort()).toEqual([others[0], others[2]]);
 });
 
-const sharing = ["showcase-service-networks-s649", "showcase-railing-pieces-g910", "showcase-shaded-order-g920"].map(name => `packages/bim-first-party/__tests__/${name}.test.ts`);
+const showcase = name => `packages/bim-first-party/__tests__/showcase-${name}.test.ts`;
+const sharing = ["service-networks-s649", "railing-pieces-g910", "shaded-order-g920"].map(showcase);
+const named = ["ifc-layers-g917", "railing-pieces-g910", "shaded-order-g920"].map(showcase);
 
 it("puts the suites that share the Showcase's label findings on one shard", () => {
-  const shards = partition([...others, ...sharing, scale, assistant], 3);
-  expect(shards.filter(shard => shard.some(file => sharing.includes(file)))).toHaveLength(1);
+  const shards = partition([...others, ...sharing, named[0], scale, assistant], 3);
+  expect(shards.filter(shard => shard.some(file => named.includes(file)))).toHaveLength(1);
+});
+
+it("separates independent Showcase label caches but keeps each cache on one shard", () => {
+  const defaults = ["service-networks-s649", "rafter-plates-s535", "wall-framing-s607"].map(showcase);
+  const issue = [showcase("wall-openings")];
+  const files = [...defaults, ...issue, ...named];
+  const shards = partition(files, 3);
+  expect(shards.flat().sort()).toEqual([...files].sort());
+  expect(shards.map(shard => shard.sort())).toEqual(expect.arrayContaining([defaults.sort(), issue, [...named].sort()]));
+  expect(partition([...files].reverse(), 3)).toEqual(partition(files, 3));
 });
 
 it("gives the other workers suites that don't wait for the Showcase while the first one builds it, and starts one sharing suite before the rest", () => {

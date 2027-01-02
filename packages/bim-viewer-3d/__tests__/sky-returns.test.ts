@@ -23,6 +23,7 @@ function realisticViewer(scene: THREE.Scene) {
     }
   }
   return Object.assign(Object.create(ModelViewer3D.prototype) as Driven, {
+    derived: { root: new THREE.Group() },
     mode: "3d",
     visualStyle: "realistic",
     disposed: false,

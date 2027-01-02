@@ -10,7 +10,14 @@ export function referenceFlowM3s(massFlowKgS) {
   return massFlowKgS / DENSITY_KG_M3;
 }
 
+export function checkSpecificHeat(specificHeatJkgK) {
+  if (!(Number.isFinite(specificHeatJkgK) && specificHeatJkgK>=1000 && specificHeatJkgK<=1400)) {
+    throw Error("Invalid reference air specific heat.");
+  }
+}
+
 // Keep the sign of the mass crossing the face. A balanced room cancels the datum.
-export function sensibleHeatJ(massKg, temperatureK) {
-  return SPECIFIC_HEAT_J_KG_K * massKg * (temperatureK - ENTHALPY_DATUM_K);
+export function sensibleHeatJ(massKg, temperatureK, specificHeatJkgK=SPECIFIC_HEAT_J_KG_K) {
+  checkSpecificHeat(specificHeatJkgK);
+  return specificHeatJkgK * massKg * (temperatureK - ENTHALPY_DATUM_K);
 }

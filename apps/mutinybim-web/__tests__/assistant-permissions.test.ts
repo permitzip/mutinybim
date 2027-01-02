@@ -22,8 +22,17 @@ test("preferences survive restart but never follow a client across accounts, sig
     const optIn = new URLSearchParams("previous=initial&allow=cover&allow=save");
     expect(rules.standing("user", "grant", ["cover"])).toBeUndefined();
     expect(rules.save("user", "grant", optIn)).toBe(true);
+    expect(rules.standingPdf("user", "grant", "demo")).toBeUndefined();
+    expect(rules.savePdfChoice("user", "grant", "demo", "initial", true)).toBe(true);
+    const pdfVersion = rules.standingPdf("user", "grant", "demo");
+    expect(pdfVersion).toBeTruthy();
     rules.close();
     rules = new AssistantPermissions(file);
+    expect(rules.standingPdf("user", "grant", "demo")).toBe(pdfVersion);
+    expect(rules.standingPdf("user", "grant", "other")).toBeUndefined();
+    expect(rules.standingPdf("other", "grant", "demo")).toBeUndefined();
+    expect(rules.standingPdf("user", "other", "demo")).toBeUndefined();
+    expect(rules.savePdfChoice("user", "grant", "demo", "initial", true)).toBe(false);
     const version = rules.standing("user", "grant", ["cover", "save"]);
     expect(version).toBeTruthy();
     expect(rules.standing("other", "grant", ["cover"])).toBeUndefined();
@@ -32,7 +41,9 @@ test("preferences survive restart but never follow a client across accounts, sig
     expect(rules.save("user", "grant", new URLSearchParams("previous=" + version))).toBe(true);
     expect(rules.save("user", "grant", optIn)).toBe(false);
     expect(rules.standing("user", "grant", ["cover"])).toBeUndefined();
+    expect(rules.standingPdf("user", "grant", "demo")).toBe(pdfVersion);
     rules.forget("user", "grant");
+    expect(rules.standingPdf("user", "grant", "demo")).toBeUndefined();
     expect(rules.read("user", "grant")).toEqual({ version: "initial", allowed: [] });
   } finally {
     rules.close();

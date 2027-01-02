@@ -650,6 +650,26 @@ describe("Phase 3 (#318) Exterior Site Photometrics (Electrical Pack)", () => {
       expect(result.totalExteriorWatts).toBe(200);
     });
 
+    // A sheet prints the same numbers whatever language the machine is set to: "14,000", never "14.000".
+    test("print lumens and areas with the same separators on a machine set to another language", () => {
+      const own = Number.prototype.toLocaleString;
+      const spy = jest.spyOn(Number.prototype, "toLocaleString").mockImplementation(function (this: number, locales?: Intl.LocalesArgument, options?: Intl.NumberFormatOptions) {
+        return own.call(this, locales ?? "de-DE", options);
+      });
+      try {
+        expect((14000).toLocaleString()).toBe("14.000");
+        expect(site([bright, dim]).printed.map((row) => row[1])).toEqual(["7,000", "14,000"]);
+        const summary = "exterior_photometrics_summary";
+        const { grid } = evaluateFormSchedule(original, { kind: summary, template: builtinFormTemplate(summary) });
+        const areas = grid.rows.map((row) => row[grid.headings.indexOf("AREA (SF)")]).filter((cell) => cell !== "Perimeter");
+        expect(areas.length).toBeGreaterThan(0);
+        expect(areas.some((cell) => Number(cell?.replace(/,/g, "")) >= 1000)).toBe(true);
+        for (const cell of areas) expect(cell).toMatch(/^\d{1,3}(?:,\d{3})*$/);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
     test("share one row when they match", () => {
       const { result, printed } = site([bright, lamp("B", 14000, 100)]);
       expect(printed).toEqual([["A, B", "14,000", "100 W", "2", "200 W"]]);
