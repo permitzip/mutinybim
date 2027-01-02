@@ -41,6 +41,18 @@ describe("a one-story building", () => {
     expect(whole.report.pieces.find((p) => p.piece === "plate washer")).toMatchObject({ quantity: 24 });
   });
 
+  it("welds each plate at a girder along the side against the web, however high up the web it is", () => {
+    // The filler's plate is 9 in high and 8 in wide, with its bolts in a line 3 in apart up the free side: 9 in of weld on each face.
+    const pages = whole.report.pieces.filter((p) => p.piece === "plate").map((p) => wordsOn(whole, `plate_${p.provisionalMark}.pdf`));
+    expect(pages.map((w) => [w.includes("WELDED EDGE"), w.includes("WELDED END")])).toEqual(pages.map(() => [true, false]));
+    expect(wordsOn(whole, "plate_p4.pdf")).toEqual(expect.arrayContaining(["WELDED EDGE", "TOP"]));
+    // In the 3D model that is two runs straight up, not across the top.
+    const ifc = String(data(whole, "model_3D")), line = (id: string) => ifc.split("\n").find((l) => l.startsWith(`${id}=`)) ?? "", all = (l: string) => l.slice(l.indexOf("=")).match(/#\d+/g) ?? [];
+    const weld = ifc.split("\n").find((l) => l.includes("=IFCFASTENER(") && l.includes("'Weld f0:start'")) ?? "", solids = all(line(all(line(all(weld)[1] ?? ""))[0] ?? "")).slice(1).map(line);
+    expect(solids).toHaveLength(2);
+    for (const s of solids) { expect(s).toMatch(/,228\.6\);?$/); expect(line(all(line(all(s)[1] ?? ""))[1] ?? "")).toMatch(/\(0\.,0\.,-?1\.\)/); }
+  });
+
   it("copes the beam where its design says, in the machine file and in the 3D model", () => {
     const mark = whole.report.pieces.find((p) => p.piece === "beam" && p.quantity === 1 && wordsOn(whole, `beam_${p.provisionalMark}.pdf`).some((t) => t.startsWith("COPE")))?.provisionalMark;
     const web = readNc1(String(data(whole, `beam_${mark}.nc1`))).outlines["v"] ?? [];
@@ -56,8 +68,8 @@ describe("a one-story building", () => {
   it("writes the whole set of drawings, files and registers", () => {
     const kinds = new Map<string, number>();
     for (const d of whole.report.drawings) kinds.set(d.kind, (kinds.get(d.kind) ?? 0) + 1);
-    expect(Object.fromEntries(kinds)).toEqual({ piece: 11, assembly: 6, plan: 1, elevation: 5, field: 2, anchor: 1 });
-    expect(new Set(whole.report.drawings.map((d) => d.number)).size).toBe(26);
+    expect(Object.fromEntries(kinds)).toEqual({ piece: 11, assembly: 6, plan: 1, elevation: 5, field: 1, anchor: 1 });
+    expect(new Set(whole.report.drawings.map((d) => d.number)).size).toBe(25);
     for (const d of whole.report.drawings) expect(whole.files.map((f) => f.name)).toContain(d.file);
     expect([".nc1", ".dxf", ".ifc", ".csv", ".json"].map((e) => whole.files.filter((f) => f.name.endsWith(e)).length)).toEqual([11, 6, 1, 7, 1]);
   });
@@ -67,6 +79,13 @@ describe("a one-story building", () => {
     for (const place of ["A/1", "A/2", "A/3", "B/1", "B/2", "B/3"]) expect(words.filter((w) => w === place)).toHaveLength(1);
     // 12 in into the concrete, 1 1/2 in of grout, the 3/4 in plate and 3 in above it.
     expect(words).toEqual(expect.arrayContaining(["24", "1'-5 1/4\"", "F1554 Gr 36", "+0'-0 3/4\"", "5 1/2\""]));
+  });
+
+  it("leaves a column's base out with the column, where only a beam's design is missing", () => {
+    const open = made({ ...BUILDING_JOB, joints: BUILDING_JOB.joints.filter((j) => j.beam !== "b00" || j.end !== "start") });
+    expect(open.report.members.filter((m) => m.state === "withheld").map((m) => m.id)).toEqual(["c00", "b00"]);
+    // Without the column's own base plate, 4 washers and 4 rods.
+    expect(open.report.totals).toMatchObject({ pieces: 63 - 2 - 1 - 5, anchorRods: 20 });
   });
 
   it("reports what is left out and what no check covers", () => {
@@ -79,10 +98,10 @@ describe("a one-story building", () => {
     expect(open.files.filter((f) => f.name.includes("field-connections")).flatMap((f) => readSheet(f.data as Uint8Array)).filter((t) => t.text.startsWith("Site weld") || t.text === "7.9375")).toEqual([]);
   });
 
-  it("says places are from the model's origin when no grid line passes through the columns", () => {
+  it("calls a column by its own name when no grid line passes through it", () => {
     const p = made(BUILDING_JOB, steelFrame());
     expect(p.report.drawings.some((d) => d.kind === "elevation")).toBe(false);
-    expect(wordsOn(p, "anchor-rods")).toContain("PLACES IN BRACKETS ARE FROM THE ORIGIN OF THE MODEL.");
+    expect(wordsOn(p, "anchor-rods").join(" ")).toContain("A NAME IN BRACKETS IS THE COLUMN'S OWN IN THE MODEL, WHERE NO TWO GRID LINES CROSS AT IT.");
     expect(p.report.exceptions.some((x) => x.about === "grid lines")).toBe(true);
   });
 
@@ -96,7 +115,7 @@ describe("a one-story building", () => {
   it("shows only the levels its members stand on, among all those of a shared model", () => {
     const more: Command[] = ["Ceiling", "Ceiling of another building"].map((name, i) => ({ type: "create_level", levelId: `other-${i}`, name, elevationMm: 3000 + i * 40 }));
     const p = made(BUILDING_JOB, steelFrame({ more: [...GRIDS, ...more] }));
-    expect(p.report.drawings).toHaveLength(26);
+    expect(p.report.drawings).toHaveLength(25);
     for (const d of p.report.drawings.filter((q) => q.kind === "elevation")) expect(wordsOn(p, d.file).join("|")).not.toContain("Ceiling");
   });
 });
@@ -106,7 +125,7 @@ describe("the sheet every drawing is made on", () => {
   const rowOf = (number: string, mark: string) => columns.find((d) => d.number === number)?.column.rows.find((r) => r[0] === mark) ?? [];
 
   it("has its bill at the top right and its title block at the bottom right, with no drawing in them", () => {
-    expect(columns).toHaveLength(26);
+    expect(columns).toHaveLength(25);
     for (const { number, column } of columns) {
       expect({ number, problems: column.problems, pages: column.pages, head: column.rows[0] }).toEqual({ number, problems: [], pages: 1, head: ["BILL OF MATERIALS"] });
       for (const s of ["NOT FOR FABRICATION", "DRAWN BY", "NOT CHECKED", "NOT APPROVED", "PROJECT", "SCALE", "ARCH D"]) expect(column.text).toContain(s);
@@ -189,12 +208,14 @@ describe("planted errors in the building", () => {
     ["a piece without its label in the 3D model", inFile(/'NOT FOR FABRICATION'\)/, "'RELEASED')"), /3D model file/],
     ["a hole moved in a cutting file", (c) => ({ ...c, pieces: c.pieces.map((p) => ("dxf" in p && p.dxf ? { ...p, dxf: p.dxf.replace(/(CIRCLE\r\n[^]*?\r\n\s*10\r\n)([\d.]+)/, (_m, a: string, v: string) => `${a}${Number(v) + 1}`) } : p)) }), /Cutting file .* hole/],
     ["an elevation left out", sheets("elevation", (l) => l.slice(1)), /has no elevation|drawing register/],
-    ["two field sheets that are the same", sheets("field", (l) => l.map((s, i) => (i === 1 ? { ...s, pdf: l[0]?.pdf ?? s.pdf } : s))), /two details|every joint once/],
+    ["a field sheet left out", sheets("field", () => []), /every joint once|field/i],
     ["a quantity changed in a bill", onSheet("C1", "(BILL OF MATERIALS)", (t) => t.replace(/\((\d)\) Tj ET(\n[^\n]*\(PL7\/16)/, "(7) Tj ET$2")), /does not bill/],
     ["a weight changed in a bill", onSheet("E-1", "(TOTAL)", (t) => t.replace("(7407.6)", "(7307.6)")), /total that is not the sum/],
     ["a piece drawing with another revision", (c) => ({ ...c, drawings: c.drawings.map((d) => (d.number === "b1" ? { ...d, rev: "C" } : d)) }), /no title block at its bottom right that says b1, revision C/],
     ["a line drawn into the bill", onSheet("E-2", "(BILL OF MATERIALS)", (t) => `50 150 m\n760 150 l\nS\n${t}`), /draws a line into the column/],
     ["words that run into the bill", onSheet("E-2", "(BILL OF MATERIALS)", (t) => `BT /F1 1 Tf 6 0 0 6 640 150 Tm (A long note over the edge) Tj ET\n${t}`), /into the column kept for the bill/],
+    ["a weld shorter than its plate in the 3D model", inFile(/(=IFCARBITRARYCLOSEDPROFILEDEF[^\n]*\n(?:[^\n]*\n){0,6}?#\d+=IFCEXTRUDEDAREASOLID\([^\n]*,)228\.6\)/, "$1203.2)"), /weld along the edge of its plate/],
+    ["the wrong edge of a plate marked for welding", (c) => ({ ...c, pieces: c.pieces.map((p) => (p.mark === "p4" && "pdf" in p ? { ...p, pdf: Uint8Array.from(Array.from(p.pdf, (b) => String.fromCharCode(b)).join("").replace("(WELDED EDGE)", "(WELDED END)"), (q) => q.charCodeAt(0)) } : p)) }), /does not mark its welded edge/],
     ["a sheet with its label taken off", onSheet("AR-1", "(NOT FOR FABRICATION)", (t) => t.replaceAll("(NOT FOR FABRICATION)", "(FOR CONSTRUCTION)")), /does not say "NOT FOR FABRICATION"/],
     ["a sheet that says it was checked", onSheet("C1", "(NOT CHECKED)", (t) => t.replace("(NOT CHECKED)", "(J. SMITH)")), /does not say NOT CHECKED/],
     ["the anchor rod plan of another job", sheets("anchor", (l) => l.map((s) => ({ ...s, pdf: whole.files.find((f) => f.name.includes("plan-beam"))?.data as Uint8Array }))), /Anchor rod plan: .* does not/],
@@ -228,7 +249,7 @@ describe("a second issue", () => {
   it("changes the resized beam and the drawings that show it, and nothing else", () => {
     expect(changed(again, "members")).toEqual([{ id: "f0", change: "changed", what: ["section W12X26 to W14X22", "its own cuts, holes or length"] }]);
     expect(changed(again, "marks").map((m) => ("mark" in m ? m.mark : ""))).toEqual(["b2"]);
-    expect(again.report.drawings.filter((d) => d.state === "changed").map((d) => d.number)).toEqual(["b2", "E-1", "E-4", "E-5", "E-8"]);
+    expect(again.report.drawings.filter((d) => d.state === "changed").map((d) => d.number)).toEqual(["b2", "E-1", "E-4", "E-5", "E-7"]);
     // The bill grows by an assembly and a revision, and still fits on the plan's one sheet.
     expect(wordsOn(again, "_E-1.pdf")).toContain("1 OF 1");
     expect(again.report.drawings.filter((d) => d.revision === "B")).toHaveLength(5);

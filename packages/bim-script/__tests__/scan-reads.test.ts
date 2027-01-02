@@ -53,6 +53,41 @@ it("refuses a scan read the script didn't declare", async () => {
   await expect(run({ levels: true }, (ctx) => { building.scanLinks(ctx); })).rejects.toThrow(/Declare reads: \{ pointClouds: true \}/);
 });
 
+it("returns the exact bounded 3D sample in placed model millimetres, isolated from later reads", async () => {
+  const spec = { link: cloud.linkId };
+  await run({ pointClouds: [spec.link] }, (ctx) => {
+    const overlay = building.scanOverlay(ctx, spec);
+    expect(overlay).toEqual({ ...building.scanLinks(ctx)[0], pointsMm: cloud.points });
+    expect(overlay.boundsMm).toEqual(cloud.boundsMm);
+    expect(overlay.pointsMm.length).toBe(3 * overlay.samplePoints);
+    // The synthetic source is in metres. The host has already applied the stated (-60 m, 92 m, 0) placement.
+    expect(overlay.pointsMm[0]).toBeLessThan(-53000);
+    expect(overlay.pointsMm[1]).toBeGreaterThan(91000);
+    expect(building.scanOverlay(ctx, spec).pointsMm).not.toBe(overlay.pointsMm);
+    ctx.report("Overlay bounds", overlay.boundsMm);
+  });
+});
+
+it("refuses undeclared and unavailable overlay links even if the host supplied extra clouds", async () => {
+  const spec = { link: cloud.linkId };
+  await expect(run({ levels: true }, (ctx) => { building.scanOverlay(ctx, spec); })).rejects.toThrow(/Declare reads/);
+  await expect(run({ pointClouds: ["other"] }, (ctx) => {
+    expect(building.scanLinks(ctx)).toEqual([]);
+    building.scanOverlay(ctx, spec);
+  })).rejects.toThrow(/no linked point clouds/);
+  await expect(run({ pointClouds: true }, (ctx) => {
+    building.scanOverlay(ctx, { link: "absent" });
+  })).rejects.toThrow(/No linked point cloud "absent"/);
+  await expect(run({ pointClouds: true }, (ctx) => {
+    const typo = { ...spec, maxPonts: 50 };
+    building.scanOverlay(ctx, typo);
+  })).rejects.toThrow(/maxPonts/);
+  await expect(run({ pointClouds: true }, (ctx) => {
+    // Report the misspelled key even when it replaces a required one.
+    building.scanOverlay(ctx, { lnik: spec.link } as unknown as typeof spec);
+  })).rejects.toThrow(/lnik/);
+});
+
 it("reads the link as stated, cuts it and fits the room's walls", async () => {
   const { output } = await run({ levels: true, pointClouds: ["showcase-scan"] }, (ctx) => {
     const [scan] = building.scanLinks(ctx);

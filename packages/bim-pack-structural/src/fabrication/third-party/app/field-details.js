@@ -29,7 +29,8 @@ function middle(bolts, plates) {
 /** The main view: both members' axes in the sheet's plane, the member that is carried to the right, up is up. */
 function mainView(c, parts, plates, o, bolts) {
   const away = (p) => norm(sub(mul(add(p.start, p.end), 0.5), o));
-  if (isBeamEnd(c)) { const R = flat(away(parts[0].type === 'column' || parts[0].id === c.column ? parts[1] : parts[0]), Z); return { R, U: Z, N: cross(R, Z) }; }
+  // MutinyBIM change: along the beam itself, not from the bolts to its middle, so both ends of a beam look alike
+  if (isBeamEnd(c)) { const B = parts[0].type === 'column' || parts[0].id === c.column ? parts[1] : parts[0], R = flat(mul(B.frame.x, Math.sign(dot(B.frame.x, away(B))) || 1), Z); return { R, U: Z, N: cross(R, Z) }; }
   if (c.type === 'purlin') { const R = flat(mul(bolts[0].axis, -1), Z); return { R, U: Z, N: cross(R, Z) }; }   // along the purlin, its plate to the right
   // bolts put in one by one: a brace or a splice with its bolts end on, else as a beam's end
   const bolted = c.type === 'bolted' ? mostly(bolts) : null, last = parts[parts.length - 1], R0 = sub(away(last), mul(Z, away(last)[2]));
@@ -92,7 +93,7 @@ export function fieldTypes(state, built, marks) {
     const ab = parts.map((p) => marks.asmMark.get(marks.asmOf.get(p.id)) || marks.partMark.get(p.id) || ''), place = ab.join('|');
     if (!by.has(key)) by.set(key, { type: connKind(c), conn: c, count: 0, at: new Map(), spots: [], beams: [], o, main, parts, plates, bolts, fieldWelds, shopWelds, loc });
     const g = by.get(key);
-    g.count++; g.at.set(place, (g.at.get(place) || 0) + 1); g.spots.push(o); g.beams.push(c.beam);   // MutinyBIM change: whose joint each is, for the plan that shows that beam
+    g.count++; g.at.set(place, (g.at.get(place) || 0) + 1); g.spots.push(o); g.beams.push(c.beam ?? c.a);   // MutinyBIM change: whose joint each is, for the plan that shows that beam
   }
   const order = ['moment', 'endplate', 'sheartab', 'clipangle', 'purlin', 'splice', 'mitre', 'gusset', 'bolted'];
   return [...by.values()].sort((p, q) => order.indexOf(p.type) - order.indexOf(q.type) || q.count - p.count).map((g) => finish(g, built));

@@ -1,20 +1,11 @@
 // SPDX-License-Identifier: Apache-2.0
-import type { CoreConnection, CoreLevel, CoreMember, CoreProfile, CoreState } from "./core.js";
+import type { CoreConnection, CoreLevel, CoreMember, CoreState } from "./core.js";
+import { coreProfile } from "./frame-profile";
 import type { ExpectedJob } from "./frame-checks";
 import { rootOf } from "./frame-expected";
+import { linkConnections, linkProfiles } from "./frame-link-state";
 import { topOf, type FrameRead, type JobMember, type MemberState, type Vec3 } from "./frame-joints";
-import type { MemberSectionMm } from "./section-profile";
 import type { FabricatorPreferences } from "./frame-request";
-
-const ring = (points: MemberSectionMm["outline"]): readonly (readonly [number, number])[] => points.map((p) => [p.x, p.y]);
-/** A section the drawing code has no row for: its own contour, sizes and weight, under the name the model gives it. */
-export function coreProfile(s: MemberSectionMm): CoreProfile {
-  const { kind, depth, width, web, flange, slope, root, toe, outside, inside } = s.sizes, curves = { ...(root ? { r: root } : {}), ...(toe ? { toe } : {}), ...(slope ? { slope } : {}) };
-  return {
-    name: s.name, kind, family: "model", source: "model", loops: [ring(s.outline), ...(s.hole ? [[...ring(s.hole)].reverse()] : [])], area: s.areaMm2, perimeter: s.aroundMm, massPub: s.massKgPerM, massFrom: s.massSource, digest: s.digest, ...(s.inexact.length ? { inexact: s.inexact.join(", ") } : {}), ...(s.simplified.length ? { simplified: s.simplified.join(", ") } : {}),
-    ...(kind === "I" || kind === "C" ? { d: depth, bf: width, tw: web, tf: flange, ...curves } : kind === "L" ? { h: depth, b: width, t: web, ...curves } : kind === "RHS" ? { h: depth, b: width, t: web, ro: outside, ri: inside } : { D: depth, t: web }),
-  };
-}
 
 /** How far a piece is turned about its own length from the way the copied code lays one: depth up, or along x where it stands. Degrees. */
 function turnOf(m: JobMember): number {
@@ -37,7 +28,7 @@ export function coreState(members: readonly MemberState[], expected: ExpectedJob
   const plates = expected.joints.map((j): CoreConnection => {
     const p = j.spec, beam = byId.get(j.beam), support = byId.get(j.support), atStart = j.key.endsWith(":start"), depth = beam?.section.depth ?? 0, coped = p.cope === "top";
     // At a web the copied code adds the way past the support's flange to the plate's width and the bolts' place itself, unless the beam is coped.
-    const past = support && p.support !== "column_flange" && !coped ? (support.section.flangeWidth - support.section.webThickness) / 2 : 0, middle = p.firstBoltBelowBeamTop + ((p.boltRows - 1) * p.boltPitch) / 2;
+    const past = support && p.support !== "column_flange" && p.support !== "column_wall" && !coped ? (support.section.flangeWidth - support.section.webThickness) / 2 : 0, middle = p.firstBoltBelowBeamTop + ((p.boltRows - 1) * p.boltPitch) / 2;
     // On a coped beam it measures from the middle of the web that is left clear of the lower root.
     const left = coped && beam ? (beam.section.flangeThickness + rootOf(beam) - (p.copeDepth ?? 0)) / 2 : 0;
     return { id: j.key, type: "sheartab", beam: j.beam, end: atStart ? "start" : "end", column: j.support, params: {
@@ -59,5 +50,5 @@ export function coreState(members: readonly MemberState[], expected: ExpectedJob
   });
   // One plan shows the beams whose tops are within a meter of each other.
   const levels = tops.reduce<number[]>((all, z) => (all.length && z - (all[0] ?? 0) <= 1000 ? all : [z, ...all]), []).reverse();
-  return { name, elevDepth: shop.drawingUnits === "feet_inches" ? 914.4 : 1000, members: steel, connections: [...plates, ...bases], footings: [], stairs: [], bolts: [], profiles: [...new Map(members.flatMap(({ member: m }) => (m?.section.own ? [[m.section.name.toUpperCase(), coreProfile(m.section)] as const] : []))).values()], plant: [], levels: levels.map((z, i): CoreLevel => ({ name: levels.length > 1 ? `beam tops ${i + 1}` : "beam tops", z })), grids, phases: [{ n: 1, name: "" }], numbering: { perPhase: false }, issues: [], seq: 1 };
+  return { name, elevDepth: shop.drawingUnits === "feet_inches" ? 914.4 : 1000, members: steel, connections: [...linkConnections(expected.links, plates), ...bases], footings: [], stairs: [], bolts: [], profiles: [...new Map([...members.flatMap(({ member: m }) => (m?.section.own ? [coreProfile(m.section)] : [])), ...linkProfiles(expected.links)].map((p) => [p.name.toUpperCase(), p] as const)).values()], plant: [], levels: levels.map((z, i): CoreLevel => ({ name: levels.length > 1 ? `beam tops ${i + 1}` : "beam tops", z })), grids, phases: [{ n: 1, name: "" }], numbering: { perPhase: false }, issues: [], seq: 1 };
 }

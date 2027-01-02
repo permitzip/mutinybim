@@ -256,7 +256,7 @@ building.removeOpening :: removeOpening(ctx: ScriptContext, spec: RemoveOpeningS
 building.removeSlabEdge :: removeSlabEdge(ctx: ScriptContext, slabId: string, id: string): void
 building.removeWallRecess :: removeWallRecess(ctx: ScriptContext, wall: string, id: string): void
 building.renameFoundationType :: renameFoundationType(ctx: ScriptContext, typeId: string, mark: string): void
-building.resizeOpening :: resizeOpening(ctx: ScriptContext, openingId: string, size: { readonly width?: Measure; readonly height?: Measure }): void
+building.resizeOpening :: resizeOpening(ctx: ScriptContext, openingId: string, size: { readonly width?: Measure; readonly height?: Measure; readonly combineWith?: string | readonly string[] }): void
 building.reviewHostedFinish :: reviewHostedFinish(ctx: ScriptContext, spec: HostedFinishSpec): HostedFinishResult
 building.reviewSurveyControl :: reviewSurveyControl(ctx: ScriptContext, spec: SurveyControlSpec): SurveyControlReview
 building.roof :: roof(ctx: ScriptContext, spec: Omit<ChainSpec, "closed" | "topLevel" | "topOffset" | "top" | "base"> & { readonly holes?: readonly (readonly PlanPoint[])[]; readonly form?: "flat" | "shed" | "gable" | "hip"; readonly slopeRise?: number; readonly slopeDirectionDeg?: number; readonly baseOffset?: Measure; readonly zones?: readonly { readonly points: readonly PlanPoint[]; readonly slopeRise: number; readonly slopeDirectionDeg: number; readonly above?: Measure }[]; readonly shape?: { form: "gambrel"; directionDeg: number; lowerRise: number; upperRise: number; breakIn: Measure } | { form: "mansard"; lowerRise: number; upperRise: number; breakIn: Measure } | { form: "dutch_hip"; directionDeg: number; rise: number; gabletIn: Measure } | { form: "hip"; rises: (number | null)[] } | { form: "arched"; directionDeg: number; height: Measure; segments: number } }): string
@@ -271,6 +271,7 @@ building.roomProgramComparison :: roomProgramComparison(ctx: ScriptContext, spec
 building.scaffoldCampus :: scaffoldCampus(ctx: ScriptContext, input: CampusScaffold): CampusScaffoldResult
 building.scanDeviation :: scanDeviation(ctx: ScriptContext, spec: ScanDeviationSpec): ScanDeviationReport
 building.scanLinks :: scanLinks(ctx: ScriptContext): readonly ScanLinkRead[]
+building.scanOverlay :: scanOverlay(ctx: ScriptContext, spec: { readonly link: string }): ScanOverlay
 building.scanSlice :: scanSlice(ctx: ScriptContext, spec: { readonly link: string; readonly at: Measure; readonly thickness?: Measure; readonly level?: string }): ScanSlice
 building.sectionalDoor :: sectionalDoor(ctx: ScriptContext, spec: SectionalDoorSpec): string
 building.setBeamBlockouts :: setBeamBlockouts(ctx: ScriptContext, beamId: string, blockouts: readonly BeamBlockout[] | null): void
@@ -432,6 +433,7 @@ checks.validateFloorFinishCoverage :: validateFloorFinishCoverage(ctx: ScriptCon
 checks.vehicleSteer :: vehicleSteer(input: VehicleSteerInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: VehicleSteerWitnessCheck }>
 checks.verificationCoverage :: verificationCoverage(ctx: ScriptContext, spec?: VerificationCoverageSpec): VerificationCoverageReport
 checks.wallSlabContact :: wallSlabContact(ctx: ScriptContext, spec: WallSlabContactSpec): WallSlabContactReport
+checks.wheelLoads :: wheelLoads(ctx: ScriptContext, spec: WheelLoadSpec): Promise<WheelLoadReport>
 checks.whichChanged :: whichChanged<T>(ctx: ScriptContext, spec: { groups: Record<string, readonly string[]>; result: (ctx: ScriptContext) => T; before?: T; tolerance?: number }): WhichChangedReport<T>
 civil.aashtoPavementDesign :: aashtoPavementDesign(ctx: ScriptContext, spec: CivilAashtoPavementSpec): CivilAashtoPavementResult
 civil.aashtoPavementDesignBlock :: aashtoPavementDesignBlock(spec: CivilAashtoPavementSpec): CivilAashtoPavementBlockResult
@@ -1615,6 +1617,7 @@ structural.rcCorbelBracket :: rcCorbelBracket(ctx: ScriptContext, spec: RcCorbel
 structural.rcCorbelBracketBlock :: rcCorbelBracketBlock(spec: RcCorbelBracketBlockSpec): RcCorbelBracketBlockResult
 structural.rcShearWallBlock :: rcShearWallBlock(spec: RcShearWallCheckSpec): RcShearWallBlockResult
 structural.rcShearWallCheck :: rcShearWallCheck(ctx: ScriptContext, spec: RcShearWallCheckSpec): RcShearWallCheckResult
+structural.removeSteelFrameJob :: removeSteelFrameJob(ctx: ScriptContext, name: string): void
 structural.reviewGravityTransfer :: reviewGravityTransfer(ctx: ScriptContext, id: string, review: { by: string; date: string; source: string; verified: readonly string[] }): void
 structural.reviewLateralSystem :: reviewLateralSystem(ctx: ScriptContext, id: string, review: { by: string; date: string; source: string; verified: readonly string[] }): void
 structural.roofFraming :: roofFraming(ctx: ScriptContext, idOrRoof: string): RoofFramingInfo
@@ -1625,6 +1628,7 @@ structural.saveFireBlocking :: saveFireBlocking(ctx: ScriptContext, id: string):
 structural.saveFloorFraming :: saveFloorFraming(ctx: ScriptContext, idOrFloor: string): { readonly parts: readonly string[]; readonly replaced: number }
 structural.saveRoofFraming :: saveRoofFraming(ctx: ScriptContext, idOrRoof: string): { readonly parts: readonly string[]; readonly replaced: number }
 structural.saveSteelFloor :: saveSteelFloor(ctx: ScriptContext, idOrFloor: string): { parts: string[]; replaced: number }
+structural.saveSteelFrameJob :: saveSteelFrameJob(ctx: ScriptContext, name: string, job: Omit<SteelFrameJob, "issue" | "previous" | "keepAs">): void
 structural.saveSteelRoof :: saveSteelRoof(ctx: ScriptContext, idOrRoof: string): { parts: string[]; replaced: number }
 structural.saveWallFraming :: saveWallFraming(ctx: ScriptContext, idOrWall: string): { readonly parts: readonly string[]; readonly replaced: number }
 structural.saveWoodDesign :: saveWoodDesign(ctx: ScriptContext, design: WallHeaderDesignInfo | WallStudDesignInfo | FloorMemberDesignInfo | RoofMemberDesignInfo | PathMemberDesignInfo | SlopedMemberDesignInfo, opts: { readonly revision: string; readonly savedAt?: string }): string
@@ -1653,6 +1657,7 @@ structural.steelFloor :: steelFloor(ctx: ScriptContext, spec: SteelFloorSpec): s
 structural.steelFloorOf :: steelFloorOf(ctx: ScriptContext, idOrFloor: string): SteelDeckInfo
 structural.steelFloors :: steelFloors(ctx: ScriptContext): SteelDeckInfo[]
 structural.steelFrameIssues :: steelFrameIssues(ctx: ScriptContext, keepAs: string): readonly SteelFrameIssue[]
+structural.steelFrameJobs :: steelFrameJobs(ctx: ScriptContext): readonly SteelFrameKeptJob[]
 structural.steelHeader :: steelHeader(input: SteelHeaderInput): SteelHeaderResult
 structural.steelJoist :: steelJoist(ctx: ScriptContext, spec: SteelJoistSpec): string
 structural.steelMember :: steelMember(input: CfsMemberInput): SteelMemberResult
@@ -2088,9 +2093,11 @@ split_run (kernel)
 split_space (kernel)
 stretch_to_side (kernel)
 struct.create_column_head_contact (add-on)
+struct.delete_fabrication_job (add-on)
 struct.delete_pad_calc (add-on)
 struct.delete_wood_design (add-on)
 struct.save_fabrication_issue (add-on)
+struct.save_fabrication_job (add-on)
 struct.save_pad_calc (add-on)
 struct.save_wood_design (add-on)
 struct.set_w_beam_section (add-on)

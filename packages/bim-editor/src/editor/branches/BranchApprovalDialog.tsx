@@ -8,7 +8,6 @@ import {
   coordinationPolicyEquals,
   coordinationPolicyOf,
   isBranchApprovals,
-  normalizeBranchReviewPatterns,
   sameBranchReviewRules,
   type BranchApprovals,
   type BranchReviewRules,
@@ -33,6 +32,7 @@ import {
   NativeSelect,
   Separator,
 } from '@permitzip/bim-ui'
+import { branchPatternsText, readBranchPatterns } from './branch-patterns'
 import { usePortalContainer } from '../../ui/overlay-boundary'
 
 export interface BranchApprovalControl {
@@ -46,13 +46,6 @@ const approvalLabels: Record<BranchApprovals, { option: string; saved: string; a
   each_step: { option: 'Ask at each step (default)', saved: 'approval at each step', action: 'Require approval at each step' },
   none: { option: 'Unattended branch work only', saved: 'unattended branch work only', action: 'Allow branch work only' },
   none_including_merges: { option: 'Unattended + Main merges', saved: 'unattended branch work and merges into Main', action: 'Allow unattended merges into Main' },
-}
-
-function parsePatternsInput(raw: string): string[] {
-  return raw
-    .split(/[,\n]+/)
-    .map((entry) => entry.trim())
-    .filter((entry) => entry.length > 0)
 }
 
 export function BranchApprovalDialog({ main, pending, submit, onClose }: BranchApprovalControl & { onClose: () => void }) {
@@ -72,8 +65,8 @@ export function BranchApprovalDialog({ main, pending, submit, onClose }: BranchA
     revision: main.revision,
     rule: current,
     mode: currentReviews.autoCreateBranches === undefined ? 'inherit' : currentReviews.autoCreateBranches.length ? 'names' : 'ask',
-    names: currentReviews.autoCreateBranches?.join(', ') ?? '',
-    reviews: currentReviews.autoSubmitBranches.join(', '),
+    names: branchPatternsText(currentReviews.autoCreateBranches),
+    reviews: branchPatternsText(currentReviews.autoSubmitBranches),
     policy: currentPolicy,
   }
   const [draft, setDraft] = useState<typeof saved | null>(null)
@@ -87,11 +80,8 @@ export function BranchApprovalDialog({ main, pending, submit, onClose }: BranchA
   }
   const updatePolicy = (patch: Partial<CoordinationPolicy>) => update({ policy: { ...policyChoice, ...patch } })
   const readMode = (value: string): CoordinationPermissionMode => (value === 'require_approval' ? 'require_approval' : 'auto')
-  // Preserve names containing commas from BIM Script when editing another setting.
-  const reviews = normalizeBranchReviewPatterns(form.reviews === saved.reviews
-    ? currentReviews.autoSubmitBranches : parsePatternsInput(form.reviews))
-  const creation = normalizeBranchReviewPatterns(mode !== 'names' ? [] : form.names === saved.names
-    ? currentReviews.autoCreateBranches ?? [] : parsePatternsInput(form.names))
+  const reviews = readBranchPatterns(form.reviews)
+  const creation = readBranchPatterns(mode === 'names' ? form.names : '')
   const invalid = !creation.ok ? creation.message : mode === 'names' && !creation.patterns.length
     ? 'Enter a branch name or pattern.' : !reviews.ok ? reviews.message : null
   const rules = creation.ok && reviews.ok ? {
@@ -142,7 +132,7 @@ export function BranchApprovalDialog({ main, pending, submit, onClose }: BranchA
           <Label htmlFor={reviewId}>Automatic review submissions and updates</Label>
           <Input id={reviewId} value={form.reviews} placeholder="No extra branches" disabled={pending}
             onChange={event => update({ reviews: event.currentTarget.value })} />
-          <FieldHint>Separate names with commas. Use * for any text or ? for one character.
+          <FieldHint>Separate names with commas. Put double quotes around a name containing a comma. Use * for any text or ? for one character.
             {choice === 'none_including_merges' && ' Main merges already include submission.'}</FieldHint>
         </Field>
         <Separator />

@@ -162,6 +162,64 @@ test("a raised parapet cannot win a plan match against a full-height wall", () =
   expect(planReconciliation(before, reduced, []).rows[0]?.state).toBe("ambiguous");
 });
 
+describe("wall hosts in independently drawn models", () => {
+  const level = item("level", "ground", { elevationMm: 0 });
+  const panel = (id: string, from: number, to: number, x = 0, thickness = 200, offset = 0) =>
+    item("wall", id, { start: { x, y: from }, end: { x, y: to }, height: 3000, thickness,
+      placement: { kind: "line", levelId: "ground", startOffsetMm: offset, endOffsetMm: offset } });
+  const full = panel("front", 0, 16000);
+  const device = item("part", "meter", { host: { kind: "wall_face", elementId: "front", stationMm: 1200, side: 1 } });
+  const incoming = design("survey", [full, level, device]);
+  const select = (destination: ModelState, choices: ReconcileChoice[] = []) => planReconciliationSelection(destination, incoming,
+    { choices: [adopt("meter"), ...choices], includeDependencies: true });
+
+  test("dependency expansion finds split hosts far from the midpoint without covering doors or choosing the parapet", () => {
+    const destination = design("site", [level, panel("west", 0, 3000), panel("east", 16000, 12000),
+      panel("cap", 0, 16000, 0, 200, 2800), item("opening", "door", { hostId: "west" })]);
+    const plan = select(destination);
+    expect(plan.rows[0]).toMatchObject({ state: "ambiguous", action: "defer", candidates: expect.arrayContaining(["west", "east", "cap"]),
+      warning: expect.stringContaining("openings") });
+    expect(plan.missing).toContain("front");
+    expect(plan.writes.some(w => w.record?.kind === "wall")).toBe(false);
+    const chosen = select(destination, [{ id: "front", action: "keep", target: "west" }]);
+    expect(chosen.missing).toEqual([]);
+    expect(chosen.writes.map(w => w.record)).toMatchObject([{ id: "west", end: { y: 3000 } }, { host: { elementId: "west" } }]);
+    expect(chosen.rows[0]?.impacts).toContain("door");
+    const separate = select(destination, [{ ...adopt("front"), target: null }]);
+    expect(separate.rows[0]).toMatchObject({ state: "new", warning: expect.stringContaining("openings") });
+  });
+
+  test("a single face aligned across different thicknesses needs review even with matching endpoints in plan", () => {
+    const destination = design("site", [level, panel("wider", 0, 16000, 165, 530)]);
+    expect(select(destination).rows[0]).toMatchObject({ state: "ambiguous", candidates: ["wider"] });
+    expect(select(destination).missing).toContain("front");
+    const nested = design("nested", [level, panel("narrow", 0, 16000, 0, 100)]);
+    expect(select(nested).rows[0]).toMatchObject({ state: "ambiguous", candidates: ["narrow"] });
+    expect(select(design("same", [level, panel("original", 0, 16000)])).rows[0]).toMatchObject({ action: "keep", target: "original" });
+  });
+
+  test("the span index stays local in a large model and checks long diagonal walls in either direction", () => {
+    const remote = Array.from({ length: 150 }, (_, i) => panel("remote-" + i, 0, 16000, (i + 1) * 10000));
+    expect(select(design("local", [level, ...remote])).rows[0]).toMatchObject({ state: "new", action: "adopt" });
+    const diagonal = (id: string, start: number, end: number) => item("wall", id, {
+      ...panel(id, start, end), start: { x: start, y: start }, end: { x: end, y: end },
+    });
+    const long = design("long", [diagonal("full", 0, 80000), level]);
+    const short = design("short", [diagonal("fragment", 3000, 0), level]);
+    expect(planReconciliation(long, short, []).rows[0]).toMatchObject({ state: "ambiguous", candidates: ["full"] });
+    expect(planReconciliation(short, long, []).rows[0]).toMatchObject({ state: "ambiguous", candidates: ["fragment"] });
+  });
+
+  test("an off-centre segment on the same face needs review, adjacent, stacked and offset walls do not", () => {
+    const other = design("site", [level, panel("adjacent", 0, 3000, 200), panel("upper", 0, 3000, 0, 200, 3000),
+      panel("offset", 0, 3000, 2), panel("end", 16000, 18000)]);
+    expect(select(other).rows[0]).toMatchObject({ state: "new", action: "adopt", candidates: [] });
+    const split = design("split", [level, panel("fragment", 0, 3000)]);
+    expect(select(split).rows[0]).toMatchObject({ state: "ambiguous", candidates: ["fragment"] });
+    expect(select(split).missing).toContain("front");
+  });
+});
+
 test("independent r0 copies of successive upstream revisions share accepted matches without sharing history", () => {
   const saved = design("copy-one", [wall("far", 5000)], 0);
   const pin = { modelId: "architect", revision: 12 };

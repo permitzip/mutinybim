@@ -49,6 +49,8 @@ describe("Showcase title blocks fit their slots", () => {
     ["sheet-g960-ifc4-tray-busway", "IFC4 TRAY AND BUSWAY EXCHANGE"],
     ["sheet-s701-seismic-base-shear", "SEISMIC BASE SHEAR (ASCE 7-22 ELF)"],
     ["sheet-m330-measured-energy", "MEASURED AGAINST PREDICTED ENERGY"],
+    ["sheet-m732-rtu", "RTU-1 / STEP 1 OF 3 / SET THE UNIT ON ITS CURB"],
+    ["sheet-m733-rtu", "RTU-1 / STEP 2 OF 3 / CONNECT SUPPLY AND RETURN"],
     ["sheet-p106", "VENT DEAD LEGS TRIMMED BACK TO THEIR TEES"],
     ["sheet-e153", "BUILDING B — BILL OF MATERIALS & LONG-LEAD ITEMS"],
     ["sheet-e162", "EMERGENCY SOURCE CONNECTIONS"],

@@ -286,6 +286,10 @@ export interface FirePumpNfpa20Result {
   readonly pumpBoostAtOverloadPsi: number;
   readonly curveAnchorsOk: boolean;
   readonly curveConflicts: readonly string[];
+  /** Total discharge at the rated flow, or null when direct suction only describes a different flow. */
+  readonly dischargePressureAtRatedPsi: number | null;
+  /** Total discharge at 150% rated flow, or null when direct suction only describes a different flow. */
+  readonly dischargePressureAtOverloadPsi: number | null;
   readonly pumpBoostAtDemandPsi: number;
   readonly dischargePressureAtDemandPsi: number;
   readonly demandPressureMarginPsi: number;
@@ -524,6 +528,13 @@ export function runFirePumpNfpa20(rawInput: FirePumpNfpa20Input): {
   }
   const curveAnchorsOk = curveConflicts.length === 0;
   const pumpBoostAtDemandPsi = evalPumpCurve(curve, xDemand, churnPressurePsi);
+  // Direct suction is measured at demand. Only a flow test supplies the rated point at another flow.
+  const dischargePressureAtRatedPsi = flowTest
+    ? pumpBoostAtRatedPsi + supplyPressureAt(suctionStaticPsi, supplyRefResidualPsi, supplyRefFlowGpm, ratedFlowGpm)
+    : i.demand_flow_gpm === ratedFlowGpm ? pumpBoostAtRatedPsi + suctionResidualPsi : null;
+  const dischargePressureAtOverloadPsi = flowTest || i.demand_flow_gpm === overloadFlowGpm
+    ? pumpBoostAtOverloadPsi + suctionPressure150Psi
+    : null;
   const dischargePressureAtDemandPsi = suctionResidualPsi + pumpBoostAtDemandPsi;
   const demandPressureMarginPsi = dischargePressureAtDemandPsi - i.demand_pressure_psi;
   const demandPressureOk = dischargePressureAtDemandPsi >= i.demand_pressure_psi - 1e-4;
@@ -769,6 +780,8 @@ export function runFirePumpNfpa20(rawInput: FirePumpNfpa20Input): {
     curveAnchorsOk,
     curveConflicts,
     pumpBoostAtDemandPsi,
+    dischargePressureAtRatedPsi,
+    dischargePressureAtOverloadPsi,
     dischargePressureAtDemandPsi,
     demandPressureMarginPsi,
     demandPressureOk,
