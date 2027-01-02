@@ -6530,7 +6530,7 @@ export default defineScript({
 
 ## structural.proposeHouseFraming
 
-Propose wood framing for a whole house from the lumber you state; changes nothing. floors: joistSize, spacing, maxSpan (the longest joist to accept, your own number), plies at openings and a girder to use where walls are too far apart. roofs: rafterSize, spacing, ridge (a beam with postSize and maxPostSpacing, or a board with ties), hipSize, valleySize or valleyPlateSize where roofs cross. walls: studSize, studSpacing, plates, headers, and others: how to class the walls nothing is found to stand on. It finds the walls and beams whose tops meet the framing, tries the arrangements with the same readers that draw and check framing, and returns an item per floor, group of crossing roofs and wall: action (frame: complete and ready; keep: framed already, left alone; manual: the closest attempt and what it lacks; leave: not wood framing), because (joist direction and the ones not chosen, interior walls taken as bearing, where posts go and which need a footing, what stands on each wall), findings and supports. only, except and levels narrow it. Nothing is sized and no span table is read: carry the loads with structural.gravityTransfer, then design the members.
+Propose wood framing for a whole house from the lumber you state; changes nothing. floors: joistSize, spacing, maxSpan (the longest joist to accept, your own number), plies at openings and a girder to use where walls are too far apart. roofs: rafterSize, spacing, ridge (a beam with postSize and maxPostSpacing, or a board with ties), hipSize, valleySize or valleyPlateSize where roofs cross. walls: studSize, studSpacing, plates, headers, and others: how to class the walls nothing is found to stand on. A wall under a floor or roof with no settled framing is "manual", with possibleLoads: frame that first, name the wall in bearing, or include it yourself. It finds the walls and beams whose tops meet the framing, tries the arrangements with the same readers that draw and check framing, and returns an item per floor, group of crossing roofs and wall: action (frame: complete and ready; keep: framed already, left alone; manual: the closest attempt and what it lacks; leave: not wood framing), because (joist direction and the ones not chosen, interior walls taken as bearing, where posts go and which need a footing, what stands on each wall), findings and supports. only, except and levels narrow it. Nothing is sized and no span table is read: carry the loads with structural.gravityTransfer, then design the members.
 
 ```ts
 proposeHouseFraming(ctx: ScriptContext, spec: ProposeHouseFramingSpec): readonly HouseFramingItem[]
@@ -6580,8 +6580,12 @@ export default defineScript({
     const l1 = building.level(ctx, { name: "HS Level 1", elevation: ft(0) });
     const l2 = building.level(ctx, { name: "HS Level 2", elevation: ft(10) });
     const at = (x: number, y: number) => ({ x: inch(X0 + x), y: inch(Y0 + y) });
-    const wall = (level: string, from: [number, number], to: [number, number], height: number, thickness = 5.5) =>
-      building.wall(ctx, { level, from: at(...from), to: at(...to), thickness: inch(thickness), height: inch(height) });
+    const walls: string[] = [];
+    const wall = (level: string, from: [number, number], to: [number, number], height: number, thickness = 5.5) => {
+      const id = building.wall(ctx, { level, from: at(...from), to: at(...to), thickness: inch(thickness), height: inch(height) });
+      walls.push(id);
+      return id;
+    };
     for (const [level, height] of [[l1, LOWER], [l2, UPPER]] as const) {
       wall(level, [E, E], [L - E, E], height);
       wall(level, [E, W - E], [L - E, W - E], height);
@@ -6592,25 +6596,31 @@ export default defineScript({
     const closet = wall(l1, [300, 220], [360, 220], LOWER, 3.5);
     const floor = building.floor(ctx, { level: l2, thickness: inch(0.75), points: [at(0, 0), at(L, 0), at(L, W), at(0, W)] });
     // 2x8 at 6/12: a 2 in. heel at the walls' outer face, 12 in. in from the eave edge.
-    building.roof(ctx, { level: l2, form: "gable", slopeRise: 0.5, slopeDirectionDeg: 90, thickness: inch(1), baseOffset: inch(UPPER + 7.25 * Math.sqrt(1.25) - 2 - 6), points: [at(0, -12), at(L, -12), at(L, W + 12), at(0, W + 12)] });
+    const roof = building.roof(ctx, { level: l2, form: "gable", slopeRise: 0.5, slopeDirectionDeg: 90, thickness: inch(1), baseOffset: inch(UPPER + 7.25 * Math.sqrt(1.25) - 2 - 6), points: [at(0, -12), at(L, -12), at(L, W + 12), at(0, W + 12)] });
 
     // The engineer's choices: stock, spacing, and the longest spans to accept.
     const spec = {
+      only: [...walls, floor, roof],
       floors: { joistSize: "2x10", spacing: inch(16), maxSpan: ft(13), headerPlies: 2, trimmerPlies: 2 },
       roofs: { rafterSize: "2x8", spacing: inch(16), ridge: { kind: "beam", size: "3-2x12", postSize: "6x6", maxPostSpacing: ft(14) } },
       walls: { studSize: "2x6", studSpacing: inch(16), topPlates: 2, headerSize: "2-2x10", jacksPerSide: 1, kingsPerSide: 1, others: "non_bearing" },
     } as const;
+    // Before the floor is framed, both walls underneath it wait for a decision.
+    const pending = structural.proposeHouseFraming(ctx, { only: [middle, closet], walls: spec.walls });
+    ctx.report("Before framing the floor", pending.map((i) => ({ wall: i.key, action: i.action, possibleLoads: i.possibleLoads })));
     const items = structural.proposeHouseFraming(ctx, spec);
     const words = (i: (typeof items)[number]) => ({ item: i.key, action: i.action, pieces: i.members, because: i.because, findings: i.findings.map((f) => `${f.severity}: ${f.message}`) });
     ctx.report("1. Proposed", items.filter((i) => i.kind !== "wall" || i.elementIds[0] === middle || i.elementIds[0] === closet).map(words));
 
-    // The closet is 2x4: leave it out here and frame it on its own.
+    // The closet uses 2x4s. Check it on its own once the joists are in.
+    // If the floor is still undecided, its walls must wait, including the closet.
     const made = structural.applyHouseFraming(ctx, items, { skip: [`wall:${closet}`] });
-    structural.frameWall(ctx, { wall: closet, studSize: "2x4", studSpacing: inch(16), topPlates: 2, bearing: "non_bearing", headerSize: "2-2x6", jacksPerSide: 1, kingsPerSide: 1 });
+    const closetItems = structural.proposeHouseFraming(ctx, { only: [closet], walls: { ...spec.walls, studSize: "2x4", headerSize: "2-2x6" } });
+    const closetSets = structural.applyHouseFraming(ctx, closetItems);
     const floorId = made[`floor:${floor}`];
-    ctx.report("2. Applied", { sets: Object.keys(made).length, floor: floorId ? structural.floorFraming(ctx, floorId).schedule.map((r) => `${r.count} ${r.role.replace(/_/g, " ")} ${r.size}`) : [] });
+    ctx.report("2. Applied", { sets: Object.keys(made).length + Object.keys(closetSets).length, closet: closetItems.map(words), floor: floorId ? structural.floorFraming(ctx, floorId).schedule.map((r) => `${r.count} ${r.role.replace(/_/g, " ")} ${r.size}`) : [] });
 
-    // Again: everything is kept.
+    // The second proposal keeps every set we placed.
     ctx.report("3. Proposed again", structural.proposeHouseFraming(ctx, spec).map((i) => `${i.key}: ${i.action}`));
     ctx.label("House framing set up from stated lumber. SAMPLE sizes; not a design.");
   },
@@ -6671,8 +6681,12 @@ export default defineScript({
     const l1 = building.level(ctx, { name: "HS Level 1", elevation: ft(0) });
     const l2 = building.level(ctx, { name: "HS Level 2", elevation: ft(10) });
     const at = (x: number, y: number) => ({ x: inch(X0 + x), y: inch(Y0 + y) });
-    const wall = (level: string, from: [number, number], to: [number, number], height: number, thickness = 5.5) =>
-      building.wall(ctx, { level, from: at(...from), to: at(...to), thickness: inch(thickness), height: inch(height) });
+    const walls: string[] = [];
+    const wall = (level: string, from: [number, number], to: [number, number], height: number, thickness = 5.5) => {
+      const id = building.wall(ctx, { level, from: at(...from), to: at(...to), thickness: inch(thickness), height: inch(height) });
+      walls.push(id);
+      return id;
+    };
     for (const [level, height] of [[l1, LOWER], [l2, UPPER]] as const) {
       wall(level, [E, E], [L - E, E], height);
       wall(level, [E, W - E], [L - E, W - E], height);
@@ -6683,25 +6697,31 @@ export default defineScript({
     const closet = wall(l1, [300, 220], [360, 220], LOWER, 3.5);
     const floor = building.floor(ctx, { level: l2, thickness: inch(0.75), points: [at(0, 0), at(L, 0), at(L, W), at(0, W)] });
     // 2x8 at 6/12: a 2 in. heel at the walls' outer face, 12 in. in from the eave edge.
-    building.roof(ctx, { level: l2, form: "gable", slopeRise: 0.5, slopeDirectionDeg: 90, thickness: inch(1), baseOffset: inch(UPPER + 7.25 * Math.sqrt(1.25) - 2 - 6), points: [at(0, -12), at(L, -12), at(L, W + 12), at(0, W + 12)] });
+    const roof = building.roof(ctx, { level: l2, form: "gable", slopeRise: 0.5, slopeDirectionDeg: 90, thickness: inch(1), baseOffset: inch(UPPER + 7.25 * Math.sqrt(1.25) - 2 - 6), points: [at(0, -12), at(L, -12), at(L, W + 12), at(0, W + 12)] });
 
     // The engineer's choices: stock, spacing, and the longest spans to accept.
     const spec = {
+      only: [...walls, floor, roof],
       floors: { joistSize: "2x10", spacing: inch(16), maxSpan: ft(13), headerPlies: 2, trimmerPlies: 2 },
       roofs: { rafterSize: "2x8", spacing: inch(16), ridge: { kind: "beam", size: "3-2x12", postSize: "6x6", maxPostSpacing: ft(14) } },
       walls: { studSize: "2x6", studSpacing: inch(16), topPlates: 2, headerSize: "2-2x10", jacksPerSide: 1, kingsPerSide: 1, others: "non_bearing" },
     } as const;
+    // Before the floor is framed, both walls underneath it wait for a decision.
+    const pending = structural.proposeHouseFraming(ctx, { only: [middle, closet], walls: spec.walls });
+    ctx.report("Before framing the floor", pending.map((i) => ({ wall: i.key, action: i.action, possibleLoads: i.possibleLoads })));
     const items = structural.proposeHouseFraming(ctx, spec);
     const words = (i: (typeof items)[number]) => ({ item: i.key, action: i.action, pieces: i.members, because: i.because, findings: i.findings.map((f) => `${f.severity}: ${f.message}`) });
     ctx.report("1. Proposed", items.filter((i) => i.kind !== "wall" || i.elementIds[0] === middle || i.elementIds[0] === closet).map(words));
 
-    // The closet is 2x4: leave it out here and frame it on its own.
+    // The closet uses 2x4s. Check it on its own once the joists are in.
+    // If the floor is still undecided, its walls must wait, including the closet.
     const made = structural.applyHouseFraming(ctx, items, { skip: [`wall:${closet}`] });
-    structural.frameWall(ctx, { wall: closet, studSize: "2x4", studSpacing: inch(16), topPlates: 2, bearing: "non_bearing", headerSize: "2-2x6", jacksPerSide: 1, kingsPerSide: 1 });
+    const closetItems = structural.proposeHouseFraming(ctx, { only: [closet], walls: { ...spec.walls, studSize: "2x4", headerSize: "2-2x6" } });
+    const closetSets = structural.applyHouseFraming(ctx, closetItems);
     const floorId = made[`floor:${floor}`];
-    ctx.report("2. Applied", { sets: Object.keys(made).length, floor: floorId ? structural.floorFraming(ctx, floorId).schedule.map((r) => `${r.count} ${r.role.replace(/_/g, " ")} ${r.size}`) : [] });
+    ctx.report("2. Applied", { sets: Object.keys(made).length + Object.keys(closetSets).length, closet: closetItems.map(words), floor: floorId ? structural.floorFraming(ctx, floorId).schedule.map((r) => `${r.count} ${r.role.replace(/_/g, " ")} ${r.size}`) : [] });
 
-    // Again: everything is kept.
+    // The second proposal keeps every set we placed.
     ctx.report("3. Proposed again", structural.proposeHouseFraming(ctx, spec).map((i) => `${i.key}: ${i.action}`));
     ctx.label("House framing set up from stated lumber. SAMPLE sizes; not a design.");
   },
@@ -7778,7 +7798,7 @@ export default defineScript({
 
 ## structural.lateralSystem
 
-Lay out a house's lateral system: shear walls, braced wall lines and diaphragms. State basis ({ basis: "asd" | "strength", source }); each diaphragm (a floor slab or roof) with distribution (flexible: simple spans by the lever rule, area past an outer line an overhang of its end span, one line in a direction refused unless the load is centred on it; rigid: line springs as stiff as their counted length, with torsion; semi_rigid: solved both ways and the larger taken everywhere, SDPWS 4.1.7.3), forces.x / .y each { wind?, seismic? } as { lb, source } (the story force at that level), an optional eccentricity { ratio, source } for accidental torsion (rigid and semi_rigid, applied both ways) and allowable { wind?, seismic? } as { plf, source }; the engineer's lines, each { id, direction, supports (the diaphragm it holds up), walls: [{ wall, type, method? }] } (method takes a wall with openings whole, alone in its line, by SDPWS 2021: "perforated", 4.3.5.6, or "ftao", force transfer around windows of one head and sill height; left out, each full-height piece stands on its own); and wallTypes, each with optional unitShear { wind?, seismic? } as { plf, source }, maxAspect { ratio, source }, holdDown { lb, source, product? }, sillAnchorage { plf, source }, wallDead { psf, source }, plateUplift { plf, source } (a perforated wall's bottom plate), openingStrap { lb, source } (force transfer) and toeNailed. options: loads works the story forces out from the model on every read, in place of typing them (leave forces {}): wind.x / .y { wallPsf, roofPsf } with one source is the net pressure on the projected face, half a story down and up plus the roof's own height, nothing taken as sheltered; seismic { cs, k, floorPsf, roofPsf, wallPsf?, source } shares cs times the weight by weight times height to the power k; every pressure, coefficient and weight is yours, at the system's basis; deadFactor (on the resisting dead load), holdDownOffsetIn, collectorFactor, gravityTransfer (the set whose wall dead loads resist overturning). Nothing is defaulted or looked up. Every read works out the full-height segments between openings (a segment steeper than maxAspect is not counted), each line's force, collectors, diaphragm chord forces and unit shears, each segment's unit shear, overturning (about the chords' centroids, inset by holdDownOffsetIn), hold-down tension and chord compression (the factored dead load where it acts, plus the overturning: the condition that governs uplift, not the greatest compression with full gravity load; each dead load is counted once, in the highest counted segment it passes through), the chords stacked down through the storeys (to a segment end below, through a wall needing a post and tie, to a footing, or to nothing), and the footing reactions: every chord on a footing summed with its sign, as the case is stated and reversed, then the envelope. A line holds up its diaphragm, or stands on the one below, only where its segments are under it in plan: a segment with none of it under the diaphragm is not counted, and one partly past the edge is counted whole and reported. Diaphragm chord forces are checked at supports, point loads and changes in depth. Capacities are compared only where stated and only under a confirmed ASCE 7 Code of Record. In place of unitShear (a wall type) or allowable (a diaphragm), give sdpws: the wood structural panel assembly and the nominal unit shear vn the engineer reads from the SDPWS 2021 tables, each with its source. Under a confirmed SDPWS 2021 Code of Record the capacity is worked out from it (4.1.4 ASD or LRFD factors for wind and seismic, the specific gravity and aspect ratio adjustments), with the aspect ratio limits, deflection (Eq. 4.3-1 and 4.2-1) and, with options.drift, story drift; no table value is built in. A wall sheathed on both faces states otherFace (wood structural panels, or gypsum wallboard) with its own vn and ga: the two are combined by 4.3.5.4, and gypsum adds only in wind. A wall type's anchorBolts have their washers checked by 4.3.6.4.3. A wall of gypsum board alone states sdpws.gypsum { endJointsStaggered, edgeDistanceIn } with vn and ga of Table 4.3C (4.3.7.5: 2:1 blocked, 1.5:1 not, no seismic in SDC E or F). A diaphragm of Table 4.2B states sdpws.highLoad, whose conditions (4.2.8.1.2) are checked. A floor opening in a diaphragm gets the unit shear beside it and the tie force along its edges by statics; openingTie { lb, source } is what the strap there can carry. anchorSlip.atLb lets a force transfer wall's deflection be worked out (APA T555). Diaphragms take chordCapacity and collectorCapacity { lb, source }. Give id to rewrite a system (its review goes stale). Read component, wall, opening, slab, architecture.roof and determination.
+Lay out a house's lateral system: shear walls, braced wall lines and diaphragms. State basis ({ basis: "asd" | "strength", source }); each diaphragm (a floor slab or roof) with distribution (flexible: simple spans by the lever rule, area past an outer line an overhang of its end span, one line in a direction refused unless the load is centred on it; rigid: line springs as stiff as each line's rigidity { relative, source } where stated, else as its counted length, with torsion; semi_rigid: solved both ways and the larger taken everywhere, SDPWS 4.1.7.3), forces.x / .y each { wind?, seismic? } as { lb, source } (the story force at that level), an optional eccentricity { ratio, source } for accidental torsion (rigid and semi_rigid, applied both ways) and allowable { wind?, seismic? } as { plf, source }; the engineer's lines, each { id, direction, supports (the diaphragm it holds up), walls: [{ wall, type, method? }] } (method takes a wall with openings whole, alone in its line, by SDPWS 2021: "perforated", 4.3.5.6, or "ftao", force transfer around windows of one head and sill height; left out, each full-height piece stands on its own); and wallTypes, each with optional unitShear { wind?, seismic? } as { plf, source }, maxAspect { ratio, source }, holdDown { lb, source, product? }, sillAnchorage { plf, source }, wallDead { psf, source }, plateUplift { plf, source } (a perforated wall's bottom plate), openingStrap { lb, source } (force transfer) and toeNailed. options: loads works the story forces out from the model on every read, in place of typing them (leave forces {}): wind.x / .y { wallPsf, roofPsf } with one source is the net pressure on the projected face, half a story down and up plus the roof's own height, nothing taken as sheltered; seismic { cs, k, floorPsf, roofPsf, wallPsf?, source } shares cs times the weight by weight times height to the power k; every pressure, coefficient and weight is yours, at the system's basis; deadFactor (on the resisting dead load), holdDownOffsetIn, collectorFactor, gravityTransfer (the set whose wall dead loads resist overturning). Nothing is defaulted or looked up. Every read works out the full-height segments between openings (a segment steeper than maxAspect is not counted), each line's force, collectors, diaphragm chord forces and unit shears, each segment's unit shear, overturning (about the chords' centroids, inset by holdDownOffsetIn), hold-down tension and chord compression (the factored dead load where it acts, plus the overturning: the condition that governs uplift, not the greatest compression with full gravity load; each dead load is counted once, in the highest counted segment it passes through), the chords stacked down through the storeys (to a segment end below, through a wall needing a post and tie, to a footing, or to nothing), and the footing reactions: every chord on a footing summed with its sign, as the case is stated and reversed, then the envelope. A line holds up its diaphragm, or stands on the one below, only where its segments are under it in plan: a segment with none of it under the diaphragm is not counted, and one partly past the edge is counted whole and reported. Diaphragm chord forces are checked at supports, point loads and changes in depth. Capacities are compared only where stated and only under a confirmed ASCE 7 Code of Record. In place of unitShear (a wall type) or allowable (a diaphragm), give sdpws: the wood structural panel assembly and the nominal unit shear vn the engineer reads from the SDPWS 2021 tables, each with its source. Under a confirmed SDPWS 2021 Code of Record the capacity is worked out from it (4.1.4 ASD or LRFD factors for wind and seismic, the specific gravity and aspect ratio adjustments), with the aspect ratio limits, deflection (Eq. 4.3-1 and 4.2-1) and, with options.drift, story drift; no table value is built in. A wall sheathed on both faces states otherFace (wood structural panels, or gypsum wallboard) with its own vn and ga: the two are combined by 4.3.5.4, and gypsum adds only in wind. A wall type's anchorBolts have their washers checked by 4.3.6.4.3. A wall of gypsum board alone states sdpws.gypsum { endJointsStaggered, edgeDistanceIn } with vn and ga of Table 4.3C (4.3.7.5: 2:1 blocked, 1.5:1 not, no seismic in SDC E or F). A diaphragm of Table 4.2B states sdpws.highLoad, whose conditions (4.2.8.1.2) are checked. A floor opening in a diaphragm gets the unit shear beside it and the tie force along its edges by statics; openingTie { lb, source } is what the strap there can carry. anchorSlip.atLb lets a force transfer wall's deflection be worked out (APA T555). Diaphragms take chordCapacity and collectorCapacity { lb, source }. Give id to rewrite a system (its review goes stale). Read component, wall, opening, slab, architecture.roof and determination.
 
 ```ts
 lateralSystem(ctx: ScriptContext, spec: LateralSystemSpec): string
@@ -7930,10 +7950,19 @@ export default defineScript({
       findings: r.findings.filter((f) => f.severity !== "info").map((f) => `${f.severity}: ${f.message}`),
     });
 
-    // 3. A rigid roof with accidental torsion.
+    // 3. A rigid roof whose lines' stiffness the engineer states: the north wall three times the south one.
+    const stiffness: Readonly<Record<string, number>> = { RA: 1, RB: 3, R1: 1, R2: 1 };
+    const plain = spec("rigid");
+    const stated = { ...plain, id: system, lines: plain.lines.map((l) => { const relative = stiffness[l.id]; return relative ? { ...l, rigidity: { relative, source: "SAMPLE: deflection of each wall under one load" } } : l; }) };
+    structural.lateralSystem(ctx, stated);
+    ctx.report("3. Rigid roof, stiffness stated", {
+      roofLines: structural.lateralSystemOf(ctx, system).lines.filter((l) => l.id.startsWith("R")).map((l) => `${l.id} (k ${l.rigidity}): ${Object.entries(l.forces).filter(([c]) => c.startsWith("x-wind")).map(([c, f]) => `${c} ${lbf(f)}`).join(", ")} lb`),
+    });
+
+    // 4. The same roof with each line as stiff as its length, and accidental torsion.
     structural.lateralSystem(ctx, { ...spec("rigid"), id: system });
     const rigid = structural.lateralSystemOf(ctx, system);
-    ctx.report("3. Rigid roof", {
+    ctx.report("4. Rigid roof, by length", {
       cases: rigid.cases.filter((c) => c.includes("e")),
       // One centre of rigidity: the same lines in every case. The roof lines' forces carry the torsion, both ways.
       torsion: [...new Set(rigid.torsion.map((t) => `${t.diaphragm}: centre of rigidity ${t.rigidityX ? Math.round((t.rigidityX.value / 0.3048 - X0 / 12) * 10) / 10 : "-"} ft from the west face, ${t.rigidityY ? Math.round((t.rigidityY.value / 0.3048 - Y0 / 12) * 10) / 10 : "-"} ft from the south face`))],
@@ -8101,10 +8130,19 @@ export default defineScript({
       findings: r.findings.filter((f) => f.severity !== "info").map((f) => `${f.severity}: ${f.message}`),
     });
 
-    // 3. A rigid roof with accidental torsion.
+    // 3. A rigid roof whose lines' stiffness the engineer states: the north wall three times the south one.
+    const stiffness: Readonly<Record<string, number>> = { RA: 1, RB: 3, R1: 1, R2: 1 };
+    const plain = spec("rigid");
+    const stated = { ...plain, id: system, lines: plain.lines.map((l) => { const relative = stiffness[l.id]; return relative ? { ...l, rigidity: { relative, source: "SAMPLE: deflection of each wall under one load" } } : l; }) };
+    structural.lateralSystem(ctx, stated);
+    ctx.report("3. Rigid roof, stiffness stated", {
+      roofLines: structural.lateralSystemOf(ctx, system).lines.filter((l) => l.id.startsWith("R")).map((l) => `${l.id} (k ${l.rigidity}): ${Object.entries(l.forces).filter(([c]) => c.startsWith("x-wind")).map(([c, f]) => `${c} ${lbf(f)}`).join(", ")} lb`),
+    });
+
+    // 4. The same roof with each line as stiff as its length, and accidental torsion.
     structural.lateralSystem(ctx, { ...spec("rigid"), id: system });
     const rigid = structural.lateralSystemOf(ctx, system);
-    ctx.report("3. Rigid roof", {
+    ctx.report("4. Rigid roof, by length", {
       cases: rigid.cases.filter((c) => c.includes("e")),
       // One centre of rigidity: the same lines in every case. The roof lines' forces carry the torsion, both ways.
       torsion: [...new Set(rigid.torsion.map((t) => `${t.diaphragm}: centre of rigidity ${t.rigidityX ? Math.round((t.rigidityX.value / 0.3048 - X0 / 12) * 10) / 10 : "-"} ft from the west face, ${t.rigidityY ? Math.round((t.rigidityY.value / 0.3048 - Y0 / 12) * 10) / 10 : "-"} ft from the south face`))],
@@ -8272,10 +8310,19 @@ export default defineScript({
       findings: r.findings.filter((f) => f.severity !== "info").map((f) => `${f.severity}: ${f.message}`),
     });
 
-    // 3. A rigid roof with accidental torsion.
+    // 3. A rigid roof whose lines' stiffness the engineer states: the north wall three times the south one.
+    const stiffness: Readonly<Record<string, number>> = { RA: 1, RB: 3, R1: 1, R2: 1 };
+    const plain = spec("rigid");
+    const stated = { ...plain, id: system, lines: plain.lines.map((l) => { const relative = stiffness[l.id]; return relative ? { ...l, rigidity: { relative, source: "SAMPLE: deflection of each wall under one load" } } : l; }) };
+    structural.lateralSystem(ctx, stated);
+    ctx.report("3. Rigid roof, stiffness stated", {
+      roofLines: structural.lateralSystemOf(ctx, system).lines.filter((l) => l.id.startsWith("R")).map((l) => `${l.id} (k ${l.rigidity}): ${Object.entries(l.forces).filter(([c]) => c.startsWith("x-wind")).map(([c, f]) => `${c} ${lbf(f)}`).join(", ")} lb`),
+    });
+
+    // 4. The same roof with each line as stiff as its length, and accidental torsion.
     structural.lateralSystem(ctx, { ...spec("rigid"), id: system });
     const rigid = structural.lateralSystemOf(ctx, system);
-    ctx.report("3. Rigid roof", {
+    ctx.report("4. Rigid roof, by length", {
       cases: rigid.cases.filter((c) => c.includes("e")),
       // One centre of rigidity: the same lines in every case. The roof lines' forces carry the torsion, both ways.
       torsion: [...new Set(rigid.torsion.map((t) => `${t.diaphragm}: centre of rigidity ${t.rigidityX ? Math.round((t.rigidityX.value / 0.3048 - X0 / 12) * 10) / 10 : "-"} ft from the west face, ${t.rigidityY ? Math.round((t.rigidityY.value / 0.3048 - Y0 / 12) * 10) / 10 : "-"} ft from the south face`))],
@@ -8443,10 +8490,19 @@ export default defineScript({
       findings: r.findings.filter((f) => f.severity !== "info").map((f) => `${f.severity}: ${f.message}`),
     });
 
-    // 3. A rigid roof with accidental torsion.
+    // 3. A rigid roof whose lines' stiffness the engineer states: the north wall three times the south one.
+    const stiffness: Readonly<Record<string, number>> = { RA: 1, RB: 3, R1: 1, R2: 1 };
+    const plain = spec("rigid");
+    const stated = { ...plain, id: system, lines: plain.lines.map((l) => { const relative = stiffness[l.id]; return relative ? { ...l, rigidity: { relative, source: "SAMPLE: deflection of each wall under one load" } } : l; }) };
+    structural.lateralSystem(ctx, stated);
+    ctx.report("3. Rigid roof, stiffness stated", {
+      roofLines: structural.lateralSystemOf(ctx, system).lines.filter((l) => l.id.startsWith("R")).map((l) => `${l.id} (k ${l.rigidity}): ${Object.entries(l.forces).filter(([c]) => c.startsWith("x-wind")).map(([c, f]) => `${c} ${lbf(f)}`).join(", ")} lb`),
+    });
+
+    // 4. The same roof with each line as stiff as its length, and accidental torsion.
     structural.lateralSystem(ctx, { ...spec("rigid"), id: system });
     const rigid = structural.lateralSystemOf(ctx, system);
-    ctx.report("3. Rigid roof", {
+    ctx.report("4. Rigid roof, by length", {
       cases: rigid.cases.filter((c) => c.includes("e")),
       // One centre of rigidity: the same lines in every case. The roof lines' forces carry the torsion, both ways.
       torsion: [...new Set(rigid.torsion.map((t) => `${t.diaphragm}: centre of rigidity ${t.rigidityX ? Math.round((t.rigidityX.value / 0.3048 - X0 / 12) * 10) / 10 : "-"} ft from the west face, ${t.rigidityY ? Math.round((t.rigidityY.value / 0.3048 - Y0 / 12) * 10) / 10 : "-"} ft from the south face`))],

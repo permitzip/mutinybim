@@ -54,7 +54,7 @@ export interface LateralSystemInfo {
   readonly cases: readonly string[];
   /** Each diaphragm's force, stated or worked out (`options.loads`), and where it came from. */
   readonly storyForces: readonly { readonly diaphragm: string; readonly direction: "x" | "y"; readonly kind: "wind" | "seismic"; readonly force: Measure; readonly source: string }[];
-  readonly lines: readonly { readonly id: string; readonly direction: "x" | "y"; readonly supports: string; readonly standsOn: string; readonly countedLength: Measure; readonly forces: Readonly<Record<string, Measure>> }[];
+  readonly lines: readonly { readonly id: string; readonly direction: "x" | "y"; readonly supports: string; readonly standsOn: string; readonly countedLength: Measure; readonly rigidity: number | null; readonly forces: Readonly<Record<string, Measure>> }[];
   readonly segments: readonly { readonly id: string; readonly line: string; readonly wall: string; readonly type: string; readonly length: Measure; readonly height: Measure; readonly aspect: number; readonly counted: boolean; readonly why: string | null;
     /** Its force over this is its unit shear: its length, or less for a wall with openings taken whole (`method`). */
     readonly effectiveLength: Measure; readonly method: "segmented" | "perforated" | "ftao" }[];
@@ -108,7 +108,7 @@ function info(call: string, elements: Readonly<Record<string, BimElement>>, el: 
     }))),
     lines: r.lines.map((l) => ({
       id: l.id, direction: l.dir, supports: l.diaphragmId, standsOn: l.standsOn.kind === "diaphragm" ? l.standsOn.id : l.standsOn.kind === "foundation" ? "footings" : l.standsOn.kind === "mixed" ? l.standsOn.on.join(" and ") : "nothing",
-      countedLength: length(l.countedLengthMm), forces: Object.fromEntries(r.lineResults.filter((x) => x.lineId === l.id).map((x) => [x.caseId, force(x.force)])),
+      countedLength: length(l.countedLengthMm), rigidity: l.rigidity?.relative ?? null, forces: Object.fromEntries(r.lineResults.filter((x) => x.lineId === l.id).map((x) => [x.caseId, force(x.force)])),
     })),
     segments: r.segments.map((s) => ({ id: s.id, line: s.lineId, wall: s.wallId, type: s.typeId, length: length(s.lengthMm), height: length(s.heightMm), aspect: Math.round(s.aspect * 1000) / 1000, counted: s.counted, why: s.why, effectiveLength: length(s.effectiveMm), method: s.whole?.method ?? "segmented" as const })),
     demands: r.demands.map((d) => ({ segment: d.segmentId, case: d.caseId, shear: force(d.shear), unitShear: measure("line_load", Math.round(d.unitShear * 1000 * 10) / 10, "N/m"), tension: force(d.tension), compression: force(d.compression), dead: force(d.dead) })),

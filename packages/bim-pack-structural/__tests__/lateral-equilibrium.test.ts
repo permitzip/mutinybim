@@ -97,15 +97,15 @@ describe("two stories with a linked gravity transfer: each dead load once", () =
   const WALL_PSF = 10;
   let built: ModelState;
   const w: Record<string, BimElement & { kind: "wall" }> = {};
-  const spec = (gt: string | null, o: { factor?: number; upperAspect?: number; wx?: number } = {}): LateralSystemSpec => {
+  const spec = (gt: string | null, o: { factor?: number; upperAspect?: number; wx?: number; k?: Readonly<Record<string, number>> } = {}): LateralSystemSpec => {
     const forces = (x: number, y: number) => ({ x: { wind: { lb: x, source: SAMPLE } }, y: { wind: { lb: y, source: SAMPLE } } });
-    const line = (id: string, direction: "x" | "y", supports: string, wall: string, type = "SW") => ({ id, direction, supports, walls: [{ wall, type }] });
+    const line = (id: string, direction: "x" | "y", supports: string, wall: string, type = "SW") => ({ id, direction, supports, walls: [{ wall, type }], ...(o.k?.[id] ? { rigidity: { relative: o.k[id], source: SAMPLE } } : {}) });
     const roof = Object.values(built.elements).find((e) => (e.kind as string) === "architecture.roof")!.id;
     const floor = Object.values(built.elements).find((e) => e.kind === "slab")!.id;
     const type = { wallDead: { psf: WALL_PSF, source: SAMPLE } };
     return {
       basis: { basis: "asd", source: SAMPLE },
-      diaphragms: [{ id: roof, distribution: "flexible", forces: forces(o.wx ?? 24_000, 9_000) }, { id: floor, distribution: "flexible", forces: forces(2_600, 3_200) }],
+      diaphragms: [{ id: roof, distribution: o.k ? "rigid" : "flexible", forces: forces(o.wx ?? 24_000, 9_000) }, { id: floor, distribution: "flexible", forces: forces(2_600, 3_200) }],
       lines: [
         line("RA", "x", roof, w.s2!.id, "UP"), line("RB", "x", roof, w.n2!.id), line("R1", "y", roof, w.w2!.id), line("R2", "y", roof, w.e2!.id),
         line("FA", "x", floor, w.s1!.id), line("FB", "x", floor, w.n1!.id), line("F1", "y", floor, w.w1!.id), line("F2", "y", floor, w.e1!.id),
@@ -148,7 +148,10 @@ describe("two stories with a linked gravity transfer: each dead load once", () =
     // lever rule between lines 2.75 in. in from each edge: 1331 lb.
     const centre = (24 * 24 * 12 - 4 * 7 * 6.5) / (24 * 24 - 4 * 7);
     const floorNorth = (2_600 * (centre - 2.75 / 12)) / (24 - 5.5 / 12);
-    const M = 12_000 * h2 + (12_000 + floorNorth) * h1;
+    // All the floor's shear goes in at its deck, where the upper wall stands: over the top of the lower wall.
+    const depth = (r.segments.find((s) => s.lineId === "RB")!.baseZ - r.segments.find((s) => s.lineId === "FB")!.topZ) / FT;
+    expect(depth).toBeGreaterThan(0.5);
+    const M = 12_000 * h2 + (12_000 + floorNorth) * (h1 + depth);
     const loads = [...framingOn(n1), ...framingOn(n2), [WALL_PSF * (h1 + h2) * b, b / 2] as const];
     const D = FACTOR * loads.reduce((t, [p]) => t + p, 0);
     const about = FACTOR * loads.reduce((t, [p, x]) => t + p * (x - e), 0);
@@ -182,6 +185,18 @@ describe("two stories with a linked gravity transfer: each dead load once", () =
     const said = (m: ModelState) => run(m, (ctx) => { structural.lateralSystem(ctx, loaded); }).then((x) => readOf(x).findings.filter((f) => f.code === "diaphragm-section" && f.ids.includes(floor.id)).map((f) => f.message));
     expect(await said(necked)).toEqual([expect.stringMatching(/where it is 8'-0" deep: [\d.,]+ plf/)]);
     expect(await said(built)).toEqual([]);
+  });
+  it("a rigid roof by stated stiffness: 1 to 3 along the load, and 1 for each line across it", async () => {
+    // L between lines. The centre of rigidity is 0.75 L from A, so 24,000 lb at mid-depth is 0.25 L off it: T = 6,000 L.
+    // J = 1 x 0.75² + 3 x 0.25² + 2 x 0.5² = 1.25 L². A = 6,000 + 0.75 x 6,000 / 1.25 = 9,600, and B the rest.
+    const k = { RA: 1, RB: 3, R1: 1, R2: 1 };
+    const r = await system(false, { k });
+    const force = (id: string) => Math.abs(lb(r.lineResults.find((x) => x.lineId === id && x.caseId === "x-wind")!.force));
+    expect(["RA", "RB", "R1", "R2"].map(force)).toEqual([9_600, 14_400, 2_400, 2_400].map((v) => expect.closeTo(v, 0)));
+    expect(r.equilibrium.every((e) => Math.abs(lb(e.residual)) < 1e-3)).toBe(true);
+    // A review sees the change.
+    expect((await system(false, { k: { ...k, RB: 2 } })).signatures.forces).not.toBe(r.signatures.forces);
+    await expect(system(false, { k: { RA: 1, RB: 3 } })).rejects.toThrow(/lines R1, R2 of diaphragm .+ state no rigidity and its other lines do/);
   });
 
   it("every dead load that comes down the walls is in the footings' reactions exactly once, both ways", async () => {

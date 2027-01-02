@@ -19,7 +19,7 @@ The choices behind how roof uplift and shear wall overturning are carried to the
 | UPL-13, 2026-12-27 | Wind pairs come only from a stated method and direction | Rejected: guessing from the names of cases | A direction nobody states leaves the path unresolved | Proposed | Cases carry direction elsewhere |
 | UPL-14, 2026-12-27 | Dead load is taken off each stud line's own pull first, and only the rest holds a chord | Rejected: using it at both, which counted it twice | Chord demands are higher than before | Proposed | - |
 | UPL-15, 2026-12-27 | A pull uses at most 12 in. of wall on each side for weight | Half the widest stud spacing: a judgment, not a code value. Rejected: the whole wall on one post, as before | More net uplift at posts | Proposed | A stated load spread is wanted |
-| UPL-16, 2026-12-27 | The depth of the floor is added to overturning here | A story's shear acts at its deck. Rejected: the lateral report's figure as it is | This report and the lateral report differ by a few percent; the lateral report is the lower | Proposed | The lateral report adds it |
+| UPL-16, 2026-12-27 | The depth of the floor is added to overturning here | A story's shear acts at its deck. Rejected: the lateral report's figure as it is | This report and the lateral report differ by a few percent; the lateral report is the lower | Replaced 2026-12-31 by [LR-4](line-rigidity.md): the lateral report adds it, and this check reads it there | - |
 | UPL-17, 2026-12-27 | Tornado loads leave the path unresolved, and are never worked out | ASCE 7-22 chapter 32 was not read | Some sites can't be resolved | Proposed | The text is available |
 | UPL-18, 2026-12-27 | Panels take uplift to the bolts by SDPWS 4.4.1, never to the hold-downs | The standard gives no such route | Uplift gathered without stated ties or panels stays unresolved | Proposed | A cited method exists |
 | UPL-19, 2026-12-27 | A bottom plate passes only by its detail, with none of the exceptions | NDS 2018 3.8.2. Rejected: a stress check | Small washers fail | Proposed | - |
@@ -40,9 +40,5 @@ SDPWS 2021 chapter 4 and the worked examples in the SDPWS 2015 Commentary; NDS 2
 ## What was compared
 
 Published examples: the Commentary's C4.4.1-1 (524 lb/ft nominal, 262 lb/ft allowable) and SR-101C (583 lb/ft before the shear limit). Second methods written in the tests by the same agent: the whole house as one free body, a footing cut into 26,000 slices (within 1 percent), and a bed of springs under an L-shaped footing (within 2 percent). The rest is hand arithmetic.
-
-## Known gap in the lateral report
-
-The lateral system's own hold-down tension turns each wall about its base by the wall's height, and leaves out the depth of the floor over it. In the sample house that is 3 to 5 percent low. The roof uplift check adds it (UPL-16). The lateral report is unchanged and still leaves it out.
 
 Engineering review status: none recorded.
