@@ -4,7 +4,7 @@ import { ErrorCode, McpError } from "@modelcontextprotocol/sdk/types.js";
 import { InMemoryTransport } from "@modelcontextprotocol/sdk/inMemory.js";
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { copyOfShowcase } from "@permitzip/bim-first-party/seed";
-import { CONTENT_DIGEST_RE, DEFAULT_SETTINGS, elementValues, isReadonlyArray, parseBranchModelId, type ModelState } from "@permitzip/bim-kernel";
+import { CONTENT_DIGEST_RE, DEFAULT_SETTINGS, elementValues, isReadonlyArray, parseBranchModelId, type ContentDigest, type ModelState } from "@permitzip/bim-kernel";
 import { scriptReadsSchema } from "@permitzip/bim-library";
 import type { ScriptReport } from "@permitzip/bim-script";
 import { APPROVAL_ANSWER_MS, hostDecidedApproval } from "./approvals";
@@ -13,6 +13,7 @@ import { createLocalHost, LOCAL_RUNS_WHERE, startInMemoryModelServer, type Local
 import type { ScriptToolHost } from "./host";
 import { bringsHere, localFigures } from "./local/figures";
 import { LOCAL_PROJECT_ID, LOCAL_SCHEMAS, resumeRender } from "./schemas";
+import { exportFileDigest } from "./scripts/export-files";
 import { createBimToolServer } from "./server";
 
 /**
@@ -45,29 +46,54 @@ export interface ExampleExportedFile {
   readonly fileName: string;
   readonly mime: string;
   readonly sizeBytes: number;
-  readonly digest?: string;
+  /**
+   * The file's content digest, read the way every export record is (#3581):
+   * the record's `digest` (`sha384:<hex>` for new exports), or on an older
+   * record its legacy `sha256` as `sha256:<hex>`.
+   */
+  readonly digest: ContentDigest;
+  /** Legacy hex SHA-256, when the record still carries it. Read `digest` instead. */
   readonly sha256?: string;
   readonly filePath?: string;
   readonly metadata?: Readonly<Record<string, unknown>>;
 }
 
-const exportedFiles = z.array(z.object({
+const LEGACY_SHA256 = /^(?:sha256:)?[a-f0-9]{64}$/;
+
+/**
+ * `exported_files[]` as the tools answer it. Each file must carry a digest
+ * this reader can read: `digest` first, legacy `sha256` only when `digest` is
+ * absent. A `sha256` that isn't one is refused, and so are a `sha256:` digest
+ * and a legacy `sha256` that name different bytes. A sha384 `digest` can't be
+ * compared with a legacy `sha256` without the bytes; `digest` is the answer.
+ */
+export const exportedFilesSchema = z.array(z.object({
   label: z.string(),
   target: z.string(),
   file_name: z.string(),
   mime: z.string(),
   size_bytes: z.number(),
   digest: z.string().regex(CONTENT_DIGEST_RE).optional(),
-  sha256: z.string().optional(),
+  sha256: z.string().regex(LEGACY_SHA256).optional(),
   file_path: z.string().optional(),
   metadata: z.record(z.string(), z.unknown()).optional(),
-})).transform((files) => files.map((f): ExampleExportedFile => ({
-  label: f.label, target: f.target, fileName: f.file_name, mime: f.mime, sizeBytes: f.size_bytes,
-  ...(f.digest ? { digest: f.digest } : {}),
-  ...(f.sha256 ? { sha256: f.sha256 } : {}),
-  ...(f.file_path ? { filePath: f.file_path } : {}),
-  ...(f.metadata ? { metadata: f.metadata } : {}),
-})));
+}).transform((f, ctx): ExampleExportedFile => {
+  const digest = exportFileDigest(f);
+  if (!digest) {
+    ctx.addIssue({ code: "custom", message: `Exported file ${f.file_name} has no digest: an export record carries \`digest\`, or on an older record \`sha256\`.` });
+    return z.NEVER;
+  }
+  if (f.digest !== undefined && f.sha256 !== undefined && f.digest.startsWith("sha256:") && exportFileDigest({ sha256: f.sha256 }) !== digest) {
+    ctx.addIssue({ code: "custom", message: `Exported file ${f.file_name} names two different SHA-256 digests.` });
+    return z.NEVER;
+  }
+  return {
+    label: f.label, target: f.target, fileName: f.file_name, mime: f.mime, sizeBytes: f.size_bytes, digest,
+    ...(f.sha256 ? { sha256: f.sha256 } : {}),
+    ...(f.file_path ? { filePath: f.file_path } : {}),
+    ...(f.metadata ? { metadata: f.metadata } : {}),
+  };
+}));
 
 export class ExampleRunError extends Error {
   constructor(stage: string, body: unknown) {
@@ -232,7 +258,7 @@ export async function runExample(source: string, options: { readonly repoRoot: s
     : undefined;
   // An export-only script writes the saved revision in its run: its files come in the preview, with nothing to apply.
   const files = run.applied?.exported_files ?? run.preview?.exported_files;
-  const exported = files === undefined ? [] : exportedFiles.parse(files);
+  const exported = files === undefined ? [] : exportedFilesSchema.parse(files);
   return {
     ...(savedPartIds ? { savedPartIds } : {}),
     label: String(run.preview?.label ?? (savedPartIds ? "Saved to temporary example library" : "")),
