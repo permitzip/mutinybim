@@ -2,7 +2,8 @@
  * Two fire compartments over three rooms, and what their walls and doors still need, before and after a door is rated.
  *
  * You say which room goes in which compartment, and the hours to compare with. Neither is guessed. The report reads
- * the ratings on the walls and doors as they are modeled. It knows no code, and says so on the sheet.
+ * the ratings on the walls and doors as they are modeled. A rating that isn't a time up to 4 hours, such as 45 with
+ * no unit, is never passed: it comes back as rating_not_read. It knows no code, and says so on the sheet.
  *
  * Run it: `npm run example -- fire-compartments`.
  */
@@ -40,6 +41,8 @@ export default defineScript({
       ctx.report(title, read.compartments.map((c) => ({ name: c.name, rooms: c.roomIds.length, sides: c.sides.map((s) => ({ wall: s.name, hours: s.hours, issues: s.issues, doors: s.openings.map((d) => ({ door: d.name, hours: d.hours, issues: d.issues })) })) })));
     };
     tell("Before the door is rated");
+    ctx.edit({ type: "set_element_values", elementIds: [door], values: { "arch.fire_rating": "45" } });
+    tell("With 45 typed and no unit");
     ctx.edit({ type: "set_element_values", elementIds: [door], values: { "arch.fire_rating": "45 min" } });
     tell("After");
 

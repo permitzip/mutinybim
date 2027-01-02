@@ -1011,6 +1011,27 @@ it("uses the opening union on the profiled wall and distinguishes sprinkler prot
   expect(findingsOf(ENERGY_REMODEL_LINT.propertyLineSeparation, [LV1, plain])).toEqual([]);
 });
 
+it("asks about a rating above 4 hours instead of passing it, at the lot line and on the garage door", () => {
+  const e = ENERGY_REMODEL_PARAM;
+  const atLotLine = (values: Record<string, string | number>) =>
+    findingsOf(ENERGY_REMODEL_LINT.propertyLineSeparation, [LV1, wall("lot", 0, 0, 10 * FT, 0, { values: { [e.fireSeparationDistanceMm]: 4 * FT, ...values } })]);
+  const over: readonly Record<string, string | number>[] = [{ "arch.fire_resistance": "120 HR" }, { "arch.fire_resistance": 120 }, { "arch.fire_rating": "120 hr" }];
+  const within: readonly Record<string, string | number>[] = [{ "arch.fire_resistance": "1 HR" }, { "arch.fire_resistance": 4 }, { "arch.fire_rating": "120 min" }];
+  for (const values of over) {
+    expect(atLotLine(values).map((f) => f.message)).toEqual([expect.stringContaining("stated: 120 hr, more than the 4 hr this check reads")]);
+  }
+  for (const values of within) expect(atLotLine(values)).toEqual([]);
+
+  const garage = room("gar", "Garage", 0, 0, 20, 20, { values: GARAGE });
+  const hall = room("hall", "Hallway", 20, 0, 34, 20, { values: DWELLING });
+  const sep = wall("sep", 20 * FT, 0, 20 * FT, 20 * FT, { values: { [e.garageSeparationGypsumMm]: 12.7 } });
+  const onDoor = (rating: string | number) => findingsOf(ENERGY_REMODEL_LINT.garageDwellingSeparation, [LV1, garage, hall, sep, {
+    ...opening("door", sep, "door", 6 * FT, 32 * IN, 80 * IN), values: { [e.doorSelfClosing]: true, [e.doorSelfLatching]: true, "arch.fire_resistance": rating },
+  }]).filter((f) => f.message.includes("verify a 20-minute rating"));
+  for (const rating of ["120 HR", 120]) expect(onDoor(rating)).toHaveLength(1);
+  for (const rating of ["20 min", 1]) expect(onDoor(rating)).toEqual([]);
+});
+
 it("distinguishes a flight guard, a landing guard and a guard used as a stair handrail", () => {
   const check = (role: string, h: number) => findingsOf(ENERGY_REMODEL_LINT.ircStairAndGuard, [LV1, railing("rail", h * IN, {
     [ENERGY_REMODEL_PARAM.occupancyScope]: "irc_dwelling", [ENERGY_REMODEL_PARAM.guardLocation]: role,

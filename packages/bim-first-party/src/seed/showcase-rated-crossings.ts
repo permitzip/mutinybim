@@ -15,6 +15,8 @@ const PLAN = "view-a1147-plan";
 
 export function showcaseRatedCrossings(): readonly Command[] {
   return [
+    // Its type says 2. Typed in words here, it is the same 2 hours to every check.
+    { type: "set_element_values", elementIds: ["w-l1-core"], values: { "arch.fire_resistance": "2 HR" } },
     ...Object.entries(NOTES).map(([id, note]) => ({ type: "set_element_values", elementIds: [id], values: { [FIRESTOP_NOTE_KEY]: note } })),
     {
       type: "create_view", viewId: PLAN, name: "Rated gallery wall plan", viewType: "floor_plan", crop: { min: { x: 34_000, y: 13_500 }, max: { x: 57_500, y: 18_500 } },
@@ -26,7 +28,7 @@ export function showcaseRatedCrossings(): readonly Command[] {
       type: "create_text_note", itemId: "note-a1147", ownerId: RATED_CROSSING_SHOWCASE_SHEET, at: { x: 22, y: 110 }, width: 145, textSize: 2.2,
       paragraphs: [
         { runs: [{ text: "WHAT GOES THROUGH A FIRE-RATED WALL", bold: true }] },
-        { runs: [{ text: "The table finds every modeled pipe, duct, conduit and tray in two 2-hour walls, the hole each goes through, and the firestop note typed for it. It reads them again each time this sheet draws." }] },
+        { runs: [{ text: "The table finds every modeled pipe, duct, conduit and tray in two 2-hour walls, the hole each goes through, and the firestop note typed for it. It reads them again each time this sheet draws. The core wall's rating is typed as \"2 HR\" and counts as 2 hours." }] },
         { runs: [{ text: "The notes here are examples and name no product. A note is what someone typed. The table doesn't check it against a listing, and \"None given\" doesn't mean the hole is open on site." }] },
         { runs: [{ text: "Run the example rated-crossings, or call building.ratedCrossings(ctx, spec)." }] },
       ],

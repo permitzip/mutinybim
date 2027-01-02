@@ -20,7 +20,10 @@ export function ratedCrossingSheetSpec(model: ModelState, request: CalcSheetBuil
   const options: RatedCrossingOptions = { ...(hostIds.length > 0 ? { hostIds } : {}), ...(text("evidenceKey") ? { evidenceKey: text("evidenceKey") } : {}) };
   const report = ratedCrossings(model, options);
   if ("refused" in report) return report;
-  if (report.ratedCount === 0) return { refused: "No wall or floor in this model has a fire rating." };
+  if (report.ratedCount === 0) {
+    const unread = report.notRead.find((n) => { const kind = model.elements[n.id]?.kind; return kind === "wall" || kind === "slab"; });
+    return { refused: unread ? `No wall or floor in this model has a fire rating that reads as a time. ${unread.id}: ${unread.reason}` : "No wall or floor in this model has a fire rating." };
+  }
   const units = unitSystemOf(model), asked = options.evidenceKey !== undefined;
   const long = (mm: number): string => lengthText(mm, units);
   const DOMAIN: Readonly<Record<string, string>> = { pipe: "Pipe", duct: "Duct", conduit: "Conduit", profile: "Tray or busway" };

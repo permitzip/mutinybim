@@ -3,7 +3,7 @@ import { asElementId, recordedModelCode, type BimElement, type ElementId, type M
 import type { CalcSheetBuildRequest, CalcSheetSpec, CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
 import { elementRatings, ratingSourceOf, type ElementRatingRead } from "@permitzip/bim-kernel/rated-routes";
 import { openingRatingShortfalls } from "./opening-rating-rule";
-import { scheduleFireRatingText } from "./ratings";
+import { reviewedFireRating, scheduleFireRatingText, unreadFireRating } from "./ratings";
 
 /**
  * The door handover review (#2324): for one door, the fire rating its
@@ -89,15 +89,26 @@ export function doorHandoverReview(model: Pick<ModelState, "elements">, doorId: 
     const source = ratingSourceOf(elements, host, "fire_resistance");
     const wallFire = fireOf(wallRead.ratings);
     const doorFire = fireOf(now.ratings);
+    // Minutes typed as hours ("120 HR") read as a time, but as no rating to compare with. The rows still show them as written.
+    const past = (el: BimElement, read: ElementRatingRead | null): string | null => {
+      const rating = read === null || read.value === null ? null : reviewedFireRating(elements, el);
+      return rating !== null && rating.hours === null ? unreadFireRating(rating.raw) : null;
+    };
+    const doorPast = past(door, doorFire);
+    const wallPast = past(host, wallFire);
     if (source?.differsFromType) {
       const typeText = wall.typeRatings ? fireOf(wall.typeRatings)?.text ?? null : null;
       notes.push(`Wall ${host.id} sets its own fire resistance (${wallFire?.text ?? "not rated"}); ${hostTypeId ? `its type says ${typeText ?? "not rated"}` : "it has no type"}.`);
     }
+    if (doorPast !== null) notes.push(`Door ${name}: ${doorPast}.`);
+    if (wallPast !== null) notes.push(`Wall ${host.id}: ${wallPast}.`);
     const wallHours = wallFire?.value ?? null;
     const doorHours = doorFire?.value ?? null;
     const wallText = wallFire?.text ?? "not rated";
     const doorText = doorFire?.text ?? "not rated";
-    if (wallHours !== null && wallHours > 0 && (doorHours === null || doorHours <= 0)) {
+    if (doorPast !== null || wallPast !== null) {
+      // One of the two isn't a rating a person can compare with, and its note says so.
+    } else if (wallHours !== null && wallHours > 0 && (doorHours === null || doorHours <= 0)) {
       notes.push(`Door ${name} has no fire rating in a ${wallText} ${wallName}.`);
     } else if (wallHours !== null && doorHours !== null && doorHours < wallHours) {
       notes.push(`Door ${name} is ${doorText} in a ${wallText} ${wallName}: check the door rating ${code ? `${code.code}` : "the code"} gives for that wall.`);

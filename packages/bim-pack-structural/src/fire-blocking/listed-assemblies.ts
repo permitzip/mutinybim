@@ -89,15 +89,9 @@ export function stampComparisons(next: readonly ListedAssembly[], had: readonly 
   });
 }
 
-/** Accept one explicit time with a construction label. Keep ranges, negations
- * and competing durations open for review. A bare number only stands alone. */
+/** Hours to compare a listing with, read as every other check reads a wall, floor or shaft. Null when the text gives none. */
 export function ratingHours(text: string): number | null {
-  const exact = durationRatingHours(text, 4);
-  if (exact !== null) return exact > 0 ? exact : null;
-  const labelled = text.trim()
-    .replace(/^(?:shaft|wall|floor|ceiling|assembly|fire rating|rated)\s*:?\s+/i, "")
-    .replace(/\s+(?:rated\s+)?(?:shaft|wall|floor|ceiling|assembly|barrier|partition|rated)$/i, "");
-  const hours = durationRatingHours(labelled, null);
+  const hours = durationRatingHours(text, 4, true);
   return hours !== null && hours > 0 ? hours : null;
 }
 /** What a listing covers: a place or an element, or an element where it goes through one host, as `<element>@<host>`. */
@@ -138,6 +132,7 @@ export function assemblyProblems(a: ListedAssembly, need: AssemblyNeed): string[
   if (need.kind === "shaft" && firestop) out.push(`${a.standard} tests firestops, not a shaft's enclosure`);
   const hours = ratingHours(need.rating);
   if (hours === null) out.push(`the rating asked for, "${need.rating}", gives no hours to compare`);
+  else if (hours > 4 + EPS) out.push(`the rating asked for, "${need.rating}", is above 4 hours: check how it is written`);
   else if (a.hours < hours - EPS) out.push(`it is listed for ${a.hours} h and ${hours} h is asked for`);
   if (p.host !== "wall_or_floor" && p.host !== need.host) out.push(`it is listed for a ${p.host}, not a ${need.host}`);
   if (!p.constructions) out.push("the wall or floor construction it is listed in is not stated");

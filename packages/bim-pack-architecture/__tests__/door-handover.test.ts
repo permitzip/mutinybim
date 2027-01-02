@@ -74,6 +74,27 @@ describe("door handover review", () => {
     ]);
   });
 
+  it.each([["arch.fire_resistance", "120 HR"], ["arch.fire_resistance", 120], ["arch.fire_rating", "120 hr"]])("asks about a door whose %s says %s, and doesn't compare it", (key, value) => {
+    const m = partition();
+    door(m, "d5", 1500, { values: { [key]: value, "architecture.acoustic_rating": "STC 50" } });
+    const r = read(m.head, "d5");
+    expect(r.notes).toEqual([`Door D5: Its fire rating says: ${value}, which isn't a time up to 4 hours.`]);
+    // The row keeps what is written, for the schedule and the export.
+    expect(r.ratings.find((x) => x.kind === "fire_resistance")?.value).toBe(120);
+  });
+
+  it("asks about a wall rated past 4 hours, and takes 4 hours as it is", () => {
+    const m = partition();
+    door(m, "d6", 1500, { typeId: "dt-60" });
+    m.ok({ type: "set_element_values", elementIds: ["w"], values: { "arch.fire_resistance": "120 HR" } });
+    expect(read(m.head, "d6").notes).toEqual([
+      "Wall w sets its own fire resistance (120-hour); its type says 1-hour.",
+      "Wall w: Its fire rating says: 120 HR, which isn't a time up to 4 hours.",
+    ]);
+    m.ok({ type: "set_element_values", elementIds: ["w"], values: { "arch.fire_resistance": 4 } });
+    expect(read(m.head, "d6").notes.at(-1)).toContain("Door D6 is 1-hour in a 4-hour wall");
+  });
+
   it("notes a wall that sets its own fire resistance against its type, and a missing code record", () => {
     const m = partition(false);
     m.ok({ type: "set_element_values", elementIds: ["w"], values: { "arch.fire_resistance": 2 } });

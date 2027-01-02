@@ -15,6 +15,11 @@ describe("Showcase A-1156 fire compartments", () => {
     // The line between 219A and 219B is inside the compartment, so it isn't one of its sides.
     expect(office?.sides.map((s) => s.elementId)).not.toContain("sp-219-line");
     expect(office?.sides.filter((s) => s.beyond.some((b) => b.kind === "compartment")).map((s) => [s.elementId, s.hours]).sort()).toEqual(expect.arrayContaining([["w-dh-noc-s", 2], ["w-dh-ops-w", 2]]));
+    // A side typed 120 with no unit is asked about, not passed.
+    const wall = model.elements["w-dh-noc-s"]!, typed = { ...model, elements: { ...model.elements, [wall.id]: { ...wall, values: { "arch.fire_rating": "120", "arch.fire_resistance": "120" } } as typeof wall } };
+    const asked = compartmentReport(typed, { ids: SHOWCASE_COMPARTMENTS, ...COMPARTMENT_LIMITS });
+    if ("refused" in asked) throw new Error(asked.refused);
+    expect(asked.compartments[0]?.sides.find((s) => s.elementId === wall.id)).toMatchObject({ hours: null, notRead: "120", issues: expect.arrayContaining(["rating_not_read"]) });
     expect(halls?.problems.map((p) => p.problem)).toEqual(["room_has_no_walls"]);
   });
 

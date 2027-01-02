@@ -66,6 +66,8 @@ describe("building.ratings", () => {
       const wall = building.wall(ctx, { id: "w1", level: "L1", from: { x: units.ft(0), y: units.ft(0) }, to: { x: units.ft(20), y: units.ft(0) } });
       const door = building.door(ctx, { id: "d1", wall, along: units.ft(6), width: units.in(36), height: units.in(84), typeId: "dt-45", values: { "architecture.acoustic_rating": "STC 35" } });
       ctx.report("noType", building.ratings(ctx, door, { typeId: null }).losses);
+      ctx.edit({ type: "create_element_type", typeId: "dt-120", name: "HM door 120", forKinds: ["opening"], values: { "arch.fire_rating": "120 HR" } });
+      ctx.report("pastTop", building.ratings(ctx, door, { typeId: "dt-120" }));
       let missing = "";
       try { building.ratings(ctx, door, { typeId: "nope" }); } catch (e) { missing = (e as Error).message; }
       ctx.report("missing", missing);
@@ -74,6 +76,8 @@ describe("building.ratings", () => {
       ctx.report("typo", typo);
     });
     expect(reports.noType).toEqual(["Fire resistance: 45-minute now, none with no type."]);
+    // 120 hours is minutes typed as hours, so the swap loses the rating it has.
+    expect(reports.pastTop).toMatchObject({ losses: ['Fire resistance: 45-minute now, 120-hour with "HM door 120".'] });
     expect(reports.missing).toMatch(/No element type "nope"/);
     expect(reports.typo).toMatch(/Unknown building\.ratings option "typeID"/);
   });

@@ -154,7 +154,7 @@ export function openingsShowcaseCommands(options: ShowcaseOptions): readonly Rec
       ...lib({ ...NO, doorType: "DT-HM-FR-60-SYS", frameType: "FT-HM-FR-60-SYS", hardwareSet: "HW-AC-STC46-98-9975-PANIC", securityType: "SEC-NONE", fire: "YES", fireRating: "60 min", egress: "YES" }),
     }),
     door(2, 4500, {
-      "arch.fire_rating": "NR",
+      "arch.fire_rating": "Not rated",
       "openings.hardware_set": set("office"),
       ...lib({ ...NO, doorType: "DT-HM-AC-STC46-1.6MM", frameType: "FT-HM-AC-STC46-1.6MM", hardwareSet: "HW-AC-STC46-L9492-EPT", securityType: "SEC-EM-READER", electrified: "YES", securityDevices: "YES" }),
     }),

@@ -11,6 +11,8 @@ const PLAN = "view-a1156-plan";
 
 export function showcaseCompartments(): readonly Command[] {
   return [
+    // Its type says 2. Typed in words here, it is the same 2 hours, so A-103's wall type schedule gains no row.
+    { type: "set_element_values", elementIds: ["w-dh-noc-s"], values: { "arch.fire_resistance": "2-hour wall" } },
     { type: "create_zone", zoneId: SHOWCASE_COMPARTMENTS[0], name: "Operations office", purpose: "fire_area", spaceIds: ["sp-219a", "sp-219b"] },
     { type: "create_zone", zoneId: SHOWCASE_COMPARTMENTS[1], name: "Operations support", purpose: "fire_area", spaceIds: ["sp-217", "sp-218"] },
     {
@@ -23,9 +25,10 @@ export function showcaseCompartments(): readonly Command[] {
       type: "create_text_note", itemId: "note-a1156", ownerId: COMPARTMENT_SHOWCASE_SHEET, at: { x: 22, y: 180 }, width: 145, textSize: 2.2,
       paragraphs: [
         { runs: [{ text: "NAMED COMPARTMENTS, AND WHAT IS MODELED ROUND THEM", bold: true }] },
-        { runs: [{ text: "Someone put each room in its compartment. The table reads the walls, doors and ratings each time this sheet draws. Change a wall's type and it changes." }] },
+        { runs: [{ text: "Someone put each room in its compartment. The table reads the walls, doors and ratings each time this sheet draws. Change a wall's type and it changes. One wall here is typed as \"2-hour wall\" and reads as 2 hours." }] },
         { runs: [{ text: "The hours are examples. Use the ones from your own code analysis. Walls with no room beyond them are listed and not compared." }] },
         { runs: [{ text: "Rooms 217 and 218 were typed in as outlines, so their walls can't be told apart. The table says so instead of passing them." }] },
+        { runs: [{ text: "A rating that isn't a time up to 4 hours is listed to sort out, never passed." }] },
         { runs: [{ text: "Run the example fire-compartments, or call building.compartmentReport(ctx, spec)." }] },
       ],
     },

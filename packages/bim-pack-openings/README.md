@@ -179,7 +179,7 @@ existing `#994` behavior (`openings.door_rating_handover`, backed by `src/rating
 compare two synthetic doors from the Openings Showcase (`OP-2` and `OP-3`, also used by
 [`packages/bim-script/examples/opt-in/openings-door-rating-handover.ts`](../bim-script/examples/opt-in/openings-door-rating-handover.ts)):
 
-- **`op-door-2` (mark `OP-2`) — explicit non-rated entry:** `arch.fire_rating` is saved on the door instance as `"NR"`.
+- **`op-door-2` (mark `OP-2`) — explicit non-rated entry:** `arch.fire_rating` is saved on the door instance as `"Not rated"`.
 - **`op-door-3` (mark `OP-3`) — missing / blank rating:** no fire rating is saved on the door or its type (absent, `null`, or blank text).
 
 ```ts
@@ -203,7 +203,7 @@ Returned handover rows:
       "readBy": "visual",
       "status": "explicit_not_rated",
       "rating": null,
-      "annotation": { "from": "instance", "key": "arch.fire_rating", "raw": "NR" }
+      "annotation": { "from": "instance", "key": "arch.fire_rating", "raw": "Not rated" }
     },
     {
       "elementId": "op-door-3",
@@ -222,24 +222,22 @@ How to read each row:
 | Field / outcome | `op-door-2` (`OP-2`) | `op-door-3` (`OP-3`) | What it tells the reader |
 | --- | --- | --- | --- |
 | `status` | `"explicit_not_rated"` | `"unannotated"` | `OP-2` has an explicit recorded non-rated status; `OP-3` has no rating written and **needs source verification**. |
-| `annotation` | `{ from: "instance", key: "arch.fire_rating", raw: "NR" }` | `null` | `from` shows whether the value came from the door (`"instance"`) or an inherited `"type"`. `null` means nothing was written on either. |
+| `annotation` | `{ from: "instance", key: "arch.fire_rating", raw: "Not rated" }` | `null` | `from` shows whether the value came from the door (`"instance"`) or an inherited `"type"`. `null` means nothing was written on either. |
 | `rating` | `null` | `null` | Unknown or non-rated values are never reported as a `0 h` rated duration. |
 | `readBy` | `"visual"` | `"not_recorded"` | Echoes only what the caller supplied (`"geometric"`, `"visual"`, or `"held"`). Omission stays `"not_recorded"`; no site inspection is inferred. |
 
 Notes on `#994` edge cases and boundaries:
 
-- **Recognized explicit non-rated entries vs. `"Not rated"` text:** `src/ratings.ts` classifies `"NR"`, `"non-rated"`,
-  `"unrated"`, `"none"`, `"N/A"`, `"NA"`, `"-"`, `0`, and `"0 min"` / `"0 h"` (case-insensitive, trimmed) as
-  `status: "explicit_not_rated"`. The literal two-word phrase `"Not rated"` (with a space) is **not** in that token
-  list, so saving `"Not rated"` returns `status: "held"` (`reason: "The saved annotation doesn't read as a fire
-  rating."`, with `annotation.raw: "Not rated"`) instead of guessing. Record `"NR"` or `"non-rated"` (or `0`) when you
-  want an explicit non-rated entry recognized as `explicit_not_rated`, and treat any `held` row as needing review
-  (including a door whose inherited `typeId` was omitted from the script's `reads`).
+- **Words that mean not rated:** `"Not rated"`, `"non-rated"`, `"nonrated"`, `"unrated"`, `"NR"`, `"N/R"`, `"none"`,
+  `"no"`, `"N/A"`, `"NA"`, `"-"`, `0`, and `"0 min"` / `"0 h"` (case-insensitive, trimmed) return
+  `status: "explicit_not_rated"`. Every fire rating check uses the same list. Other text that isn't a time, such as
+  `"B-label"`, returns `status: "held"`. Treat any `held` row as needing review (including a door whose inherited
+  `typeId` was omitted from the script's `reads`).
 - **Neither row is a wall/door compliance verdict:** `openings.door_rating_handover` does not read host walls, does not
   load a rating table, and never says whether a door passes or fails. Both `explicit_not_rated` and `unannotated` tell
   you only what is recorded on the door (and whether to go check the source documents). Separately, if a host wall is
   rated and a rating table is saved in the model, `openings.door_rating_mismatch` checks both unrated kinds against
-  that table while keeping them distinct in its message (`marked not rated ("NR")` vs. `no fire rating written`).
+  that table while keeping them distinct in its message (`marked not rated ("Not rated")` vs. `no fire rating written`).
 
 - A bad input (a misspelt field, a value of the wrong type, a blank id) is refused in words, which fails the run with
   them.
@@ -331,7 +329,7 @@ Each check, and what it rests on:
 - `openings.door_rating_mismatch` (error): the door's fire rating is below the minimum that the one rating table saved
   in this model gives for its host wall's rating. The basis is that table, whoever saved it. The finding names the
   door, the wall and the table's record. An unrated door says which kind it is: marked not rated (a value such as
-  NR, 0 or "non-rated" is written, and the message quotes it) or no fire rating written at all. The first is a
+  NR, 0 or "Not rated" is written, and the message quotes it) or no fire rating written at all. The first is a
   decision someone wrote down; the second is a question nobody has answered yet.
 - `openings.rating_not_checked` (info): the rating check couldn't run, and the finding says why: no rating kind
   loaded, a missing host, a wall rating that doesn't read, no table, tables saved only for other stages, a current stage

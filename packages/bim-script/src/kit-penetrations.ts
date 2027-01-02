@@ -151,7 +151,7 @@ export interface ServicePenetrationHost {
   readonly name: string;
   readonly kind: ServicePenetrationHostKind;
   readonly level: string | null;
-  /** Fire-resistance rating in hours when the host carries one, else null. */
+  /** Fire-resistance rating in hours, as typed. Null when the host has none, or its rating can't be read. */
   readonly fireRatingHours: number | null;
   readonly crossings: readonly ServicePenetrationRow[];
 }

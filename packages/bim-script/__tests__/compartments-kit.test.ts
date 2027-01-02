@@ -23,6 +23,7 @@ describe("building.compartment and building.compartmentReport", () => {
   it("runs its example: the door has no rating, then it has", async () => {
     const report = JSON.stringify((await run(example)).report);
     expect(report).toContain('{"door":"D-1","hours":null,"issues":["no_rating"]}');
+    expect(report).toContain('{"door":"D-1","hours":null,"issues":["rating_not_read"]}');
     expect(report).toContain('{"door":"D-1","hours":0.75,"issues":[]}');
     expect(report).toContain('"wall":"W-1","hours":1,"issues":[]');
     expect(report).not.toContain("fc-inner");

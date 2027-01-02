@@ -135,7 +135,7 @@ export function ratedOpenings(elements: Elements, rule: RatedOpeningsRule): Rate
     if (state === null) continue;
     const name = markOf(wall);
     if ("raw" in state) {
-      say("wall_rating_not_read", [wall.id], `Wall ${name}'s fire rating says "${state.raw}", which isn't a time up to ${TOP} hours.`);
+      say("wall_rating_not_read", [wall.id], `Wall ${name}'s fire rating says: ${state.raw}, which isn't a time up to ${TOP} hours.`);
       continue;
     }
     const need = rows.get(durationKey(state.hours));
@@ -164,7 +164,7 @@ export function ratedOpenings(elements: Elements, rule: RatedOpeningsRule): Rate
         say("not_allowed", [o.id, wall.id], `${rule.source} allows no ${kind} ${inWall}. ${row.mark} is one.`);
       } else if (own && "raw" in own) {
         openings.push({ ...row, hours: null, neededHours: needed, status: "not_known" });
-        say("rating_not_read", [o.id], `${row.mark}'s fire rating says "${own.raw}", which isn't a time up to ${TOP} hours. Write it like 45 min.`);
+        say("rating_not_read", [o.id], `${row.mark}'s fire rating says: ${own.raw}, which isn't a time up to ${TOP} hours. Write it like 45 min.`);
       } else if (hours === null && needed > 0) {
         openings.push({ ...row, hours, neededHours: needed, status: "short" });
         say("rating_missing", [o.id, wall.id], `${row.mark} ${inWall} needs ${ratingWords(needed)} and has no rating.`);

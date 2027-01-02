@@ -15,7 +15,7 @@ export const FIRE_RESISTANCE_KEY = "arch.fire_resistance";
 export const DOOR_FIRE_RATING_KEY = "arch.fire_rating";
 
 /**
- * "90 min", "1-hour", "90-minute", "1 1/2 hr", "3/4 hr" as hours; a small bare number ("2") as hours;
+ * "90 min", "1-hour", "90-minute", "1 1/2 hr", "3/4 hr", "45 min rated" as hours; a small bare number ("2") as hours;
  * null when it does not read as a time or needs a unit to disambiguate hours from minutes.
  */
 export function ratingHours(text: string): number | null {
@@ -44,6 +44,10 @@ export const FIRE_RESISTANCE_RATING: RatingKindRow = {
   read(el, elements) {
     return fireResistanceOf(el, elements)?.hours ?? null;
   },
+  source(el, elements) {
+    const source = ratingSource(elements, el);
+    return source && source.hours !== null ? { key: source.key, raw: source.raw, from: source.from } : null;
+  },
   format: formatHours,
   sourceLabel(el, elements) {
     const source = ratingSource(elements, el, "exchange");
@@ -59,11 +63,19 @@ export const FIRE_RESISTANCE_RATING: RatingKindRow = {
  * range, but an opening check must flag it for review.
  */
 export function writtenFireRating(elements: Elements, el: BimElement, use: "schedule" | "review" = "review"): { readonly hours: number } | { readonly raw: string } | null {
+  const read = use === "schedule" ? ratingSource(elements, el) : reviewedFireRating(elements, el);
+  return read && (read.hours === null ? { raw: read.raw.slice(0, 40) } : { hours: read.hours });
+}
+
+/** Why a check can't use a rating as written. No quote marks: 120 in them prints as 120 inches. */
+export const unreadFireRating = (raw: string): string => `Its fire rating says: ${raw}, which isn't a time up to ${FIRE_RESISTANCE_RATING.levels?.at(-1) ?? 4} hours`;
+
+/** A rating as a check may use it: its hours, or the words when they aren't a time up to the top level. */
+export function reviewedFireRating(elements: Elements, el: BimElement): { readonly hours: number | null; readonly raw: string; readonly from: "instance" | "type" } | null {
   const source = ratingSource(elements, el);
   if (!source) return null;
   const top = FIRE_RESISTANCE_RATING.levels?.at(-1) ?? 4;
-  if (source.hours !== null && (use === "schedule" || source.hours <= top + 1e-9)) return { hours: source.hours };
-  return { raw: source.raw.slice(0, 40) };
+  return { hours: source.hours !== null && source.hours <= top + 1e-9 ? source.hours : null, raw: source.raw.slice(0, 40), from: source.from };
 }
 
 /** What a door or wall schedule's RATING column prints: the rating in words, typed text that doesn't read as one marked "(not read)", or null. */

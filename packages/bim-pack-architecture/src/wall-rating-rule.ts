@@ -27,7 +27,7 @@ function claimsRating(label: string): boolean {
 }
 
 export const wallRatingRule: RuleDef = {
-  id: RULE, version: 1, title: "Wall rating in name only",
+  id: RULE, version: 2, title: "Wall rating in name only",
   severity: "warning", pack: "architecture", coordinationGroup: "junctions", rank: 1295,
   scope: "element", kinds: ["wall"], reads: ["element_type"],
   partialReadIssue: elementTypeReadIssue(RULE, "wall"),
@@ -37,7 +37,9 @@ export const wallRatingRule: RuleDef = {
     const { elements } = ctx.model;
     const type = wall.typeId ? elements[wall.typeId] : undefined;
     if (!claimsRating(wall.wallType) && !(type?.kind === "element_type" && type.name !== wall.wallType && claimsRating(type.name))) return;
-    if (ratingOf(elements, wall, FIRE_RESISTANCE_RATING.id) !== null) return;
+    // "120 HR" reads as a time, but it is no rating a check can use, so the name still needs a look.
+    const stated = ratingOf(elements, wall, FIRE_RESISTANCE_RATING.id);
+    if (stated !== null && stated <= (FIRE_RESISTANCE_RATING.levels?.at(-1) ?? 4) + 1e-9) return;
     const level = ctx.levelNameOf(wall);
     const station = Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y) / 2;
     const base = (elementLevel(elements, wall)?.elevationMm ?? ctx.elevationOfLevel(level) ?? 0) + wallBaseAtMm(wall, station);

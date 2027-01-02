@@ -244,7 +244,7 @@ describe("tiers change no finding, severity or verdict on the gate fixture", () 
   // Elements, rules, severities and finding ids were captured before tiers at cb9d7e5d.
   // Pin versions independently too. The engine used to omit them, so every line once read v1.
   const EXPECTED_FINDINGS: readonly string[] = [
-    "D-F1+W-F1+etype:openings_rt:TEST-ONLY-RATING-TABLE openings.door_rating_mismatch error v3 openings.door_rating_mismatch:D-F1|W-F1|etype:openings_rt:TEST-ONLY-RATING-TABLE",
+    "D-F1+W-F1+etype:openings_rt:TEST-ONLY-RATING-TABLE openings.door_rating_mismatch error v4 openings.door_rating_mismatch:D-F1|W-F1|etype:openings_rt:TEST-ONLY-RATING-TABLE",
     "D-F10+etype:openings_et:TEST-ONLY-EXIT-TABLE openings.exit_clear_width error v3 openings.exit_clear_width:D-F10|etype:openings_et:TEST-ONLY-EXIT-TABLE",
     "D-F11 openings.exit_not_checked info v3 openings.exit_not_checked:D-F11",
     "D-F12+etype:openings_hw:HW-F12 openings.egress_blocked error v3 openings.egress_blocked:D-F12|etype:openings_hw:HW-F12",
@@ -261,8 +261,8 @@ describe("tiers change no finding, severity or verdict on the gate fixture", () 
     "D-F4 openings.hardware_set_missing warning v1 openings.hardware_set_missing:D-F4",
     "D-F5+etype:openings_hw:HW-F5 openings.hardware_handing_mismatch warning v3 openings.hardware_handing_mismatch:D-F5|etype:openings_hw:HW-F5",
     "D-F6+etype:openings_hw:HW-F6 openings.pair_hardware_missing warning v1 openings.pair_hardware_missing:D-F6|etype:openings_hw:HW-F6",
-    "D-F7 openings.door_rating_unreadable warning v1 openings.door_rating_unreadable:D-F7",
-    "D-F8+W-F8 openings.rating_not_checked info v3 openings.rating_not_checked:D-F8|W-F8",
+    "D-F7 openings.door_rating_unreadable warning v2 openings.door_rating_unreadable:D-F7",
+    "D-F8+W-F8 openings.rating_not_checked info v4 openings.rating_not_checked:D-F8|W-F8",
     "D-F9+etype:openings_et:TEST-ONLY-EXIT-TABLE openings.exit_swing_direction error v3 openings.exit_swing_direction:D-F9|etype:openings_et:TEST-ONLY-EXIT-TABLE",
   ];
   const BEFORE_VERDICT = { error: 11, warning: 6, info: 3, passes: false };

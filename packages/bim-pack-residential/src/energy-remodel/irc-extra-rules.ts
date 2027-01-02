@@ -16,7 +16,7 @@ import {
   type Vec2,
   type Wall,
 } from "@permitzip/bim-kernel";
-import { asRailing, asRoof, asStair, railingSpec } from "@permitzip/bim-pack-architecture";
+import { asRailing, asRoof, asStair, FIRE_RESISTANCE_RATING, railingSpec } from "@permitzip/bim-pack-architecture";
 import {
   levelKeyOf,
   liveOpeningWorldPoint,
@@ -52,6 +52,10 @@ const OUTLINE_TOL_MM = 5;
 const GARAGE_WALL_GYPSUM_MM = 12.7; // 1/2 in.
 const GARAGE_HABITABLE_ABOVE_GYPSUM_MM = 15.875; // 5/8 in. Type X
 const GARAGE_DOOR_MIN_MINUTES = 20;
+
+/** The longest fire rating a check takes as written, in hours. Above it, such as 120, minutes were likely typed as hours. */
+const MAX_RATING_HOURS = FIRE_RESISTANCE_RATING.levels?.at(-1) ?? 4;
+const usableRating = (hours: number | null): number | null => (hours !== null && hours <= MAX_RATING_HOURS + 1e-9 ? hours : null);
 
 /** IRC R302.1 screening distances (mm). */
 const FIRE_SEP_TWO_FT_MM = 609.6;
@@ -168,7 +172,7 @@ function hasHabitableRoomAbove(elements: Elements, idx: IrcExtraIndex, garage: R
  */
 export const GARAGE_DWELLING_SEPARATION_RULE: ScreeningRule = {
   id: ENERGY_REMODEL_LINT.garageDwellingSeparation,
-  version: 1,
+  version: 2,
   pack: RESIDENTIAL_PACK_ID,
   severity: "error",
   title: "Garage-to-dwelling separation, gypsum thickness, or door rating defect (IRC R302.5.1 / R302.6)",
@@ -247,7 +251,7 @@ export const GARAGE_DWELLING_SEPARATION_RULE: ScreeningRule = {
 
       const selfClosing = readBooleanValue(elements, op, ENERGY_REMODEL_PARAM.doorSelfClosing);
       const doorIssues: string[] = [];
-      const hours = ratingOf(elements, op, "fire_resistance");
+      const hours = usableRating(ratingOf(elements, op, "fire_resistance"));
       const effectiveMin = hours === null ? undefined : hours * 60;
       const material = readStringValue(elements, op, ENERGY_REMODEL_PARAM.garageDoorMaterial);
       const thickness = readNumberValue(elements, op, ENERGY_REMODEL_PARAM.garageDoorThicknessMm);
@@ -278,7 +282,7 @@ export const GARAGE_DWELLING_SEPARATION_RULE: ScreeningRule = {
  */
 export const PROPERTY_LINE_SEPARATION_RULE: ScreeningRule = {
   id: ENERGY_REMODEL_LINT.propertyLineSeparation,
-  version: 2,
+  version: 3,
   pack: RESIDENTIAL_PACK_ID,
   severity: "error",
   title: "Exterior wall close to property line fails fire-separation screening (IRC R302.1)",
@@ -307,10 +311,10 @@ export const PROPERTY_LINE_SEPARATION_RULE: ScreeningRule = {
     const issues: string[] = [];
     const affectedIds: string[] = [el.id];
 
-    const ratingHr = ratingOf(elements, el, "fire_resistance") ?? undefined;
-    if (distMm < unrestrictedMm - 1e-6 && (ratingHr === undefined || ratingHr < 1 - 1e-4)) {
+    const statedHr = ratingOf(elements, el, "fire_resistance"), ratingHr = usableRating(statedHr);
+    if (distMm < unrestrictedMm - 1e-6 && (ratingHr === null || ratingHr < 1 - 1e-4)) {
       issues.push(
-        `requires at least a 1-hr fire-resistance rating (< ${lengthText(unrestrictedMm, units)}; stated: ${ratingHr !== undefined ? `${ratingHr} hr` : "unstated"})`,
+        `requires at least a 1-hr fire-resistance rating (< ${lengthText(unrestrictedMm, units)}; stated: ${statedHr === null ? "unstated" : ratingHr !== null ? `${ratingHr} hr` : `${statedHr} hr, more than the ${MAX_RATING_HOURS} hr this check reads`})`,
       );
     }
 

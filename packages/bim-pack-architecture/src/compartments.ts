@@ -5,7 +5,7 @@ import {
 } from "@permitzip/bim-kernel";
 import { ratingKindRow } from "@permitzip/bim-kernel/rated-routes";
 import { insideSlab, slabRings } from "./building-code-geometry";
-import { FIRE_RESISTANCE_RATING, fireResistanceOf } from "./ratings";
+import { FIRE_RESISTANCE_RATING, reviewedFireRating } from "./ratings";
 
 /**
  * Named compartments and what is modeled round them. A compartment is a zone with a purpose such as `fire_area`: its
@@ -34,14 +34,17 @@ export type CompartmentBeyond =
   | { readonly kind: "nothing_modeled" };
 
 export interface CompartmentRating {
+  /** Null when none is given, or when it doesn't read: then `notRead` has the words. */
   readonly hours: number | null;
+  /** The rating as written, when it isn't a time up to 4 hours, such as 120 typed where hours belong. */
+  readonly notRead?: string;
   /** Whether the element sets it, or its type does. */
   readonly from: "element" | "type" | null;
   /** The text under `evidenceKey`. Null when none is given, or no key was asked for. */
   readonly evidence: string | null;
 }
 
-export type CompartmentIssue = "not_built" | "no_rating" | "under_rated" | "stops_short" | "height_unknown" | "no_evidence" | "open_hole";
+export type CompartmentIssue = "not_built" | "no_rating" | "rating_not_read" | "under_rated" | "stops_short" | "height_unknown" | "no_evidence" | "open_hole";
 
 export interface CompartmentOpening extends CompartmentRating {
   readonly id: ElementId;
@@ -110,9 +113,9 @@ const holds = (elements: Elements, rooms: readonly Space[], room: Space): boolea
 const some = (names: readonly string[]): string => `${names.slice(0, 4).join(", ")}${names.length > 4 ? ` and ${names.length - 4} more` : ""}`;
 
 function rated(elements: Elements, el: BimElement, evidenceKey: string | undefined): CompartmentRating {
-  const rating = ratingKindRow(FIRE_RESISTANCE_RATING.id) ? fireResistanceOf(el, elements) : null;
+  const rating = ratingKindRow(FIRE_RESISTANCE_RATING.id) ? reviewedFireRating(elements, el) : null;
   const text = evidenceKey === undefined ? undefined : elementValueSource(elements, el, evidenceKey).value;
-  return { hours: rating?.hours ?? null, from: !rating ? null : rating.from === "instance" ? "element" : "type", evidence: typeof text === "string" && text.trim() !== "" ? text.trim() : null };
+  return { hours: rating?.hours ?? null, ...(rating?.hours === null ? { notRead: rating.raw } : {}), from: !rating ? null : rating.from === "instance" ? "element" : "type", evidence: typeof text === "string" && text.trim() !== "" ? text.trim() : null };
 }
 
 /** The outline's edges, cut where one wall ends and another starts. Where no wall's face is on it, the piece has no element. */
@@ -255,7 +258,7 @@ function holesIn(model: ModelState, wallId: ElementId, piece: Piece, options: Co
     const rating = rated(model.elements, el, options.evidenceKey);
     const issues: CompartmentIssue[] = [];
     if (v.role === "open") issues.push("open_hole");
-    else if (rating.hours === null) issues.push("no_rating");
+    else if (rating.hours === null) issues.push(rating.notRead === undefined ? "no_rating" : "rating_not_read");
     else if (options.openingHours !== undefined && rating.hours < options.openingHours - 1e-9) issues.push("under_rated");
     if (rating.hours !== null && options.evidenceKey !== undefined && rating.evidence === null) issues.push("no_evidence");
     return [{ id: el.id, name: nameOfElement(model.elements, el.id), ...rating, issues }];
@@ -275,7 +278,7 @@ function sidesOf(model: ModelState, levels: readonly Level[], members: readonly 
     const issues: CompartmentIssue[] = [];
     if (built !== "wall") issues.push("not_built");
     else {
-      if (rating.hours === null) issues.push("no_rating");
+      if (rating.hours === null) issues.push(rating.notRead === undefined ? "no_rating" : "rating_not_read");
       else if (options.wallHours !== undefined && rating.hours < options.wallHours - 1e-9) issues.push("under_rated");
       if (gap === null) issues.push("height_unknown");
       else if (gap > 1) issues.push("stops_short");

@@ -28,7 +28,7 @@ const NOT_CHECKED = "fire rating not checked";
 const ratingNotChecked: RuleDef = {
   id: RULE_IDS.ratingNotChecked,
   // Batch 13: a stage that can't be read (P5 F2) and rows read in any order (F3) change when it fires.
-  version: 3, // Batch 14: a damaged stage plan (F2), or rows that disagree anywhere in the table (F8), stop it.
+  version: 4, // The one shared reading of a written rating: "1 HR" in the hours field is a time, "Not rated" is no rating.
   pack: PACK_ID,
   severity: "info",
   title: "Door fire rating can't be checked against a rating table",
@@ -66,7 +66,7 @@ const ratingNotChecked: RuleDef = {
 const doorRatingMismatch: RuleDef = {
   id: RULE_IDS.doorRatingMismatch,
   // Batch 13: the requirement is the largest of agreeing rows (P5 F3), and the finding names the table's record (F1).
-  version: 3, // Batch 14: a damaged stage plan (F2), or rows that disagree anywhere in the table (F8), stop it.
+  version: 4, // The one shared reading of a written rating: "1 HR" in the hours field is a time, "Not rated" is no rating.
   pack: PACK_ID,
   severity: "error",
   title: "Door fire rating below what its wall needs (rating table saved in the model)",
@@ -104,7 +104,7 @@ const doorRatingMismatch: RuleDef = {
 
 const doorRatingUnreadable: RuleDef = {
   id: RULE_IDS.doorRatingUnreadable,
-  version: 1,
+  version: 2, // "Not rated" and its other spellings are no rating, not text that doesn't read.
   pack: PACK_ID,
   severity: "warning",
   title: "Door fire rating doesn't read as a time",

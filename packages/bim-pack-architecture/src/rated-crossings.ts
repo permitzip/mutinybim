@@ -3,10 +3,10 @@ import {
   elementsOfKind, elementValueSource, hostVoidsOf, isLiveElement, runOuterSize, segmentLevelElevationMm, sizeHeight, sizeLabel, sizeWidth, slabTopElevationMm, storeyElevationMm, unitSystemOf, wallSpan,
   isConvexRing, pointInOutline, signedPolygonArea, slabIsSloped, wallBodyProfile, WALL_JOIN_ROW, type BimElement, type ElementId, type ModelState, type RunSegment, type RunSize, type Slab, type Vec2, type Wall,
 } from "@permitzip/bim-kernel";
-import { ratingOf } from "@permitzip/bim-kernel/rated-routes";
+import { ratingKindRow } from "@permitzip/bim-kernel/rated-routes";
 import { compartmentReport } from "./compartments";
 import { compareWithListing, listingKey, listingSection, wrongListings, type FirestopComparison, type FirestopListing } from "./firestop-listing";
-import { FIRE_RESISTANCE_RATING } from "./ratings";
+import { FIRE_RESISTANCE_RATING, fireResistanceOf, unreadFireRating, writtenFireRating } from "./ratings";
 
 /**
  * Pipes, ducts, conduit and tray that go through a modeled wall or floor with a fire rating, and the firestop note
@@ -257,11 +257,17 @@ export function ratedCrossings(model: ModelState, options: RatedCrossingOptions 
   const listings = options.listings ? new Map(options.listings.map((l) => [listingKey(l.id), l])) : null;
   const notRead: { id: ElementId; reason: string }[] = [];
   const rated: { el: Wall | Slab; hours: number }[] = [];
-  const consider = (el: BimElement): boolean => {
-    if ((el.kind !== "wall" && el.kind !== "slab") || !isLiveElement(el)) return false;
-    const hours = ratingOf(elements, el, FIRE_RESISTANCE_RATING.id);
-    if (hours === null || !(hours > 0)) return false;
+  const readable = ratingKindRow(FIRE_RESISTANCE_RATING.id) !== null;
+  /** True when it is rated, false when it isn't, and the words of a rating nobody can compare with. */
+  const consider = (el: BimElement | undefined): boolean | { readonly unread: string } => {
+    if (!readable || !el || (el.kind !== "wall" && el.kind !== "slab") || !isLiveElement(el)) return false;
+    const written = writtenFireRating(elements, el);
+    if (written === null) return false;
+    const hours = "hours" in written ? written.hours : fireResistanceOf(el, elements)?.hours;
+    if (hours === undefined) return { unread: unreadFireRating("raw" in written ? written.raw : "") };
     rated.push({ el, hours });
+    // Minutes typed where hours belong still mean a rated wall: list what goes through it, and ask.
+    if ("raw" in written) notRead.push({ id: el.id, reason: `${unreadFireRating(written.raw)}. Check how it is written.` });
     return true;
   };
   const bounds = new Map<ElementId, { id: ElementId; name: string }[]>();
@@ -279,15 +285,18 @@ export function ratedCrossings(model: ModelState, options: RatedCrossingOptions 
       }
     }
     for (const [id, of] of bounds) {
-      const el = elements[id];
-      if (!el || !consider(el)) notRead.push({ id, reason: `It bounds ${of.map((b) => b.name).join(" and ")} and has no fire rating, so nothing through it was looked for.` });
+      const found = consider(elements[id]);
+      if (found !== true) notRead.push({ id, reason: found ? `${found.unread}, so nothing through it was looked for.` : `It bounds ${of.map((b) => b.name).join(" and ")} and has no fire rating, so nothing through it was looked for.` });
     }
   } else if (options.hostIds) {
     for (const id of new Set(options.hostIds)) {
-      const el = elements[id];
-      if (!el || !consider(el)) return { refused: `${id} isn't a wall or floor with a fire rating.` };
+      const found = consider(elements[id]);
+      if (found !== true) return { refused: found ? `${id}: ${found.unread}.` : `${id} isn't a wall or floor with a fire rating.` };
     }
-  } else for (const kind of ["wall", "slab"] as const) for (const el of elementsOfKind(elements, kind)) consider(el);
+  } else for (const kind of ["wall", "slab"] as const) for (const el of elementsOfKind(elements, kind)) {
+    const found = consider(el);
+    if (typeof found === "object") notRead.push({ id: el.id, reason: `${found.unread}, so nothing through it was looked for.` });
+  }
 
   const note = (id: ElementId | null | undefined): string | null => {
     const el = id && key ? elements[id] : undefined, v = el && key ? elementValueSource(elements, el, key).value : undefined;

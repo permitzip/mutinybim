@@ -33,6 +33,8 @@ export interface RatingKindRow {
   readonly parameterKeys: readonly string[];
   /** One element's rating of this kind, or null when it has none (not rated). */
   read(el: BimElement, elements: Elements): number | null;
+  /** The parameter `read` took the value from, what it says, and whether the element or its type holds it. Null when not rated. */
+  source?(el: BimElement, elements: Elements): { readonly key: string; readonly raw: string; readonly from: "instance" | "type" } | null;
   /** How a value reads ("1-hour"). Absent: the number and the unit. */
   format?(value: number): string;
   /** Exchange label, preserving the author's wording even when it cannot be scored. */
@@ -52,6 +54,7 @@ export function ratingKindRowProblems(rows: readonly RatingKindRow[]): string[] 
   for (const row of rows) {
     if (row.label.trim().length === 0) out.push(`rating kind ${row.id} has no label`);
     if (typeof row.read !== "function") out.push(`rating kind ${row.id}: read must be a function`);
+    if (row.source !== undefined && typeof row.source !== "function") out.push(`rating kind ${row.id}: source must be a function`);
     if (row.format !== undefined && typeof row.format !== "function") out.push(`rating kind ${row.id}: format must be a function`);
     if (row.sourceLabel !== undefined && typeof row.sourceLabel !== "function") out.push(`rating kind ${row.id}: sourceLabel must be a function`);
     const levels = row.levels ?? [];
@@ -188,10 +191,12 @@ export function elementRatings(
   const retyped = { ...el, typeId: type ? type.id : undefined } as BimElement;
   const name = type ? `"${swap.name ?? ("name" in type && typeof type.name === "string" ? type.name : type.id)}"` : "no type";
   const losses: string[] = [];
+  /** A time past the top of its scale, such as 120 hours, is minutes typed as hours: shown, but not a rating that is kept. */
+  const pastTop = (row: RatingKindRow, v: number): boolean => isDurationRating(row) && row.levels !== undefined && row.levels.length > 0 && v > Math.max(...row.levels) + 1e-9;
   const ratings = rows.map((row) => {
     const value = read(row, elements, el);
     const after = read(row, swapped, retyped);
-    const lost = value !== null && value > 0 && (after === null || after <= 0);
+    const lost = value !== null && value > 0 && (after === null || after <= 0 || (!pastTop(row, value) && pastTop(row, after)));
     const lowered = !lost && value !== null && after !== null && after < value;
     if (lost) losses.push(`${row.label}: ${words(row, value)} now, ${after === null ? "none" : words(row, after)} with ${name}.`);
     else if (lowered) losses.push(`${row.label}: ${words(row, value)} now, ${words(row, after)} with ${name}.`);

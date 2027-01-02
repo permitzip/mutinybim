@@ -89,9 +89,9 @@ describe("the rating label is the rating rule's own reading", () => {
   });
 
   it("an annotation that doesn't read as a rating is unreadable, never a duration", () => {
-    const label = labelOf(oneDoor({ "architecture.door_operation": "ROLLINGUP", "arch.fire_rating": "not rated" }));
-    expect(label?.rating).toEqual({ s: "unreadable", raw: "not rated" });
-    expect(label?.schedule.fire_rating).toBe("unreadable (not rated)");
+    const label = labelOf(oneDoor({ "architecture.door_operation": "ROLLINGUP", "arch.fire_rating": "B-label" }));
+    expect(label?.rating).toEqual({ s: "unreadable", raw: "B-label" });
+    expect(label?.schedule.fire_rating).toBe("unreadable (B-label)");
   });
 
   it("the same rule checks a rolling door and a hinged door in the same wall, in the same words", () => {

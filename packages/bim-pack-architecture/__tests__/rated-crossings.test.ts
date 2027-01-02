@@ -152,6 +152,11 @@ describe("ratedCrossings", () => {
     expect(ratedCrossings(m, { evidenceKey: " " })).toMatchObject({ refused: expect.stringContaining("evidenceKey is empty") });
     expect(ratedCrossingSheetSpec(m, { options: { hours: 1 } })).toMatchObject({ refused: expect.stringContaining("hours is not an option") });
     expect(ratedCrossingSheetSpec(model(wall("b", 0, "plain")), {})).toEqual({ refused: "No wall or floor in this model has a fire rating." });
+    const words = { ...wall("c", 0, "plain"), values: { "arch.fire_rating": "UL U419" } };
+    const said = `Its fire rating says: UL U419, which isn't a time up to 4 hours`;
+    expect(read(model(wall("a", 2000), words)).notRead).toEqual([{ id: "c", reason: `${said}, so nothing through it was looked for.` }]);
+    expect(ratedCrossings(model(words), { hostIds: ["c"] })).toEqual({ refused: `c: ${said}.` });
+    expect(ratedCrossingSheetSpec(model(words), {})).toEqual({ refused: `No wall or floor in this model has a fire rating that reads as a time. c: ${said}, so nothing through it was looked for.` });
   });
 
   it("redraws its sheet when a run is added, moved into a rated wall or noted", () => {

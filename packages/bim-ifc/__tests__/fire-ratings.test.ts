@@ -64,6 +64,12 @@ it("preserves declared NR wording on export without treating it as a duration", 
   expect(door["Pset_DoorCommon.FireRating"]).toBe("IFCLABEL NR");
 });
 
+it("a time typed in the hours field is a rating, and other text there is not", () => {
+  expect(write({ "arch.fire_resistance": "1 HR" }, {}).wall["Pset_WallCommon.FireRating"]).toBe("IFCLABEL 1 HR");
+  expect(write({ "arch.fire_resistance": "1 HR", "arch.fire_rating": "NR" }, {}).wall["Pset_WallCommon.FireRating"]).toBe("IFCLABEL 1 HR");
+  expect(write({ "arch.fire_resistance": "see plans" }, {}).wall["Pset_WallCommon.FireRating"]).toBeUndefined();
+});
+
 it("an element with no rating writes none", () => {
   const { wall, door } = write({}, { "arch.fire_rating": " " });
   expect(Object.keys({ ...wall, ...door }).filter((k) => k.endsWith(".FireRating"))).toEqual([]);

@@ -7,7 +7,7 @@
  * The check still treats both as unrated; a handover report can show the difference without inferring a rating.
  */
 import { elementTypeValue, elementValueSource, type BimElement } from "@permitzip/bim-kernel";
-import { ratingKindRow, ratingOf, type RatingKindRow } from "@permitzip/bim-kernel/rated-routes";
+import { ratingKindRow, ratingOf, saysNotRated, type RatingKindRow } from "@permitzip/bim-kernel/rated-routes";
 import { readDurationText } from "@permitzip/bim-units";
 import { FIRE_RESISTANCE_KIND } from "./ids";
 
@@ -20,19 +20,11 @@ export type RatingState =
 
 type Elements = Readonly<Record<string, BimElement>>;
 
-const UNRATED_WORDS = new Set(["", "nr", "n/a", "na", "none", "non-rated", "unrated", "-"]);
-const ZERO_TIME = /^0+(?:\.0+)?\s*(?:min|minutes?|h|hr|hrs|hours?)?$/;
-
-/** Values that mean "no rating" rather than a rating that doesn't read. */
+/** Values that mean "no rating" rather than a rating that doesn't read: nothing written, or words every rating check takes as not rated. */
 export function isUnratedLike(v: unknown): boolean {
   if (v === undefined || v === null || v === false) return true;
   // Zero is "no rating"; a negative number is a value that doesn't read, not a sentinel (no upstream reader uses one).
-  if (typeof v === "number") return v === 0;
-  if (typeof v === "string") {
-    const t = v.trim().toLowerCase();
-    return UNRATED_WORDS.has(t) || ZERO_TIME.test(t);
-  }
-  return false;
+  return (typeof v === "string" && v.trim() === "") || saysNotRated(v);
 }
 
 /** A value someone wrote: not absent, and not blank text. */
@@ -46,18 +38,20 @@ export function fireResistanceRow(): RatingKindRow | null {
   return ratingKindRow(FIRE_RESISTANCE_KIND);
 }
 
+interface RatingAnnotation { readonly key: string; readonly raw: string; readonly from: "instance" | "type" }
+
 /**
- * The parameter that supplied `hours`: the first key whose value, read alone by the kind, gives the same hours.
- * The kind may read several keys in its own order (Architecture tries a number, then rating text), so the first
- * non-empty key isn't always the one that counted.
+ * The parameter that supplied `hours`. The kind says which one it read, what it says and where it is. For a kind that doesn't say, it is the first key
+ * whose value, read alone, gives the same hours.
  */
-function sourceOf(elements: Elements, el: BimElement, keys: readonly string[], hours: number): { readonly key: string; readonly raw: string } | null {
-  for (const key of keys) {
-    const v = elementTypeValue(elements, el, key);
-    if (v === undefined || isUnratedLike(v)) continue;
+function sourceOf(elements: Elements, el: BimElement, row: RatingKindRow, hours: number): RatingAnnotation | null {
+  if (row.source) return row.source(el, elements);
+  for (const key of row.parameterKeys) {
+    const { value: v, from } = elementValueSource(elements, el, key);
+    if (!from || isUnratedLike(v)) continue;
     const alone = { ...el, typeId: undefined, values: { [key]: v } } as BimElement;
     const h = ratingOf(elements, alone, FIRE_RESISTANCE_KIND);
-    if (h !== null && Math.abs(h - hours) <= 1e-9) return { key, raw: String(v) };
+    if (h !== null && Math.abs(h - hours) <= 1e-9) return { key, raw: String(v), from };
   }
   return null;
 }
@@ -69,7 +63,7 @@ export function ratingState(elements: Elements, el: BimElement): RatingState {
   if (hours !== null) {
     const levels = row.levels ?? [];
     if (levels.length > 0 && hours > Math.max(...levels) + 1e-9) {
-      const from = sourceOf(elements, el, row.parameterKeys, hours);
+      const from = sourceOf(elements, el, row, hours);
       return { s: "implausible", key: from?.key ?? row.parameterKeys[0] ?? "", raw: from?.raw ?? String(hours), hours };
     }
     return { s: "rated", hours };
@@ -96,10 +90,12 @@ export function ratingState(elements: Elements, el: BimElement): RatingState {
 }
 
 /** Handover provenance for the parameter used by the existing rating classifier. */
-export function ratingAnnotationSource(elements: Elements, el: BimElement, state: RatingState) {
-  const keys = fireResistanceRow()?.parameterKeys ?? [];
-  const annotation = state.s === "rated" ? sourceOf(elements, el, keys, state.hours)
-    : state.s === "unrated" ? state.marked : state.s === "missing" ? null : state;
+export function ratingAnnotationSource(elements: Elements, el: BimElement, state: RatingState): RatingAnnotation | null {
+  const row = fireResistanceRow();
+  // An out-of-range state already names its field. Only a kind that says what it read knows better.
+  const read = row && (state.s === "rated" || (state.s === "implausible" && row.source)) ? sourceOf(elements, el, row, state.hours) : null;
+  if (read || state.s === "rated") return read;
+  const annotation = state.s === "unrated" ? state.marked : state.s === "missing" ? null : state;
   if (!annotation?.key) return null;
   const from = elementValueSource(elements, el, annotation.key).from;
   return from ? { key: annotation.key, raw: annotation.raw, from } : null;

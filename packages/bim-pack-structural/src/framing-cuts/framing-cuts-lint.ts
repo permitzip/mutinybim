@@ -189,7 +189,7 @@ const readersOf: NonNullable<RuleDef["readersOf"]> = ({ model: elements }, chang
   });
   return [...sets, ...parts];
 };
-const shared = { version: 4, coordinationGroup: "structure", hardClash: true, pairsOnly: true, readersOf, pairObstacles: { fullScopeOn: ["component"], kinds: ["run_segment", "run_fitting", "part"], paddingMm: 0 }, scope: "element", kinds: ["component", "part", "wall"], dependencyIds } as const;
+const shared = { version: 5, coordinationGroup: "structure", hardClash: true, pairsOnly: true, readersOf, pairObstacles: { fullScopeOn: ["component"], kinds: ["run_segment", "run_fitting", "part"], paddingMm: 0 }, scope: "element", kinds: ["component", "part", "wall"], dependencyIds } as const;
 export const framingCutLimitsRule = (pack: string): RuleDef => ({
   ...shared, id: FRAMING_CUTS_LIMIT_RULE_ID, pack, severity: "error",
   title: "A service cutting a stud, plate, joist, beam or rafter past the 2021 IRC's limits or its maker's, right through it or lengthwise, standing in one, or touching a wood truss's chord, web or plate",

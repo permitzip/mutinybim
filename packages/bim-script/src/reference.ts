@@ -29954,14 +29954,17 @@ export type CompartmentBeyond =
   | { readonly kind: "nothing_modeled" };
 
 export interface CompartmentRating {
+  /** Null when none is given, or when it doesn't read: then notRead has the words. */
   readonly hours: number | null;
+  /** The rating as written, when it isn't a time up to 4 hours, such as 120 typed where hours belong. */
+  readonly notRead?: string;
   /** Whether the element sets it, or its type does. */
   readonly from: "element" | "type" | null;
   /** The text under evidenceKey. Null when none is given, or no key was asked for. */
   readonly evidence: string | null;
 }
 
-export type CompartmentIssue = "not_built" | "no_rating" | "under_rated" | "stops_short" | "height_unknown" | "no_evidence" | "open_hole";
+export type CompartmentIssue = "not_built" | "no_rating" | "rating_not_read" | "under_rated" | "stops_short" | "height_unknown" | "no_evidence" | "open_hole";
 
 export interface CompartmentOpening extends CompartmentRating {
   readonly id: string;

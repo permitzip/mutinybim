@@ -3,7 +3,7 @@ import { asElementId, isLiveElement, lengthText, slabCutKinds, unitSystemOf, typ
 import { formatRating } from "@permitzip/bim-kernel/rated-routes";
 import type { CalcSheetBuildRequest, CalcSheetSpec, CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
 import { compartmentReport, type CompartmentBeyond, type CompartmentIssue, type CompartmentOptions, type CompartmentRating } from "./compartments";
-import { FIRE_RESISTANCE_RATING } from "./ratings";
+import { FIRE_RESISTANCE_RATING, unreadFireRating } from "./ratings";
 
 /** `architecture.compartments` as a live block: each compartment's rooms, walls, doors and windows, read each time the sheet draws. */
 export const COMPARTMENT_SHEET_ID = "architecture.compartments";
@@ -31,13 +31,14 @@ export function compartmentSheetSpec(model: ModelState, request: CalcSheetBuildR
   const units = unitSystemOf(model);
   const long = (mm: number): string => lengthText(mm, units);
   const hours = (h: number): string => formatRating(FIRE_RESISTANCE_RATING, h);
-  const rating = (r: CompartmentRating): string => (r.hours === null ? "None given" : hours(r.hours));
+  const rating = (r: CompartmentRating): string => (r.notRead !== undefined ? `${r.notRead} (not read)` : r.hours === null ? "None given" : hours(r.hours));
   const room = (id: string): string => { const s = model.elements[id]; return s?.kind === "space" ? s.number.trim() || s.name.trim() || id : id; };
   const beyond = (b: CompartmentBeyond): string => (b.kind === "nothing_modeled" ? "No room modeled" : b.kind === "room" ? `${b.name} (in none)` : b.name);
   const words = (issue: CompartmentIssue, needed: number | undefined, r: CompartmentRating, gap: number | null): string => {
     switch (issue) {
       case "not_built": return "No wall here";
       case "no_rating": return "No fire rating given";
+      case "rating_not_read": return unreadFireRating(r.notRead ?? "");
       case "under_rated": return `${r.hours === null ? "Unrated" : hours(r.hours)}, less than the ${needed === undefined ? "hours" : hours(needed)} you gave`;
       case "stops_short": return gap === null ? "Stops below the floor above" : `Stops ${long(gap)} below the floor above`;
       case "height_unknown": return "Wall height could not be checked along the full length";

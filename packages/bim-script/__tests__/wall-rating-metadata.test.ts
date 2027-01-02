@@ -71,6 +71,11 @@ test("an invalid duration or explicit zero cannot satisfy a positive claim", () 
   expect(findings()).toHaveLength(1);
   m.ok({ type: "set_element_values", elementIds: ["wall"], values: { "arch.fire_rating": "1-1/0 hr" } });
   expect(findings()).toHaveLength(1);
+  // Minutes typed as hours: no check can use it, so the name still needs a look. 4 hours is a rating.
+  m.ok({ type: "set_element_values", elementIds: ["wall"], values: { "arch.fire_rating": null, "arch.fire_resistance": "120 HR" } });
+  expect(findings()).toHaveLength(1);
+  m.ok({ type: "set_element_values", elementIds: ["wall"], values: { "arch.fire_resistance": "4 HR" } });
+  expect(findings()).toHaveLength(0);
   m.ok({ type: "set_element_values", elementIds: ["wall"], values: { "arch.fire_resistance": null } });
   expect(findings()).toHaveLength(0);
 });
