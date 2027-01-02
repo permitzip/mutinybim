@@ -16182,12 +16182,12 @@ export default defineScript({
 
 ## Effective device load
 
-Report R-01 on Showcase E-001 beside the connected load its circuit counts, including any connection type override.
+Report R-01 on Showcase E-001 beside the connected load its circuit counts, including any connection type override. Then list the motors on LP-U1 (E-205) whose typed load is counted instead of their horsepower, with both figures.
 
 Run it: `npm run example -- effective-device-load --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/effective-device-load.ts`](../../packages/bim-script/examples/effective-device-load.ts).
 
 ```ts
-/** Read the load shown under Needs after choosing a connection type on Showcase R-01. */
+/** Read the load shown under Needs after choosing a connection type on Showcase R-01, and the motor loads panel LP-U1 set aside. */
 import { defineScript, electrical, units } from "@permitzip/bim-script";
 
 export default defineScript({
@@ -16209,6 +16209,12 @@ export default defineScript({
       needsVa: load === null ? null : units.in_(load, "VA"),
       circuitId: circuit?.linkId ?? null,
       memberVa: member?.va ?? null,
+    });
+    // BP-U1 on E-205 gives 1/2 hp and a typed 500 W. The panel counts the 500 W and keeps the other figure beside it.
+    const unit = ctx.read<{ links: { members: { name: string; va: number; motorSetAside?: { hp: number; va?: number } }[] }[]; demand: { notes: string[] } }>("electrical.loads", { panel: "lp-u1", nec_edition: "2023" });
+    ctx.report("Motor loads set aside on LP-U1", {
+      motors: unit.links.flatMap((l) => l.members).filter((m) => m.motorSetAside).map((m) => ({ name: m.name, countedVa: m.va, setAside: m.motorSetAside })),
+      notes: unit.demand.notes.filter((n) => n.includes("typed load")),
     });
   },
 });
@@ -23499,13 +23505,13 @@ export default defineScript({
 
 ## Check how far a trailer folds when it backs up
 
-Replays the three declarations charted on G-477. Pulling forward stays within the limit. Backing up 12 m passes it, and pulling forward again doesn't undo that. Starting exactly at the limit is not proven. Checks the hitch angle only, not what the trailer sweeps, and changes nothing.
+Replays the declarations charted on G-477. Pulling forward stays within the limit. Backing up 12 m passes it, and pulling forward again doesn't undo that. Starting exactly at the limit is not proven. In a tight turn, a hitch 2.2 m behind the axle swings past a limit that a hitch over the axle keeps within. Backing up a wagon folds both its joints, and the second passes its limit. Checks the angles only, not what the trailer sweeps, and changes nothing.
 
 Run it: `npm run example -- check-trailer-hitch`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/check-trailer-hitch.ts`](../../packages/bim-script/examples/check-trailer-hitch.ts).
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
-/** The declared paths on G-477: how far a centered trailer folds at its hitch. The angle only, not what the trailer sweeps. */
+/** The declared paths on G-477: how far a trailer folds at its hitch, and a wagon at both its joints. The angles only, not what the trailer sweeps. */
 import { checks, defineScript, type TrailerHitchInput } from "@permitzip/bim-script";
 
 export default defineScript({
@@ -23518,15 +23524,26 @@ export default defineScript({
       trailerAxleDistanceM: 8, initialAngleRad: [0.1, 0.1], limitRad: 0.3,
       segments: [{ signedLengthM: 10, curvaturePerM: 0 }],
     };
+    // 2.8 m around a 4 m radius is 40 degrees of turn.
+    const turn: TrailerHitchInput = { trailerAxleDistanceM: 4.5, initialAngleRad: [0, 0], limitRad: 0.6, segments: [{ signedLengthM: 2.8, curvaturePerM: 0.25 }] };
+    const wagon: TrailerHitchInput = {
+      trailerAxleDistanceM: 2, hitchSetBackM: 1, initialAngleRad: [0.05, 0.05], limitRad: 0.6,
+      secondJoint: { axleDistanceM: 3, initialAngleRad: [-0.05, -0.05], limitRad: 0.6 },
+      segments: [{ signedLengthM: -4.5, curvaturePerM: 0 }],
+    };
     const cases: readonly (readonly [string, TrailerHitchInput])[] = [
       ["Pull forward", forward],
       ["Back up, then pull forward", { ...forward, segments: [{ signedLengthM: -12, curvaturePerM: 0 }, { signedLengthM: 12, curvaturePerM: 0 }] }],
       ["Start at the limit", { ...forward, initialAngleRad: [0.3, 0.3] }],
+      ["Tight turn, hitch over the axle", turn],
+      ["Tight turn, hitch 2.2 m behind it", { ...turn, hitchSetBackM: 2.2 }],
+      ["Back up a wagon", wagon],
     ];
     for (const [name, input] of cases) {
       const { witness } = await checks.trailerHitch(input);
       const { check } = await checks.trailerHitch(input, { witness });
       ctx.report(name, check.status === "accepted" ? check.verdict : check.reason);
+      if (check.status === "accepted" && check.secondJoint) ctx.report(`${name}, second joint`, check.secondJoint.verdict);
     }
   },
 });

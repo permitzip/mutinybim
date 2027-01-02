@@ -1,6 +1,7 @@
 import { serviceLinkName, elementValues, type BimElement, type ModelState, type PartInstance, linksFedFrom, type ServiceLink, fieldText, resolveField, roomOf, roomText, type FieldOptions, type FormScheduleDef, formScheduleKindLabel, type FormColumn, type ScheduleSource, type FormNote, type FormScheduleDefinition, type EvaluatedForm, type FormAlign, type FormGrid, formScheduleSupport } from "@permitzip/bim-kernel";
 import type { LinkLoad, NodeLoads } from "../connections/engine";
 import { parseLoadClass } from "../catalog/load-classes";
+import { motorsSetAsideNotes } from "../connections/loads";
 import { isCircuitableLoad, isSpareBranch, memberName, panelSchedule } from "../connections/panel";
 import { distributionOf, hotConductors, PHASE_NAMES, type DistributionInfo } from "../connections/systems";
 import { electricalPartValue, feederTypeField } from "../fields/electrical-resolver";
@@ -190,7 +191,7 @@ function evaluateDistribution(model: Pick<ModelState, "elements">, def: FormSche
     const legacy = n.mark === "G" && n.when === "gfci" && n.text === "GFCI breaker";
     return `[${n.mark}] ${legacy ? "GFCI device" : n.text}`;
   });
-  return { title, header, headerColumns: def.template.header.columns, grid: body.grid, ...summaryOf(model, def, id, body.spareCount, body.spaceCount), notes, problem: null };
+  return { title, header, headerColumns: def.template.header.columns, grid: body.grid, ...summaryOf(model, def, id, body.spareCount, body.spaceCount), notes: [...notes, ...motorsSetAsideNotes(loads?.links ?? [])], problem: null };
 }
 
 interface DistributionBody {

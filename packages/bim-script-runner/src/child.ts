@@ -56,6 +56,7 @@ function isDefinition(value: unknown): value is kit.ScriptDefinition {
 
 async function runOnce(raw: string): Promise<ChildLine> {
   const request: unknown = JSON.parse(raw);
+  raw = ""; // The checked slice below is all a run needs; an async function would keep this text until it ends.
   if (typeof request !== "object" || request === null) throw new Error("The run request isn't an object.");
   const { source, scriptHash, values, slice } = request as { source?: unknown; scriptHash?: unknown; values?: unknown; slice?: unknown };
   if (typeof source !== "string" || typeof scriptHash !== "string") throw new Error("The run request needs source and scriptHash.");
