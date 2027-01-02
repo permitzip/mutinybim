@@ -30,7 +30,7 @@ import { scopedObjectStore } from "@permitzip/bim-object-store/scoped";
 import { storeDrawingSetFiles } from "@permitzip/bim-mcp-packs/drawings/local";
 import type { DrawingSetFiles, DrawingSetFilesFor } from "@permitzip/bim-mcp-packs/drawings/capabilities";
 import { modelExportKind, modelFileId, type ModelFile, type ModelFileDetail, type ModelFileKind, type ModelFiles, type ModelFileSheet, type RecordedFile } from "./model-files";
-import { copyExportDirectory, createCopyExportStore, type SavedCopyFile } from "./copy-export-store";
+import { checkExportBytes, copyExportDirectory, createCopyExportStore, type SavedCopyFile } from "./copy-export-store";
 
 const BASE = String.raw`projects/[^/]+/building-model`;
 const SET_MODEL_FOLDER = new RegExp(String.raw`^${BASE}/sets/([^/]+)/`);
@@ -98,7 +98,10 @@ export interface SaveModelExportInput {
   readonly fileName: string;
   readonly mime: string;
   readonly bytes: Uint8Array;
-  readonly sha256: string;
+  /** The export record's content digest (`sha384:<hex>` for new exports). Read before `sha256` (#3581). */
+  readonly digest?: string | null;
+  /** Legacy hex SHA-256 from the export record, read only when `digest` is absent (#3581). */
+  readonly sha256?: string;
   readonly revision: number | null;
   readonly createdAt?: string;
   /** A saved edit or part write still requires write access to this destination. */
@@ -297,9 +300,12 @@ export function createModelFileStore(options: ModelFileStoreOptions): ModelFileS
       const baseModelId = input.modelId;
       const safePerson = input.personId.replace(/[^A-Za-z0-9._-]/g, "_");
       const safeModel = baseModelId.replace(/[^A-Za-z0-9._-]/g, "_");
+      const checked = checkExportBytes(input);
+      if (!checked.ok) throw new Error(checked.reason);
       const createdAt = input.createdAt ?? new Date().toISOString();
       const stamp = createdAt.replace(/[:.]/g, "-");
-      const storageKey = `${safePerson}/exports/${safeModel}/${stamp}-${input.sha256.slice(0, 8)}-${safeFile}`;
+      // New files are named by the record's digest (sha384 for new exports); files already stored keep their names.
+      const storageKey = `${safePerson}/exports/${safeModel}/${stamp}-${checked.hex.slice(0, 8)}-${safeFile}`;
       if (!isObjectKey(storageKey)) throw new Error("The export's file name can't be stored.");
       valueOrThrow(await store.put(storageKey, input.bytes, { contentType: input.mime }));
       const kind: ModelFileKind = modelExportKind(input.target, input.scopeKind);
@@ -311,7 +317,7 @@ export function createModelFileStore(options: ModelFileStoreOptions): ModelFileS
         name: (input.label?.trim() || safeFile).slice(0, 200),
         contentType: input.mime,
         sizeBytes: input.bytes.byteLength,
-        sha256: input.sha256,
+        sha256: checked.sha256,
         revision: input.revision,
         createdAt,
         storageKey,
@@ -323,7 +329,7 @@ export function createModelFileStore(options: ModelFileStoreOptions): ModelFileS
         fileId,
         downloadUrl: downloadUrl(fileId),
         sizeBytes: input.bytes.byteLength,
-        sha256: input.sha256,
+        sha256: checked.sha256,
       };
     },
 
