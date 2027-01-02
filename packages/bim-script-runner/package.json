@@ -21,7 +21,9 @@
     "./build": "./src/build.ts",
     "./result": "./src/result.ts",
     "./local": "./src/local.ts",
-    "./container": "./src/container.ts"
+    "./container": "./src/container.ts",
+    "./fresh-machine": "./src/fresh-machine.ts",
+    "./vercel-sandbox": "./src/vercel-sandbox.ts"
   },
   "files": [
     "src",

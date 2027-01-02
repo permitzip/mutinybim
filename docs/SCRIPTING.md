@@ -330,7 +330,9 @@ sealed machine with a deny-all network for a host that runs other people's
 scripts. `ContainerScriptRunner` is that sealed machine on any computer with
 Docker: a fresh container per run with no network, a read-only file system,
 user nobody and an empty environment, checked before the first run
-(`packages/bim-script-runner/README.md`). The kit's `runScript` still runs a
+(`packages/bim-script-runner/README.md`). A host without Docker can start a
+new machine at a hosting provider for each script instead
+(`FreshMachineScriptRunner`). The kit's `runScript` still runs a
 script in the current process, for tests.
 
 ## Move a part between the editor and a script

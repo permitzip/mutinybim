@@ -14,7 +14,7 @@ import path from "node:path";
 import { DEFAULT_SETTINGS } from "@permitzip/bim-kernel";
 import { KIT_ENTRIES, SLICE_FORMAT, type ModelSlice, type ScriptRunResult } from "@permitzip/bim-script";
 import { buildScriptRunner, type HeldMemory } from "@permitzip/bim-script-runner";
-import { limitArgs, probeProblem, sandboxArgs, ScriptSandbox } from "../src/script-sandbox";
+import { limitArgs, probeProblem, sandboxArgs, scriptMachineScripts, ScriptSandbox } from "../src/script-sandbox";
 
 const EMPTY: ModelSlice = { format: SLICE_FORMAT, version: 1, modelId: "none", revision: 0, reads: {}, selection: [], elements: {}, connections: [], settings: DEFAULT_SETTINGS, features: [] };
 const SEALED = { interfaces: [], uid: 65534, env: [], wrote: false, reached: false, runner: true };
@@ -141,4 +141,15 @@ describe("script-sandbox", () => {
     const box = new ScriptSandbox({ runnerDir: "/nowhere", workDir: os.tmpdir() });
     expect(await box.availability()).toEqual({ ok: false, reason: expect.stringContaining("Linux") });
   });
+});
+
+it("says scripts are off when the machine's own check says so", async () => {
+  const run = async (): Promise<ScriptRunResult> => ({ ok: false, code: "runner_error", message: "offline", ms: 0 });
+  expect(await scriptMachineScripts({ run }).availability()).toEqual({ ok: true });
+  expect(scriptMachineScripts({ run }, { where: "on a machine of its own" }).where).toBe("on a machine of its own");
+  expect(await scriptMachineScripts({ run, availability: async () => ({ ok: false, reason: "offline" }) }).availability()).toEqual({ ok: false, reason: "offline" });
+  const logged = jest.spyOn(console, "error").mockImplementation(() => {});
+  expect(await scriptMachineScripts({ run, availability: async () => Promise.reject(new Error("offline")) }).availability()).toMatchObject({ ok: false, reason: expect.stringContaining("couldn't be checked") });
+  expect(logged).toHaveBeenCalledTimes(1);
+  logged.mockRestore();
 });

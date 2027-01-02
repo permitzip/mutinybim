@@ -34,10 +34,9 @@ import { Socket } from "node:net";
 import { tmpdir } from "node:os";
 import { basename, join, resolve } from "node:path";
 import { z } from "zod";
-import { modelStatePackSet } from "@permitzip/bim-kernel/packs";
-import { RUNNER_CONTRACT, sliceAsModel, type DiscoveryRequest, type RunnerLimits, type ScriptRunRequest, type ScriptRunResult, type ScriptRunner } from "@permitzip/bim-script";
+import { RUNNER_CONTRACT, type DiscoveryRequest, type RunnerLimits, type ScriptRunRequest, type ScriptRunResult, type ScriptRunner } from "@permitzip/bim-script";
 import { SCRIPT_CHILD_FILE, SCRIPT_RUNNER_FILE } from "./protocol";
-import { requestFileFor, RUNNER_RESULT_SCHEMA, toDiscoveryResult, toScriptRunResult } from "./result";
+import { requestFileFor, resultFromAnswer } from "./result";
 
 /** The image's tag when it is built as the README says. */
 export const DEFAULT_SCRIPT_RUNNER_IMAGE = "mutinybim-script-runner";
@@ -266,8 +265,8 @@ type RequestFile = { readonly ok: true; readonly folder: string; readonly file: 
  * from Node's fs fail `instanceof Error` across realms (as under Jest), and
  * `String()` itself throws on some values, so anything else gets fixed words.
  */
-const THROWN_WORDS = z.union([z.object({ message: z.string() }).transform((thrown) => thrown.message), z.string()]);
-const UNREADABLE_THROW = "something that isn't an error";
+export const THROWN_WORDS = z.union([z.object({ message: z.string() }).transform((thrown) => thrown.message), z.string()]);
+export const UNREADABLE_THROW = "something that isn't an error";
 
 /**
  * Starts the container command, or says why it couldn't. `spawn` reports
@@ -569,19 +568,7 @@ export class ContainerScriptRunner implements ScriptRunner {
         }
         return { ok: false, code: "runner_error", message: answer.message, ms: ms() };
       }
-      let parsed: unknown;
-      try {
-        parsed = JSON.parse(answer.line);
-      } catch (err) {
-        console.error("[script-runner] the script container printed something that isn't JSON", { err });
-        return { ok: false, code: "runner_error", message: "the script container's answer isn't a run result", ms: ms() };
-      }
-      const line = RUNNER_RESULT_SCHEMA.safeParse(parsed);
-      if (!line.success) return { ok: false, code: "runner_error", message: "the script container's answer isn't a run result", ms: ms() };
-      // The supervisor reports its child's out-of-memory kill as an exit by SIGKILL.
-      if (!line.data.ok && line.data.code === "runner_error" && /exited SIGKILL/.test(line.data.message)) return { ok: false, code: "cap_memory", message: "the script used more memory than this container allows", ms: line.data.ms };
-      if ("discover" in request) return toDiscoveryResult(line.data);
-      return toScriptRunResult(line.data, ms, modelStatePackSet(sliceAsModel(request.slice)));
+      return resultFromAnswer(request, answer.line, ms, "container");
     } finally {
       this.removeRequest(written.folder);
     }
