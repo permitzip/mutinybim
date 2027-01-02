@@ -190,7 +190,7 @@ export function ProvenanceOverrideDialog({
 
   return (
     <Dialog open onOpenChange={(open) => !open && onClose()}>
-      <DialogContent className="sm:max-w-lg" data-testid="provenance-override-dialog">
+      <DialogContent className="sm:max-w-lg" data-testid="provenance-override-dialog" data-mutiny-approval="provenance-override">
         <DialogHeader>
           <DialogTitle className="flex items-center gap-2 text-base">
             <ShieldAlert className="size-4 text-warning-600" aria-hidden />

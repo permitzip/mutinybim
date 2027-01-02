@@ -124,7 +124,7 @@ export function ProposalChangeReview({
 
   const plan = answer?.ok ? answer.plan : null
   return (
-    <Card className="gap-2 p-2.5 text-xs" data-testid="proposal-change-review" aria-label="Review each change">
+    <Card className="gap-2 p-2.5 text-xs" data-testid="proposal-change-review" aria-label="Review each change" data-mutiny-approval="agent-proposal">
       <div className="flex items-center justify-between gap-2">
         <span className="inline-flex items-center gap-1 font-medium">
           <ListChecks className="size-3.5 text-(--mutiny-muted)" aria-hidden />

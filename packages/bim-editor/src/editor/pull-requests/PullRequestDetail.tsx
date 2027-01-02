@@ -88,10 +88,10 @@ function Decisions({ pull, save, desk, busy, merge, viewerId, canConfigure, port
       })}
       {active && moved && <p role="status" className="text-xs">The source is now at Rev {model?.revision}. Update the pull request before deciding.</p>}
       {pull.canReview && status === 'open' && !moved && <>
-        <Field><Label htmlFor="pr-review-body">Review Rev {pull.branchHead}</Label>
+        <Field data-mutiny-approval="pull-request-review"><Label htmlFor="pr-review-body">Review Rev {pull.branchHead}</Label>
           <Textarea id="pr-review-body" data-testid="pr-review-body" value={note} maxLength={4000}
             placeholder="Explain any changes you need" onChange={e => setNote(e.target.value)} /></Field>
-        <div className="flex flex-wrap gap-2">
+        <div className="flex flex-wrap gap-2" data-mutiny-approval="pull-request-review">
           <Button size="sm" disabled={busy || approved} data-testid="pr-approve" onClick={() => void decide('approved')}>
             <Check /><span aria-live="polite">{approved ? 'Approved' : saving === 'approved' ? 'Saving approval…' : 'Approve'}</span>
           </Button>
@@ -122,7 +122,7 @@ function Decisions({ pull, save, desk, busy, merge, viewerId, canConfigure, port
         key={JSON.stringify([id, version, pull.proposalId, pull.targetId, pull.branchHead, pull.mainHead, pull.canMerge])}
         title={'Merge into ' + targetName + '?'}
         description={'Apply approved changes from ' + branchName + ' at Rev ' + pull.branchHead + ' to ' + targetName + ' at Rev ' + pull.mainHead + '.' + (pull.targetId !== null ? ' Main stays untouched.' : '')}
-        confirmLabel="Confirm merge" onConfirm={merge}>
+        confirmLabel="Confirm merge" onConfirm={merge} approval="pull-request-merge">
         <Button data-testid="pr-merge" disabled={busy || !desk.connected || !pull.canMerge || desk.saving || moved || (!port.land && (!onSource || !desk.onMergePullRequest))}>
           <GitMerge aria-hidden />Merge pull request</Button>
       </ConfirmAction>}

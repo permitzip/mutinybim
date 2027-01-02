@@ -733,7 +733,7 @@ function CoordinationHubSection({
               </div>
               <Badge variant="secondary">{submittals.length}</Badge>
             </div>
-            <div className="grid gap-3 md:grid-cols-4">
+            <div className="grid gap-3 md:grid-cols-4" data-mutiny-approval="submittal-review">
               {(
                 [
                   { id: 'pending', label: 'Pending Review' },

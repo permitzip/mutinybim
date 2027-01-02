@@ -24,7 +24,8 @@ export function assuranceLabel(offer: AssuranceOffer, action?: string): string {
  * A code is asked for and checked first (a wrong code records nothing); then
  * `onSecure` records the decision exactly as the plain button does and backs
  * it. When neither can be offered it stays visible and disabled, saying why
- * and what to do; the plain button still records.
+ * and what to do; the plain button still records. It only ever backs a
+ * decision, so it and its code dialog always carry `data-mutiny-approval`.
  */
 export function AssuranceButton({
   offer,
@@ -81,7 +82,7 @@ export function AssuranceButton({
 
   const codeBlocked = /^[0-9]{6}$/.test(code.trim()) ? null : 'Enter the 6 digits your authenticator app shows.'
   return (
-    <span className="inline-flex flex-col gap-1">
+    <span className="inline-flex flex-col gap-1" data-mutiny-approval="sign-off">
       <Button size={size} variant={variant} disabled={why !== null || busy} title={why ?? undefined} aria-describedby={testId ? `${testId}-why` : undefined} onClick={start} data-testid={testId} data-method={offer.state === 'ready' ? offer.method : undefined}>
         {busy ? <Spinner aria-hidden /> : offer.state === 'ready' && offer.method === 'code' ? <KeySquare data-icon="inline-start" /> : <Fingerprint data-icon="inline-start" />}
         {label}
@@ -90,7 +91,7 @@ export function AssuranceButton({
         {offer.state === 'unavailable' && !blockedReason ? offer.reason : offer.state === 'ready' ? (offer.method === 'code' ? `Verified is ${SIGNING_WORDS.notASignature}. ${windowWords(offer.windowMinutes, 'verify')}` : windowWords(offer.windowMinutes, 'sign')) : null}
       </span>
       <Dialog open={asking} onOpenChange={(o) => (o ? undefined : setAsking(false))}>
-        <DialogContent>
+        <DialogContent data-mutiny-approval="sign-off">
           <DialogHeader>
             <DialogTitle>{label}</DialogTitle>
             <DialogDescription>{SIGNING_WORDS.codeHelp}</DialogDescription>

@@ -146,6 +146,7 @@ function PartRow({
             }
             confirmLabel="Take responsibility"
             onConfirm={take.onTake}
+            approval="responsibility"
           >
             <Button size="sm" variant="outline" disabled={busy} className="self-start" data-testid="merge-take">
               <Hand data-icon="inline-start" />
@@ -155,7 +156,7 @@ function PartRow({
         )
       ) : null}
       {canDecide && !declining ? (
-        <div className="flex flex-wrap items-center gap-2">
+        <div className="flex flex-wrap items-center gap-2" data-mutiny-approval="merge-approval">
           {mine.state === 'approved' ? (
             <Badge variant="secondary" data-testid="merge-approved-by-you">
               Approved by you
@@ -176,6 +177,7 @@ function PartRow({
       {canDecide && declining ? (
         <form
           className="flex flex-col gap-2"
+          data-mutiny-approval="merge-approval"
           onSubmit={(e) => {
             e.preventDefault()
             if (note.trim() === '') return
@@ -357,7 +359,7 @@ function ProjectMerges({
         />
       ) : null}
       {toAccept.map((r) => (
-        <div key={r.id} className="flex flex-wrap items-center gap-2 rounded-md border p-2 text-sm" data-testid="merges-accept-row">
+        <div key={r.id} className="flex flex-wrap items-center gap-2 rounded-md border p-2 text-sm" data-testid="merges-accept-row" data-mutiny-approval="responsibility">
           <span className="flex-1">
             You were named responsible for {labelOf(r.discipline)}
             {r.wholeDiscipline ? '' : ` (${r.scopeWords})`}. Accept?
@@ -378,7 +380,7 @@ function ProjectMerges({
         </div>
       ))}
       {requests.map((r) => (
-        <div key={r.id} className="flex flex-wrap items-center gap-2 rounded-md border p-2 text-sm" data-testid="merges-request-row">
+        <div key={r.id} className="flex flex-wrap items-center gap-2 rounded-md border p-2 text-sm" data-testid="merges-request-row" data-mutiny-approval="responsibility">
           <span className="flex-1">
             {r.label} asked to be responsible for {labelOf(r.discipline)}
             {r.wholeDiscipline ? '' : ` (${r.scopeWords})`}. Approve or decline in Manage › Responsibilities, or approve here.

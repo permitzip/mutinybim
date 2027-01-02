@@ -67,7 +67,7 @@ export function AnswerChangeOrderDialog({
 
   return (
     <Dialog open={answer !== null} onOpenChange={(o) => (o ? undefined : onClose())}>
-      <DialogContent>
+      <DialogContent data-mutiny-approval="change-order-answer">
         <DialogHeader>
           <DialogTitle>{words?.title}</DialogTitle>
           <DialogDescription>

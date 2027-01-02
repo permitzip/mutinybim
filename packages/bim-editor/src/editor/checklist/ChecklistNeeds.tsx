@@ -319,7 +319,7 @@ function Row({ row, props }: { row: ChecklistRow; props: ChecklistNeedsProps }) 
         <Button size="sm" variant="ghost" disabled={!canEdit} title={canEdit ? 'Replace the value here, with a reason' : blockedReason} onClick={() => setOpen('override')} data-testid="checklist-override">
           Override…
         </Button>
-        <Button size="sm" variant="ghost" disabled={verifyReason !== null || r.status === 'verified'} title={verifyReason ?? 'Verify it as a person with code-study edit rights'} onClick={() => void verify()} data-testid="checklist-verify">
+        <Button size="sm" variant="ghost" disabled={verifyReason !== null || r.status === 'verified'} title={verifyReason ?? 'Verify it as a person with code-study edit rights'} onClick={() => void verify()} data-testid="checklist-verify" data-mutiny-approval="requirement-verify">
           <ShieldCheck data-icon="inline-start" />
           Verify
         </Button>

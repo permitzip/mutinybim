@@ -79,7 +79,7 @@ function MergeSession({ source, branches, onOpenChange, onMerge, onMerged }: Mer
   const canMerge = preview?.status === 'preview' && preview.target.branchId === target && busy === null
   return (
     <Dialog open={source !== null} onOpenChange={onOpenChange}>
-      <DialogContent data-testid="merge-into-branch-dialog"
+      <DialogContent data-testid="merge-into-branch-dialog" data-mutiny-approval="branch-merge"
         className="max-h-[90dvh] w-[calc(100%-2rem)] max-w-xl grid-cols-1 overflow-y-auto p-4 [overflow-wrap:anywhere] sm:p-6">
         <DialogHeader className="pr-6 text-left">
           <DialogTitle className="leading-snug">Merge into another branch</DialogTitle>

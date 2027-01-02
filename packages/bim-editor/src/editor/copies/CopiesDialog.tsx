@@ -242,7 +242,7 @@ function PeopleTab({ projectId, copyId }: { readonly projectId: string; readonly
               <span>{p.label}</span>
               <span className="flex items-center gap-2">
                 <Badge variant="secondary">{CAPABILITY_WORDS[p.capability]}</Badge>
-                <ConfirmAction title={`Take ${p.label} off this copy?`} description="They lose what they could do on the copy. What they already changed stays." confirmLabel="Take off" destructive onConfirm={() => act(() => port.remove({ projectId, grantId: p.grantId }), `${p.label} is off this copy.`)}>
+                <ConfirmAction title={`Take ${p.label} off this copy?`} description="They lose what they could do on the copy. What they already changed stays." confirmLabel="Take off" approval="copy-access" destructive onConfirm={() => act(() => port.remove({ projectId, grantId: p.grantId }), `${p.label} is off this copy.`)}>
                   <Button size="icon-sm" variant="ghost" aria-label={`Take ${p.label} off this copy`}>
                     <UserMinus />
                   </Button>
@@ -255,14 +255,14 @@ function PeopleTab({ projectId, copyId }: { readonly projectId: string; readonly
       {candidates === null ? (
         <p className="text-sm text-muted-foreground">Only the project team can see everyone on the project. Ask them to name someone on this copy.</p>
       ) : (
-        <div className="flex flex-wrap items-end gap-2">
+        <div className="flex flex-wrap items-end gap-2" data-mutiny-approval="copy-access">
           <Field className="w-56">
             <FieldLabel htmlFor="copies-who">Person</FieldLabel>
             <Select value={who} onValueChange={setWho}>
               <SelectTrigger id="copies-who" size="sm" data-testid="copies-who">
                 <SelectValue placeholder="Someone on the project" />
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent data-mutiny-approval="copy-access">
                 {candidates.map((c) => (
                   <SelectItem key={c.userId} value={c.userId}>
                     {c.label}
@@ -277,7 +277,7 @@ function PeopleTab({ projectId, copyId }: { readonly projectId: string; readonly
               <SelectTrigger id="copies-capability" size="sm">
                 <SelectValue />
               </SelectTrigger>
-              <SelectContent>
+              <SelectContent data-mutiny-approval="copy-access">
                 {Object.entries(CAPABILITY_WORDS).map(([k, label]) => (
                   <SelectItem key={k} value={k}>
                     {label}
@@ -340,7 +340,7 @@ function ReviewTab({ ask, copy, parentName }: { readonly ask: CopiesDialogProps[
     }
   }
   return (
-    <div className="flex flex-col gap-3">
+    <div className="flex flex-col gap-3" data-mutiny-approval="copy-review">
       <p className="text-sm" data-testid="copies-review-changed">
         {changed === 0 ? `${copy.name} hasn’t changed anything since it was made from ${parentName}.` : `${copy.name} changed ${changed} record${changed === 1 ? '' : 's'} since it was made from ${parentName}. Your review covers all of them.`}
       </p>
@@ -350,7 +350,7 @@ function ReviewTab({ ask, copy, parentName }: { readonly ask: CopiesDialogProps[
           <SelectTrigger id="copies-outcome" size="sm">
             <SelectValue />
           </SelectTrigger>
-          <SelectContent>
+          <SelectContent data-mutiny-approval="copy-review">
             {REVIEW_OUTCOMES.map((o) => (
               <SelectItem key={o} value={o}>
                 {REVIEW_OUTCOME_LABELS[o]}
@@ -404,7 +404,7 @@ function AcceptBackTab({ ask, copy, parentName }: { readonly ask: CopiesDialogPr
   return (
     <div className="flex flex-col gap-3">
       <p className="text-sm">Pick the records to land on {parentName}. Anything both copies changed is refused, with the records named.</p>
-      <ul className="flex max-h-64 flex-col gap-1 overflow-y-auto" aria-label="Records the copy changed">
+      <ul className="flex max-h-64 flex-col gap-1 overflow-y-auto" aria-label="Records the copy changed" data-mutiny-approval="copy-accept-back">
         {ids.map((id) => (
           <li key={id} className="flex items-center gap-2">
             <Checkbox id={`copies-rec-${id}`} checked={picked.includes(id)} onCheckedChange={(on) => setPicked((p) => (on === true ? [...p, id] : p.filter((x) => x !== id)))} data-testid="copies-record" />
@@ -415,7 +415,7 @@ function AcceptBackTab({ ask, copy, parentName }: { readonly ask: CopiesDialogPr
         ))}
       </ul>
       <div>
-        <ConfirmAction title={`Accept ${picked.length} record${picked.length === 1 ? '' : 's'} back onto ${parentName}?`} description={`They land on ${parentName} as one change you can undo there, and the accept back is signed as you on the project’s sign-off chain.`} confirmLabel="Accept back" onConfirm={() => accept(delta.value)}>
+        <ConfirmAction title={`Accept ${picked.length} record${picked.length === 1 ? '' : 's'} back onto ${parentName}?`} description={`They land on ${parentName} as one change you can undo there, and the accept back is signed as you on the project’s sign-off chain.`} confirmLabel="Accept back" onConfirm={() => accept(delta.value)} approval="copy-accept-back">
           <Button size="sm" disabled={busy || picked.length === 0} title={picked.length === 0 ? 'Pick at least one record' : undefined} data-testid="copies-accept">
             {busy ? <Spinner data-icon="inline-start" /> : null}
             Accept back

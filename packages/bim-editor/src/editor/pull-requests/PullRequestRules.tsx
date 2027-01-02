@@ -70,7 +70,7 @@ export function PullRequestRules({ port, result, onChange, branches }: {
     }
   }
   return (
-    <section aria-label="Branch protection" className="mx-auto max-w-2xl space-y-5 py-4">
+    <section aria-label="Branch protection" className="mx-auto max-w-2xl space-y-5 py-4" data-mutiny-approval="branch-protection">
       <h3 className="flex items-center gap-2 text-base font-semibold"><ShieldCheck className="size-5" />Branch protection</h3>
       <p className="text-sm text-muted-foreground">These rules govern changes entering the selected branch. Project review does not grant editing rights or replace professional sign-off.</p>
       <fieldset disabled={busy} className="space-y-4 text-sm">

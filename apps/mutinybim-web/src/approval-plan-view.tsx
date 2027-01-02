@@ -38,7 +38,7 @@ export function ApprovalPlanView({ id, review, mode, canReturn }: { readonly id:
     <CardDescription>{mode === "overlay" ? "Dashed lines show old outlines that move or disappear. Accent lines show new outlines." : mode === "before" ? "Solid lines show saved outlines." : "Accent lines show proposed outlines."} Faded lines have the same plan outline, even if other properties change.</CardDescription>
     {plan.recessedWallIds?.length ? <CardDescription>The recesses in {plan.recessedWallIds.length === 1 ? "wall" : "walls"} {plan.recessedWallIds.join(", ")} change, though the plan looks the same. A plan shows only what is at the height it is cut at.</CardDescription> : null}
     {plan.omitted > 0 ? <CardDescription>{plan.omitted} {plan.omitted === 1 ? "changed record is" : "changed records are"} not pictured because of the review size or supported plan shapes. Check the change summary too.</CardDescription> : null}
-    {canReturn ? <form action={`/approvals/${id}`} method="post" data-review-feedback="" className="space-y-3 border-t border-(--mutiny-border) pt-3">
+    {canReturn ? <form action={`/approvals/${id}`} method="post" data-review-feedback="" data-mutiny-approval="assistant-approval" className="space-y-3 border-t border-(--mutiny-border) pt-3">
       <h3 className="text-base font-semibold">Ask the assistant to revise</h3>
       <CardDescription>This closes the proposal without applying it or saving any files. Only the assistant connection that requested this review can read the note. Switch views before adding a pin.</CardDescription>
       <Field>

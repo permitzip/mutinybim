@@ -69,7 +69,7 @@ export function CodeChangeBanner({
       <AlertTitle>{CODE_CHANGED_TITLE}</AlertTitle>
       <AlertDescription className="flex flex-col gap-2">
         <span>Issuing this sheet again needs each signer below to re-check and sign, or to override with a reason.</span>
-        <ul className="flex flex-col gap-2">
+        <ul className="flex flex-col gap-2" data-mutiny-approval="sign-off">
           {lines.map((b) => {
             const mine = b.signer === viewerId
             const departed = b.choices.includes('new_approval')

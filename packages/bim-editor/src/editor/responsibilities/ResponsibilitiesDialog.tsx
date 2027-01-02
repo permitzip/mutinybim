@@ -84,7 +84,7 @@ function PickOne({ id, label, placeholder, value, onChange, options }: { id: str
       <SelectTrigger id={id} aria-label={label}>
         <SelectValue placeholder={placeholder} />
       </SelectTrigger>
-      <SelectContent>
+      <SelectContent data-mutiny-approval="responsibility">
         <SelectGroup>
           {options.map((o) => (
             <SelectItem key={o.value} value={o.value}>
@@ -207,7 +207,7 @@ function NameForm({ mode, projectId, data, choices, onDone, onCancel }: { mode: 
             <SelectTrigger id={`resp-${mode}-part`} aria-label="Which part">
               <SelectValue />
             </SelectTrigger>
-            <SelectContent>
+            <SelectContent data-mutiny-approval="responsibility">
               <SelectGroup>
                 {SCOPE_KINDS.map((k) => (
                   <SelectItem key={k} value={k} disabled={k !== 'whole' && choices[k].length === 0}>
@@ -328,7 +328,7 @@ function Row({
           </>
         ) : null}
         {canName && !item.pendingRequest ? (
-          <ConfirmAction title={`Remove ${item.label}?`} description="They stop approving this part. What they already approved stays in the sign-off log." confirmLabel="Remove" destructive onConfirm={onRemove}>
+          <ConfirmAction title={`Remove ${item.label}?`} description="They stop approving this part. What they already approved stays in the sign-off log." confirmLabel="Remove" destructive onConfirm={onRemove} approval="responsibility">
             <Button size="icon" variant="ghost" aria-label={`Remove ${item.label}`} disabled={busy} data-testid="responsibility-remove">
               <Trash2 aria-hidden />
             </Button>
@@ -413,7 +413,7 @@ export function ResponsibilitiesDialog({ open, onOpenChange, projectId, model }:
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="max-w-2xl" data-testid="responsibilities-dialog">
+      <DialogContent className="max-w-2xl" data-testid="responsibilities-dialog" data-mutiny-approval="responsibility">
         <DialogHeader>
           <DialogTitle>Responsibilities</DialogTitle>
           <DialogDescription>Who is responsible for each discipline, and which part of it. A merge into Main needs each covering person’s approval.</DialogDescription>

@@ -436,6 +436,7 @@ export function AgentProposalQueueDrawer({
                                 })
                               }
                               data-testid="proposal-rebase"
+                              data-mutiny-approval="agent-proposal"
                             >
                               {busyId === active.id ? <Spinner /> : <RefreshCw className="mr-1 size-3" aria-hidden />}
                               Update onto Rev {active.currentRevision} &amp; acknowledge
@@ -618,7 +619,7 @@ export function AgentProposalQueueDrawer({
                         {readOnly ? <p className="border-t border-(--mutiny-border) pt-2 text-xs text-(--mutiny-muted)">Comparison only. The saved model is unchanged.</p> : !active.reviewVersion ? (
                           <p className="text-xs text-(--mutiny-muted)">Reload the review queue with an updated server before deciding.</p>
                         ) : returningId === reviewKey ? (
-                          <div className="flex flex-col gap-2 border-t border-(--mutiny-border) pt-2">
+                          <div className="flex flex-col gap-2 border-t border-(--mutiny-border) pt-2" data-mutiny-approval="agent-proposal">
                             <div className="text-[11px] text-(--mutiny-muted)">
                               Pinned element: <code>{effectivePin ?? 'none'}</code> (click any diff item above to pin)
                             </div>
@@ -647,7 +648,7 @@ export function AgentProposalQueueDrawer({
                             </div>
                           </div>
                         ) : (
-                          <div className="flex flex-wrap items-center gap-1.5 border-t border-(--mutiny-border) pt-2">
+                          <div className="flex flex-wrap items-center gap-1.5 border-t border-(--mutiny-border) pt-2" data-mutiny-approval="agent-proposal">
                             <Button
                               type="button"
                               size="sm"

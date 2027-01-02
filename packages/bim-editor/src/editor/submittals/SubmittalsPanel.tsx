@@ -162,7 +162,7 @@ export function SubmittalsPanel({ model, error, onRetry, canEdit, blockedReason,
                 </ItemDescription>
                 <ul className="mt-1 flex flex-col gap-1">
                   {r.items.map((i) => (
-                    <li key={i.id} className="flex flex-wrap items-center gap-2 text-xs" data-testid="submittals-item" data-item={i.id}>
+                    <li key={i.id} className="flex flex-wrap items-center gap-2 text-xs" data-testid="submittals-item" data-item={i.id} data-mutiny-approval="submittal-review">
                       <span className="min-w-0 flex-1">{i.label}</span>
                       <Select
                         value={i.state === 'pending' || SUBMITTAL_REVIEW_STATES.some((s) => s === i.state) ? i.state : undefined}
@@ -175,7 +175,7 @@ export function SubmittalsPanel({ model, error, onRetry, canEdit, blockedReason,
                         <SelectTrigger size="sm" className="w-44" aria-label={`Review of ${i.label}`} title={editReason ?? undefined} data-testid="submittals-item-review">
                           <SelectValue placeholder={i.stateLabel} />
                         </SelectTrigger>
-                        <SelectContent>
+                        <SelectContent data-mutiny-approval="submittal-review">
                           {SUBMITTAL_REVIEW_STATES.map((s: Reviewable) => (
                             <SelectItem key={s} value={s}>
                               {SUBMITTAL_REVIEW_LABELS[s]}

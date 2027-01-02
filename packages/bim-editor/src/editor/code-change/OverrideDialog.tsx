@@ -62,7 +62,7 @@ export function OverrideDialog({
 
   return (
     <Dialog open={open} onOpenChange={(next) => (next ? onOpenChange(true) : step.step !== 'saving' && close())}>
-      <DialogContent data-testid="override-dialog">
+      <DialogContent data-testid="override-dialog" data-mutiny-approval="sign-off">
         <DialogHeader>
           <DialogTitle>Override with a reason</DialogTitle>
           <DialogDescription>

@@ -48,6 +48,13 @@ export interface ConfirmActionProps {
   cancelLabel?: string;
   destructive?: boolean;
   onConfirm: () => void | Promise<void>;
+  /**
+   * Marks the trigger and the confirmation with `data-mutiny-approval`, so
+   * computer-use refuses a click on either. The confirmation is drawn in a
+   * portal, outside any marked parent, so it needs its own mark. The value
+   * names what it decides, such as `pull-request-merge`.
+   */
+  approval?: string;
 }
 
 export function ConfirmAction({
@@ -58,11 +65,13 @@ export function ConfirmAction({
   cancelLabel = "Cancel",
   destructive = false,
   onConfirm,
+  approval,
 }: ConfirmActionProps) {
+  const marker = approval ? { "data-mutiny-approval": approval } : {};
   return (
     <AlertDialog>
-      <AlertDialogTrigger asChild>{cloneElement(children)}</AlertDialogTrigger>
-      <AlertDialogContent>
+      <AlertDialogTrigger asChild>{cloneElement(children, marker)}</AlertDialogTrigger>
+      <AlertDialogContent {...marker}>
         <AlertDialogHeader>
           <AlertDialogTitle>{title}</AlertDialogTitle>
           {description && (

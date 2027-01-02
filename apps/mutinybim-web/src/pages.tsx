@@ -2301,7 +2301,7 @@ function ApprovalBadge({ item, outdated = false }: { item: PendingApproval; outd
 function ApprovalButtons({ item, stale = false }: { item: PendingApproval; stale?: boolean }) {
   if (item.state !== "waiting") return null;
   return (
-    <form method="post" action={`/approvals/${item.id}`} className="flex flex-wrap gap-2">
+    <form method="post" action={`/approvals/${item.id}`} className="flex flex-wrap gap-2" data-mutiny-approval="assistant-approval">
       {hasReviewPicture(item) && <input type="hidden" name="pictureReview" value={item.id} />}
       {stale ? null : (
         <Button type="submit" name="decision" value="approve" data-testid="approve">
@@ -2343,7 +2343,7 @@ function ApprovalListActions({ item, outdated }: { item: PendingApproval; outdat
     <>
       <CardDescription>{outdated ?? REVIEW_PAGE_WORDS}</CardDescription>
       {outdated ? (
-        <form method="post" action={`/approvals/${item.id}`} className="flex flex-wrap gap-2">
+        <form method="post" action={`/approvals/${item.id}`} className="flex flex-wrap gap-2" data-mutiny-approval="assistant-approval">
           <Button type="submit" name="decision" value="decline" size="sm" variant="outline">Dismiss</Button>
           {review}
         </form>
@@ -2412,7 +2412,7 @@ export function hostedApprovalUnavailablePage(config: WebConfig, user: UserRow, 
   return page(<Card><CardHeader><CardTitle>Request unavailable</CardTitle><CardDescription>The current result could not be confirmed. The request may already have been recorded.</CardDescription></CardHeader>
     <CardContent className="flex flex-col gap-3">
       {submission ? <p>Check its status, or explicitly retry the same request. A retry keeps the original operation and cannot choose a different review.</p> : null}
-      {submission ? <form method="post" action={`/approvals/${id}`}>
+      {submission ? <form method="post" action={`/approvals/${id}`} data-mutiny-approval="assistant-approval">
         <input type="hidden" name="action" value={submission.action} /><input type="hidden" name="operationId" value={submission.operationId} />
         <input type="hidden" name="confirmation" value={submission.confirmation} />
         {submission.selection ? <input type="hidden" name="selection" value={submission.selection} /> : null}
@@ -2432,7 +2432,7 @@ export function hostedApprovalPage(config: WebConfig, user: UserRow, item: Hoste
       {model && modelHref ? <p><a href={modelHref}>{model.name}</a> · Revision {model.revision}{model.branchId ? " · Working copy" : ""}</p> : null}
       <dl className="grid gap-3">{item.facts.map((fact, index) => <div key={index}><dt className="font-medium">{fact.label}</dt><dd className="whitespace-pre-wrap text-(--mutiny-muted)">{fact.value}</dd></div>)}</dl>
       {item.outcome ? <p role="status">{item.outcome}</p> : null}
-      {item.actions.map(action => <form key={action.key} method="post" action={`/approvals/${item.id}`} className="flex flex-col gap-3">
+      {item.actions.map(action => <form key={action.key} method="post" action={`/approvals/${item.id}`} className="flex flex-col gap-3" data-mutiny-approval="assistant-approval">
         <input type="hidden" name="action" value={action.key} />
         <input type="hidden" name="operationId" value={action.operationId} />
         <input type="hidden" name="confirmation" value={action.confirmation} />
