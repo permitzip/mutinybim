@@ -823,8 +823,10 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
     const could = [...groundFootprints.map(({ outline }) => outline), ...links.flatMap(({ slab }) => (isGroundFloor(slab) && !counted.has(slab) ? [slab.outline] : [])), ...(groundSlabSqFt > 0 ? soundRooms().outlines : [])];
     const times = new Map<readonly Vec2[], number>(), shares = new Map<readonly Vec2[], number>();
     for (const outline of could) times.set(outline, (times.get(outline) ?? 0) + 1);
+    const each = [...times];
     for (const isCrossedBy of areas) {
-      const across = [...times].filter(([outline]) => readOr(() => isCrossedBy(outline), false));
+      tally(40 * each.length);
+      const across = each.filter(([outline]) => readOr(() => isCrossedBy(outline), false));
       const all = across.reduce((sum, [, count]) => sum + count, 0);
       for (const [outline] of across) shares.set(outline, (shares.get(outline) ?? 0) + 1 / all);
     }
@@ -1330,20 +1332,24 @@ function statisticsOf(model: Pick<ModelState, "elements">, options: SiteStatisti
   const encroachments: SiteStatisticsResult["setbacks"]["encroachments"][number][] = [];
   const comparing: Effort = { left: CROSSED_STEPS };
   const surelyBrokenIds: string[] = [], envelopes: ((outline: readonly Vec2[]) => boolean)[] = [];
+  // A large plan can have thousands of both, so what breaks a setback is only kept when it may not.
+  const isAnyInDoubt = building.slabsInDoubt.size > 0, surelyBroken = new Set<string>(), maybeBroken = new Set<string>();
+  const keeping = (test: (outline: readonly Vec2[]) => boolean): ((outline: readonly Vec2[]) => boolean) => (isAnyInDoubt ? oncePer(test) : test);
   let checkedEnvelopes = 0;
   for (const sb of setbackZones) {
     const sbOut = zoneOutlineOf(sb);
     if (!sbOut) continue;
     if (outlineAreaMm2(sbOut) > 0) checkedEnvelopes++;
-    const isOutside = oncePer((outline: readonly Vec2[]) => reachesOutside(outline, sbOut));
+    const isOutside = keeping((outline) => reachesOutside(outline, sbOut));
     envelopes.push(isOutside);
     for (const fp of building.groundFootprints) {
       if (isOutside(fp.outline)) {
-        encroachments.push({ setbackId: sb.id, buildingId: fp.elementId, buildingName: fp.name, ...(building.slabsInDoubt.has(fp.elementId) ? { inDoubt: true as const } : {}) });
+        const inDoubt = isAnyInDoubt && building.slabsInDoubt.has(fp.elementId);
+        encroachments.push({ setbackId: sb.id, buildingId: fp.elementId, buildingName: fp.name, ...(inDoubt ? { inDoubt } : {}) });
+        (inDoubt ? maybeBroken : surelyBroken).add(sb.id);
       }
     }
-    const broken = encroachments.filter((e) => e.setbackId === sb.id);
-    if (broken.length > 0 && broken.every((e) => e.inDoubt) && building.leastBroken(comparing, (outline) => Number(isOutside(outline))) > 0) surelyBrokenIds.push(sb.id);
+    if (maybeBroken.has(sb.id) && !surelyBroken.has(sb.id) && building.leastBroken(comparing, (outline) => Number(isOutside(outline))) > 0) surelyBrokenIds.push(sb.id);
   }
 
   const sureEncroachments = encroachments.filter((e) => !e.inDoubt).length;
@@ -1357,7 +1363,7 @@ function statisticsOf(model: Pick<ModelState, "elements">, options: SiteStatisti
     const ezOut = zoneOutlineOf(ez);
     const areaSqFt = ezOut ? outlineAreaMm2(ezOut) / SQMM_PER_SQFT : 0;
     const easementType = strVal(ez.values, SITE_LAYOUT_PARAM.easementType) ?? "public_utility";
-    const conflicts: string[] = [], isCrossedBy = oncePer((outline: readonly Vec2[]) => ezOut !== null && polygonsOverlap(outline, ezOut));
+    const conflicts: string[] = [], isCrossedBy = keeping((outline) => ezOut !== null && polygonsOverlap(outline, ezOut));
     if (ezOut && easementType !== "temporary_construction") {
       for (const fp of building.groundFootprints) {
         if (isCrossedBy(fp.outline)) {

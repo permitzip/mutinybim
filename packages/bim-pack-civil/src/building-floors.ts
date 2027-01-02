@@ -1406,7 +1406,11 @@ export const buildingSlabs = oncePerRevision("civil.sortedSlabs", ({ elements })
   // The only slab with a shape is a floor whatever else is there, so a damaged room, space or wall can't stop this.
   const lower = (): Slab[] => {
     const deck = toOverlap(only.pieces);
-    return deck ? shapeless.filter((slab) => topOfDamaged(elements, slab).lowestMm(deck) < only.topMm - FLOOR_STEP_MM) : [];
+    if (!deck) return [];
+    const isUnder = ({ top }: Pick<Lost, "top">, ...reach: Reach[]): boolean => top.lowestMm(...reach) < only.topMm - FLOOR_STEP_MM;
+    const lost = shapeless.map((slab) => ({ slab, top: topOfDamaged(elements, slab) }));
+    // How far up a slope each one has to go takes a while to find. Without that, its lowest edge tells less.
+    return within({ left: DOUBT_STEPS / 4 }, () => lost.filter((o) => isUnder(o, deck)), () => lost.filter((o) => isUnder(o))).map(({ slab }) => slab);
   };
   const unsorted = (): BuildingSlabs => {
     // A damaged slab isn't measured, so how it is sorted doesn't matter.

@@ -2949,3 +2949,30 @@ it("leaves a floor area failure open for a damaged roof, also in a hall with so 
   // The older placement still covers the deck, so that counts as a floor until the roof is redrawn.
   expect(statsOf([...strip.slice(0, 3), null])).toMatchObject({ passFar: false, scope: { far: false }, unmeasured: [{ id: "roof" }] });
 }, 90_000);
+
+it("takes no long time over a round hall with one slab that can be measured and hundreds of sloped roof panels that can't", () => {
+  const plan = build(slab("s", [0, 0], [10_000, 10_000]), wall("w", at(0, 0), at(10_000, 0), 3_500)), { s, w, ...rest } = plan.elements;
+  const on = (i: number, n: number, share = 1): Vec2 => at(50_000 * share * Math.cos((i * 2 * Math.PI) / n), 50_000 * share * Math.sin((i * 2 * Math.PI) / n));
+  const outline = Array.from({ length: 16_384 }, (_, i) => on(i, 16_384)), els: Record<string, unknown> = { ...rest, s: { ...s, outline, placement: { kind: "area", levelId: "L1", outline, offsetMm: 0, vertical: "top" } } };
+  for (let i = 0; i < 256; i++) { const start = on(i, 256), end = on(i + 1, 256); els[`w${i}`] = { ...w, id: `w${i}`, start, end, placement: { kind: "line", levelId: "L1", start, end, startOffsetMm: 0, endOffsetMm: 0 } }; }
+  for (let i = 0; i < 768; i++) {
+    const ring = Math.floor(i / 256), share = 1 - ring * 0.12, left = [on(i % 256, 256, share), on((i + 1) % 256, 256, share)];
+    els[`panel${i}`] = { ...s, id: `panel${i}`, partition: { level: "L2" }, outline: left, placement: { kind: "area", levelId: "L2", outline: left, offsetMm: 300 * ring, vertical: "top", slope: { directionDeg: (((i % 256) + 0.5) * 360) / 256 + 180, rise: 0.05 } } };
+  }
+  const start = performance.now(), found = withPackSet(SET, () => evaluateSiteStatistics({ ...plan, elements: els as ModelState["elements"] }, limits));
+  expect(performance.now() - start).toBeLessThan(10_000);
+  expect(found.totalGfaSqFt).toBe(84_539.6);
+}, 90_000);
+
+it("takes no long time over a subdivision with 5,000 lots that each have a setback", () => {
+  const plan = build(slab("s", [0, 0], [10_000, 10_000]), zone("limit", SITE_LAYOUT_CLASS.setback, [-1_000, -1_000], [11_000, 11_000])), { s, limit, ...rest } = plan.elements, els: Record<string, unknown> = { ...rest };
+  if (limit?.kind !== "zone") throw new Error("no setback");
+  for (let i = 0; i < 5_000; i++) {
+    const x = (i % 50) * 20_000, y = Math.floor(i / 50) * 30_000, outline = box([x + 4_000, y + 7_000], [x + 16_000, y + 21_000]);
+    els[`z${i}`] = { ...limit, id: `z${i}`, name: `z${i}`, bounds: { ...limit.bounds, outline: box([x + 3_000, y + 6_000], [x + 17_000, y + 25_000]) } };
+    if (i < 600) els[`s${i}`] = { ...s, id: `s${i}`, outline, placement: { kind: "area", levelId: "L1", outline, offsetMm: 0, vertical: "top" } };
+  }
+  const start = performance.now(), found = withPackSet(SET, () => evaluateSiteStatistics({ ...plan, elements: els as ModelState["elements"] }, limits));
+  expect(performance.now() - start).toBeLessThan(15_000);
+  expect(found.setbacks.encroachments).toHaveLength(2_999_400);
+}, 90_000);
