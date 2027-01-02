@@ -16,7 +16,7 @@
  *   (`--approve auto`). Script edits that export files still ask.
  */
 
-import { parseBranchModelId, type ReviewPicture } from "@permitzip/bim-kernel";
+import { allowsBranchCreation, type ModelState, parseBranchModelId, type ReviewPicture } from "@permitzip/bim-kernel";
 import { CONSEQUENCES_HEADING, consequenceLines, type ApplyConsequences } from "@permitzip/bim-script";
 
 /** Bounded linework for an exact, checked edit. Coordinates are normalized for the review canvas. */
@@ -82,6 +82,9 @@ export interface ApprovalProposal {
    * may still ask.
    */
   readonly branchRule?: BranchRuleGrant;
+  readonly createsBranch?: string;
+  readonly explicitConfirmation?: boolean;
+  readonly branchCreationRule?: ReturnType<typeof branchCreationGrant>;
   /**
    * Set when Main's independent branch review rule lets this `propose_merge`
    * submit or update a review without a separate confirmation (#4417). Never
@@ -94,7 +97,7 @@ export interface ApprovalProposal {
   readonly changesBranchApprovals?: true;
   /** Changing automatic branch review submission rules always needs explicit consent, even in a local demo. */
   readonly changesBranchReviewRules?: true;
-  /** Approving and executing a hosted branch merge into Main or a parent branch always needs explicit human consent. */
+  /** Only an explicit Main merge grant can replace the per-merge prompt. */
   readonly approvesBranchMerge?: true;
   /** Confirming a source-cited question resolution into a project decision always needs explicit human consent (#2793). */
   readonly confirmsQuestionDecision?: true;
@@ -133,7 +136,9 @@ export interface BranchRuleGrant {
   readonly projectId: string;
   readonly baseModelId: string;
   readonly branchId: string;
-  readonly approvals: "none";
+  readonly approvals: "none" | "none_including_merges";
+  /** Bound only after verifying the planned source and Main destination. */
+  readonly mainAction?: "propose_merge" | "approve_merge";
 }
 
 /** What lets a matching development branch submit or update a merge review without a separate confirmation (#4417). */
@@ -146,15 +151,40 @@ export interface BranchReviewRuleGrant {
   readonly targetBranchId: string | null;
 }
 
+/** Issued only for current Main by a host after checking the requested operation. */
+export function branchCreationGrant(projectId: string, main: Pick<ModelState, "modelId" | "settings" | "revision">, name: string) {
+  if (parseBranchModelId(main.modelId) || !allowsBranchCreation(main.settings, name)) return undefined;
+  return { projectId, modelId: main.modelId, revision: main.revision, name };
+}
+
+export const BRANCH_CREATION_NOTE = "Main allows automatic branch creation for this name. Apply rechecks permissions and Main. No merge is authorized.";
+
 /** Both hosted and local gates require a grant for this exact branch and project. */
 export function branchRuleApplies(proposal: ApprovalProposal): boolean {
+  const creation = proposal.branchCreationRule;
+  if (creation || proposal.createsBranch !== undefined) {
+    return !!creation && !!creation.name && !proposal.explicitConfirmation && proposal.tool === "bim_apply_output" &&
+      creation.name === proposal.createsBranch && creation.projectId === proposal.projectId &&
+      creation.modelId === proposal.modelId && !parseBranchModelId(creation.modelId) &&
+      creation.revision === proposal.outputEvidence?.baseRevision &&
+      !proposal.branchRule && !proposal.branchReviewRule && !proposal.pullComment &&
+      !proposal.approvesBranchMerge && !proposal.submitsBranchReview && !proposal.changesBranchApprovals &&
+      !proposal.changesBranchReviewRules && !proposal.confirmsQuestionDecision &&
+      !proposal.reviewedActionReceipt && !proposal.exportDetails?.length;
+  }
   const grant = proposal.branchRule;
   const on = proposal.modelId ? parseBranchModelId(proposal.modelId) : null;
-  return !!on && grant?.approvals === "none" && grant.projectId === proposal.projectId &&
-    grant.baseModelId === on.baseModelId && grant.branchId === on.branchId &&
-    (!proposal.pullComment || proposal.pullSourceBranchId === on.branchId) &&
-    !proposal.submitsBranchReview &&
-    !proposal.changesBranchApprovals && !proposal.changesBranchReviewRules && !proposal.approvesBranchMerge && !proposal.confirmsQuestionDecision && !proposal.reviewedActionReceipt && !proposal.exportDetails?.length;
+  if (!on || !grant || grant.projectId !== proposal.projectId ||
+      grant.baseModelId !== on.baseModelId || grant.branchId !== on.branchId ||
+      proposal.changesBranchApprovals || proposal.changesBranchReviewRules ||
+      proposal.confirmsQuestionDecision || proposal.reviewedActionReceipt || proposal.exportDetails?.length) return false;
+  if (proposal.submitsBranchReview || proposal.approvesBranchMerge) {
+    return grant.approvals === "none_including_merges" && !proposal.pullComment &&
+      !(proposal.submitsBranchReview && proposal.approvesBranchMerge) &&
+      grant.mainAction === (proposal.approvesBranchMerge ? "approve_merge" : "propose_merge");
+  }
+  return (grant.approvals === "none" || grant.approvals === "none_including_merges") &&
+    !grant.mainAction && (!proposal.pullComment || proposal.pullSourceBranchId === on.branchId);
 }
 
 /** Independent grant for submitting or updating a merge review on a matching open development branch (#4417). */
@@ -186,7 +216,7 @@ export function coordinationPolicyAutoApplies(proposal: ApprovalProposal): boole
 }
 
 /** Said on a result that landed under the branch rule. */
-export const BRANCH_RULE_NOTE = "Landed without a per-step approval: the model owner enabled unattended work on eligible development branches with branches.setApprovals. Main still asks.";
+export const BRANCH_RULE_NOTE = "Landed without a per-step approval: the model owner enabled unattended work on eligible development branches with branches.setApprovals. Direct Main edits still ask.";
 
 /** Said on a review submission or update that landed under Main's independent branch review rule (#4417). */
 export const BRANCH_REVIEW_RULE_NOTE = "Submitted without a separate confirmation: Main's branch review rule allows automatic review submissions and updates for this branch. Approving or landing the merge still requires a separate decision.";
@@ -334,6 +364,7 @@ export const autoApproval: ApprovalGate = {
 
 /** What one apply does that decides its gate. */
 export interface GateCall {
+  readonly explicitConfirmation?: boolean;
   readonly exportsFiles: boolean;
   /** The result changes the model's branch approval rule (#1402). */
   readonly changesBranchApprovals?: boolean;
@@ -349,12 +380,12 @@ export interface GateCall {
  * The gate that decides one apply. `--approve auto` lands changes without
  * asking, except a result that exports files, changes the branch approval
  * or review submission rules, approves and executes a hosted branch merge, or confirms a project
- * question decision: those ask the person.
+ * question decision: those go through the elicitation gate.
  * The apply asks this gate and the preview reports it (`approvalAsks`), so
  * the two can't disagree.
  */
 export function gateFor(gate: ApprovalGate, call: GateCall): ApprovalGate {
-  return (call.exportsFiles || call.changesBranchApprovals || call.changesBranchReviewRules || call.approvesBranchMerge || call.confirmsQuestionDecision) && gate.mode === "auto" ? elicitationApproval() : gate;
+  return (call.explicitConfirmation || call.exportsFiles || call.changesBranchApprovals || call.changesBranchReviewRules || call.approvesBranchMerge || call.confirmsQuestionDecision) && gate.mode === "auto" ? elicitationApproval() : gate;
 }
 
 /**

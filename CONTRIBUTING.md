@@ -12,7 +12,7 @@ Read these guides directly or use them with a coding agent in this checkout.
 
 - [Design Contributor](.agents/skills/design-contributor/SKILL.md) helps you
   keep modeling while a contributor investigates a reproducible tool gap.
-  Delegation and opening draft PRs each require user authorization.
+  Delegation and opening PRs each require user authorization.
 - [Kernel Lens](.agents/skills/kernel-lens/SKILL.md) helps you decide where
   a rule belongs before you write code. Start with the
   [MutinyBIM layer guide](.agents/skills/kernel-lens/references/mutiny-os.md).
@@ -157,7 +157,7 @@ lists the source guards, and fails if a test that only reads files is missing
 from it.
 
 `packages/bim-mcp/__tests__/examples-run.test.ts` takes many minutes, so
-`npm test` and CI run it as four parts, several at once. Add tests to that
+`npm test` and CI run it in parts, several at once. Add tests to that
 file as usual, and each gets a part by itself. To run it by hand, name the
 file, with `-t "<test name>"` for one test.
 [tools/jest/parts.cjs](tools/jest/parts.cjs) explains how it works.
@@ -255,6 +255,21 @@ when run in full. A check that could not finish does not count.
 
 For a local ESLint rule, add an input that triggers it to the local rule
 test in `eslint/__tests__/product-source.test.ts`.
+
+### Headless API parity
+
+Every user-facing feature and fix must work through the headless scripting
+API in the same PR. A fresh client must be able to discover the operation,
+perform the allowed actions and read back the authorized inputs and current
+results without opening the editor. A saved flag or record count alone
+cannot verify the result.
+
+Use typed BIMScript functions for model work. For account data, use the
+authenticated host through the existing script tools. Keep private data
+out of shared models and check permissions on every read. Document a
+runnable example in `bim_script_reference` and prove [headless and editor
+agreement](.agents/skills/feature-qc/SKILL.md#prove-the-script-path) with
+synthetic data before review.
 
 ### Check the script reference and tool budgets
 
@@ -421,7 +436,11 @@ engineering reports, never to code, models or pull requests (see
    - `npm run check:changed` passes (see [Test](#test));
    - you added or updated tests that fail without your change;
    - you named any performance budget your change touches;
-   - feature pull requests wire the capability into the Showcase project (`npm run demo`; after adding or renaming a Showcase sheet or level, `npm run showcase:outline`), unify it with `@permitzip/bim-script` (`npm run docs`), and exercise the script API against a locally running `bim-devserver` and local `mutinybim-mcp` server to verify end-to-end behavior.
+   - features and user-facing fixes meet [headless API parity](#headless-api-parity),
+     run in Showcase (`npm run demo`) and use `@permitzip/bim-script`
+     (`npm run docs`). Exercise the API with local `bim-devserver` and
+     `mutinybim-mcp` servers. Run `npm run showcase:outline` after adding
+     or renaming a Showcase sheet or level.
 
    A useful regression test proves the bug and guards against false positives. The missing-wall-base tests in `packages/bim-lint/__tests__/wall-junctions.test.ts` (in the `describe` block "explicit wall base attachments in default lint (#561)") are one example: they build a wall on Level 2 with an explicit slab support (`baseSurface: { to: "floor", elementId: "slab" }`), next to a wall whose base is selected automatically. The control assertion expects no findings at all, so automatic base selection and a valid cross-storey target stay clear:
 

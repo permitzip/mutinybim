@@ -8,6 +8,7 @@ import { carryHostedIndex } from "./qto/hosted";
 import { planGapsOf, planHostHoles } from "./hosting/voids";
 import { viewFloorMm } from "./levels";
 import { footprintOverHoles, footprintOverOpening, inSlabOpening, slabTop, type FootprintOverOpening } from "./placement/slab-top";
+import { unlessFormulaFails } from "./part-model/formula";
 import { clearanceBounds, localBounds, paramValue, partFootprint, partSweep, resolveDim, resolveGeometry, resolveSymbol, type LocalBox, type PartTypeDefinition } from "./parts";
 import { mountClearance, placeClearance, resolveClearances, resolvePositionEnvelopes, staysOverhead, type ClearanceFace, type PlacedClearance, type ResolvedClearance, type ResolvedEnvelope } from "./part-model/clearance";
 import type { Dim } from "./part-dim";
@@ -880,7 +881,7 @@ export function isWallFaceMountable(definition: PartTypeDefinition | null | unde
   const family = definition.familyName.toLowerCase();
   if (family.includes("ceiling") || family.includes("floor") || family.includes("pendant")) return false;
   // Geometric check on plan symbol: wall-anchored symbols start at y = 0 and extend outward into +Y.
-  const syms = resolveSymbol(definition);
+  const syms = unlessFormulaFails(() => resolveSymbol(definition)) ?? [];
   if (syms.length > 0) {
     let minY = Infinity;
     let maxY = -Infinity;
@@ -909,7 +910,7 @@ export function isWallFaceMountable(definition: PartTypeDefinition | null | unde
     }
   }
   // Fallback geometric check on 3D body bounds: flush on y = 0 (+Y) or shallow recessed back-box (maxY <= 20 mm).
-  const bounds = localBounds(resolveGeometry(definition));
+  const bounds = unlessFormulaFails(() => localBounds(resolveGeometry(definition)));
   if (bounds) {
     const minY = bounds.min[1];
     const maxY = bounds.max[1];

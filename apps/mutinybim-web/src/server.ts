@@ -14,6 +14,9 @@ import { prepareStarterTemplates } from "./models";
 import { configuredReviews } from "./review-provider";
 import { parseStorage, readConfig, senderDomain } from "./config";
 
+// Node starts its monotonic clock before the static imports above. The
+// listener must still wait for the real app and its starter template.
+const importsDone = performance.now();
 const config = readConfig();
 const settings = valueOrThrow(parseStorage(process.env));
 // Disk deployments never load the S3 adapter.
@@ -61,11 +64,13 @@ const timer = hosted && setInterval(() => {
 }, 60_000).unref();
 // The people and other figures scripts may place by name, and where their files are.
 const figures = new OfferedFigures(offeredLists(process.env.MUTINYBIM_WEB_FIGURE_LISTS), await openFigureStore(config, bucket, process.env.MUTINYBIM_WEB_UPLOAD_BACKEND));
+const storageReady = performance.now();
 const app = await startWebApp(createApp, config, {
   storage: (context) => createLocalWebStorage(context, bucket, hosted, undefined, undefined, figures),
   reviews: configuredReviews(config.origin),
 });
 
+const appReady = performance.now();
 let stopping = false;
 let stopWatchingLoop: (() => void) | undefined;
 async function stop(signal: string): Promise<void> {
@@ -92,9 +97,19 @@ process.on("SIGTERM", () => void stop("SIGTERM"));
 // Starter cards never need it (they read the outline the seed declares).
 const starterTemplatesMs = prepareStarterTemplates(process.env.MUTINYBIM_WEB_STARTER_TEMPLATE);
 
+const listenStart = performance.now();
 app
   .listen()
   .then(() => {
+    const listening = performance.now();
+    console.log("[mutinybim-web] startup", {
+      importsMs: Math.round(importsDone),
+      configAndStorageMs: Math.round(storageReady - importsDone),
+      appMs: Math.round(appReady - storageReady),
+      starterTemplatesMs,
+      listenMs: Math.round(listening - listenStart),
+      nodeToListeningMs: Math.round(listening),
+    });
     if (!stopping) stopWatchingLoop = watchLoopDelay();
     console.log(`[mutinybim-web] MutinyBIM at ${config.origin} (listening on ${config.host}:${config.port})`, {
       data: config.dataDir,
@@ -105,10 +120,9 @@ app
       trustProxy: Boolean(config.trustProxy),
       quote: config.quote ? config.quote.provider : "off",
       signup: config.signupOpen ? "open" : "closed",
-      scripts: (config.scripts?.mode ?? "sealed") !== "sealed" || !config.scriptMachine ? config.scripts?.mode ?? "sealed"
-        : "issue" in config.scriptMachine ? "refused: the script machine isn't set up" : `sealed, on the script machine at ${new URL(config.scriptMachine.url).host}${config.scriptMachine.fallback === "local" ? ", else this machine" : ""}`,
+      // An adapter that wraps the app may leave this out.
+      ...(app.compute ?? { scripts: "not told by the host adapter", renders: "not told by the host adapter" }),
       mail: config.mail ? { kind: config.mail.kind, from: senderDomain(config.mail) } : "off",
-      renders: !config.render ? "this machine" : "issue" in config.render ? "refused: the render machine isn't set up" : `render machine at ${new URL(config.render.url).host}${config.render.fallback === "local" ? ", else this machine" : ""}`,
       starterTemplatesMs,
     });
   })

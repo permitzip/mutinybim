@@ -328,6 +328,11 @@ export const VIEW_CUT_FILL_FEATURE = "views:cut_fill";
 
 /** Peers that store a plan's part mark filter and leave the other parts unmarked (`ViewProps.partMarkFilter`). */
 export const VIEW_PART_MARK_FILTER_FEATURE = "views:part_mark_filter";
+/** How a plan prints a room's or space's own label: the number under the name, both on one line, or one of the two. */
+export const ROOM_LABEL_FORMATS = ["two_lines", "one_line", "name_only", "number_only"] as const;
+export type RoomLabelFormat = (typeof ROOM_LABEL_FORMATS)[number];
+/** Peers that store how a plan prints its rooms' and spaces' names and numbers (`ViewProps.roomLabelFormat`). */
+export const VIEW_ROOM_LABEL_FORMAT_FEATURE = "views:room_label_format";
 /** Peers that store whether a plan prints a type mark on a part with no mark of its own (`ViewProps.typeMarkFallback`). */
 export const VIEW_TYPE_MARK_FALLBACK_FEATURE = "views:type_mark_fallback";
 /** Peers that store whether a plan hides section and elevation marks of views not placed on any sheet (`ViewProps.hideUnplacedMarks`). */
@@ -335,8 +340,12 @@ export const VIEW_HIDE_UNPLACED_MARKS_FEATURE = "views:hide_unplaced_marks";
 /** Peers that store and draw what runs on past a section's cut inside the bodies it cuts (`ViewProps.embeddedBeyond`). */
 export const VIEW_EMBEDDED_BEYOND_FEATURE = "views:embedded_beyond";
 
+/** Peers that also store and draw a run's code off its pipe (`RunLabelMove.aside`). */
+export const VIEW_RUN_LABEL_ASIDE_FEATURE = "views:run_label_aside";
 /** Peers that store and draw a run's own labels where a person moved them in one view (`ViewProps.runLabelMoves`). */
 export const VIEW_RUN_LABEL_MOVES_FEATURE = "views:run_label_moves";
+/** Peers that store and draw one door's or window's own mark moved or hidden in one view (`ViewProps.openingMarks`). */
+export const VIEW_OPENING_MARKS_FEATURE = "views:opening_marks";
 
 /** Peers whose plans store and draw furniture and casework footprints (`ViewProps.componentFootprints`, an add-on's record). */
 export const VIEW_COMPONENT_FOOTPRINTS_FEATURE = "views:component_footprints";
@@ -387,7 +396,7 @@ export interface PartMarkFilter {
  * - `detail_level`: `detailLevel`, `scale`, `symbolScale`, `showLineCodes`, `offsetStackedRuns`, `stackedRunSpacingMm`, `stackedRunCallout`, `cutPattern`, `cutFill`, `embeddedBeyond`, `graphicStyleSetId`, `graphicsProfile`
  * - `visual_style`: `visualStyle`, `surfaceColors`, `showHiddenLines`, `hiddenLineCategories`, `atmosphere`, `siteImagery`
  * - `discipline`: `discipline`, `browserGroup`, `showReferenceDisciplines`, `referenceLabels`
- * - `annotations`: `hideDeviceMarks`, `partMarkFilter`, `typeMarkFallback`, `hideUnplacedMarks`, `showClearanceOutlines`, `showClearanceLabels`
+ * - `annotations`: `hideDeviceMarks`, `partMarkFilter`, `typeMarkFallback`, `roomLabelFormat`, `hideUnplacedMarks`, `showClearanceOutlines`, `showClearanceLabels`
  * - `pack_props`: any add-on `ViewGraphicsHints` records stored on the template
  */
 export const VIEW_TEMPLATE_LOCK_KEYS = [
@@ -408,7 +417,7 @@ export const VIEW_TEMPLATE_LOCK_GROUP_KEYS: Readonly<Record<ViewTemplateLockKey,
   detail_level: ["detailLevel", "scale", "symbolScale", "showLineCodes", "offsetStackedRuns", "stackedRunSpacingMm", "stackedRunCallout", "cutPattern", "cutFill", "embeddedBeyond", "graphicStyleSetId", "graphicsProfile"],
   visual_style: ["visualStyle", "surfaceColors", "showHiddenLines", "hiddenLineCategories", "atmosphere", "siteImagery"],
   discipline: ["discipline", "browserGroup", "showReferenceDisciplines", "referenceLabels"],
-  annotations: ["hideDeviceMarks", "partMarkFilter", "typeMarkFallback", "hideUnplacedMarks", "showClearanceOutlines", "showClearanceLabels", "gridHeads", "gridHeadOffsetsMm"],
+  annotations: ["hideDeviceMarks", "partMarkFilter", "typeMarkFallback", "roomLabelFormat", "hideUnplacedMarks", "showClearanceOutlines", "showClearanceLabels", "gridHeads", "gridHeadOffsetsMm"],
   pack_props: [],
 };
 
@@ -442,8 +451,21 @@ export interface RunLabelMove {
    * straight piece it is in.
    */
   readonly code?: Readonly<Record<string, number>>;
+  /**
+   * That code off its pipe, by the same places: this far square to the pipe, positive toward the top of the lettering
+   * as it reads. The line is then drawn whole, and `code` slides it along the pipe with no stop at the pipe's end.
+   */
+  readonly aside?: Readonly<Record<string, number>>;
   /** The size label, right and up on the page from the middle of the run's side where it prints first. */
   readonly size?: Vec2;
+}
+
+/** One door's or window's own mark in one plan: moved, hidden, or both. The door and its stored mark don't change. */
+export interface OpeningMarkPlacement {
+  /** Leave the mark off this view. A placed tag still prints. */
+  readonly hidden?: true;
+  /** Right and up on the page from where the plan prints it by itself, paper mm. */
+  readonly move?: Vec2;
 }
 
 /** Resolved effective view properties after overlaying any bound `view_template`. */
@@ -474,6 +496,7 @@ const KERNEL_VIEW_KEYS = [
   "hiddenCategories",
   "hiddenElementIds",
   "halftoneElementIds",
+  "fullInkElementIds",
   "hatchedElementIds",
   "installStatusFilter",
   "detailSource",
@@ -482,6 +505,7 @@ const KERNEL_VIEW_KEYS = [
   "hideDeviceMarks",
   "partMarkFilter",
   "typeMarkFallback",
+  "roomLabelFormat",
   "hideUnplacedMarks",
   "gridHeads",
   "hiddenDraftingCategories",
@@ -499,6 +523,7 @@ const KERNEL_VIEW_KEYS = [
   "referenceLabels",
   "gridHeadOffsetsMm",
   "runLabelMoves",
+  "openingMarks",
   "symbolScale",
   "visualStyle",
   "showHiddenLines",
@@ -776,6 +801,8 @@ export interface ViewProps extends ViewGraphicsHints {
   readonly hiddenElementIds?: readonly string[];
   /** Individual element ids drawn halftone (greyed) in this view only, whatever their category or discipline says; a hidden one stays hidden. Stored only when peers advertise `views:halftone_elements`. */
   readonly halftoneElementIds?: readonly string[];
+  /** Individual element ids drawn in full ink in this view only, whatever would grey them (category, discipline, group, phase, or the view's halftone list); a hidden one stays hidden, and colours and pens stay. An id is never in this list and `halftoneElementIds` at once: the later edit wins. Take an id off to go back to the view's own rules. Stored only when peers advertise `views:full_ink_elements`. */
+  readonly fullInkElementIds?: readonly string[];
   /** Individual element ids whose seen faces this view hatches (diagonal lines, as drafting regions draw them) in 3D views, sections and elevations, so they read in black and white print; a hidden one stays hidden. Stored only when peers advertise `views:hatched_elements`. */
   readonly hatchedElementIds?: readonly string[];
   /** Saved installed-status filter and printed monochrome status hatches on this view (#2291). Stored only when peers advertise `views:install_status_filter`. */
@@ -792,6 +819,8 @@ export interface ViewProps extends ViewGraphicsHints {
   readonly partMarkFilter?: PartMarkFilter;
   /** Plans: false leaves a part with no mark of its own unmarked. Absent or true: it prints its type mark. Marks of its own and placed tags print either way. */
   readonly typeMarkFallback?: boolean;
+  /** Plans: how rooms and spaces print the name and number they label themselves with. Placed tags keep their own format. Absent: two lines. */
+  readonly roomLabelFormat?: RoomLabelFormat;
   /**
    * Plans: how grid heads (the bubbles) print in this view. The grid lines never move: heads that would overlap are jogged
    * sideways on their own (`auto` is enabled on new plans only), and `manual` keeps a head where a person put it, in paper mm from its line.
@@ -838,6 +867,8 @@ export interface ViewProps extends ViewGraphicsHints {
   readonly gridHeadOffsetsMm?: Readonly<Record<string, number>>;
   /** Plans: where a run's own labels print in this view when not where the drawing puts them, by run ID. The run stays put. */
   readonly runLabelMoves?: Readonly<Record<string, RunLabelMove>>;
+  /** Plans: doors' and windows' own marks moved or hidden one by one in this view, by opening ID. The `opening_tags` category still switches all of them. */
+  readonly openingMarks?: Readonly<Record<string, OpeningMarkPlacement>>;
   /** Plans: multiplier for annotative paper-space symbols and `minPaperMm` floors in this view (0.5–3.0). Absent: 1. */
   readonly symbolScale?: number;
   /** Absent: hidden line. */
@@ -996,6 +1027,8 @@ export const VIEW_HIDDEN_ELEMENTS_FEATURE = "views:hidden_elements";
 export const MAX_VIEW_HIDDEN_ELEMENTS = 5000;
 /** Peers that store per-view halftone element lists (`ViewProps.halftoneElementIds`). */
 export const VIEW_HALFTONE_ELEMENTS_FEATURE = "views:halftone_elements";
+/** Peers that store per-view full ink element lists (`ViewProps.fullInkElementIds`). */
+export const VIEW_FULL_INK_ELEMENTS_FEATURE = "views:full_ink_elements";
 /** Peers that store per-view hatched element lists (`ViewProps.hatchedElementIds`). */
 export const VIEW_HATCHED_ELEMENTS_FEATURE = "views:hatched_elements";
 /** Peers that store per-view installed-status filters and printed status hatches (`ViewProps.installStatusFilter`). */

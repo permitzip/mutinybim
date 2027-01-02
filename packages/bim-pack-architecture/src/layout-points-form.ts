@@ -20,6 +20,7 @@ const template: FormTemplate = {
  * Store only a level binding and the column template on the schedule. */
 export const LAYOUT_POINTS_FORM: FormScheduleDef = {
   kind: "architecture.layout_points", label: template.name, template, boundTo: "level",
+  readsRevision: true,
   subjects: model => elementsOfKind(model.elements, "level").map(({ id, name }) => ({ id, name })),
   readOnlyHint: "Edit the grid, wall opening, run support, slab above or survey basis to change its coordinates.",
   evaluate(model, def) {
@@ -67,6 +68,7 @@ export const LAYOUT_POINTS_FORM: FormScheduleDef = {
       ...form,
       title: `${form.title} — ${level.name} (${found.basis.linearUnit})`,
       footer,
+      ...(footer === basisText ? {} : { footerComparedAs: `Rev 0 · ${basisText}` }),
       grid: useTwoCols ? formScheduleSupport.twoColumnList(form.grid) : form.grid,
     };
   },

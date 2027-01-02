@@ -440,14 +440,14 @@ export interface EditorReferencesPort {
    * by one say their file isn't loaded.
    */
   meshFile?(input: { readonly digest: string }, options?: EditorRequestOptions): Promise<EditorFileAnswer>
-  /** Absent: this host offers nobody, and whoever chose no avatar walks as the plain person. */
+  /** Absent: this host offers nobody, and whoever chose no avatar walks as a low-poly worker. */
   readonly walkPeople?: EditorWalkPeoplePort
 }
 
 /** The people a host offers to whoever walks (`FigureList.everyday`). Nothing is asked before a walk begins. */
 export interface EditorWalkPeoplePort {
   /**
-   * Without an id: who there are, `{ everyday: [id], figures: [{ id, name }] }`, where whoever chose nobody is one of
+   * Without an id: who there are, `{ everyday: [id], figures: [{ id, name, hands?, lowPoly? }] }`, where whoever chose nobody is one of
    * `everyday`. With one: `{ definition }`, that person's part type, or null when they aren't offered.
    */
   read(input: { readonly id?: string }, options: EditorRequestOptions): Promise<EditorDataAnswer>
@@ -614,6 +614,7 @@ export interface EditorDataHost {
   readonly schedulePrefs?: EditorSchedulePrefsPort
   /** Original drawings that the editor can parse with the same CAD/vector PDF reader as local files. */
   readonly drawingFiles?: {
+    readonly tree?: EditorFileTree
     list(projectId: string, signal: AbortSignal): Promise<readonly { id: string; name: string; audience?: 'all' | 'editors' }[]>
     read(projectId: string, id: string, signal?: AbortSignal): Promise<Blob>
     /** Resolve one authorized PDF from a Files link. Its id alone grants no access to the original. */
@@ -624,6 +625,11 @@ export interface EditorDataHost {
   readonly underlays?: EditorUnderlaysPort
   readonly routeDefaults?: EditorRouteDefaultsPort
   readonly costSource?: EditorCostSourcePort
+  /** Signed-in reader's private book on the open model. A 304 keeps the last checked revision.
+   * Every other successful read returns { revision, book }, with null for a removed book. */
+  readonly privateEstimate?: {
+    read(input: { readonly branch: string; readonly revision?: string; readonly signal: AbortSignal }): Promise<Response>
+  }
   readonly carbonSource?: EditorCarbonSourcePort
   readonly responsibilities?: EditorResponsibilitiesPort
   /** Optional collaboration on the same merge records as responsibilities. */
@@ -637,4 +643,24 @@ export interface EditorDataHost {
   readonly references?: EditorReferencesPort
   readonly copies?: EditorCopiesPort
   readonly pageBuild?: EditorPageBuildPort
+}
+
+
+type FileAudience = 'all' | 'editors'
+type FileLocation = { id: string; name: string; parentId: string | null; audience: FileAudience }
+export interface EditorFileCatalog {
+  readonly canEdit: boolean
+  readonly folders: readonly FileLocation[]
+  readonly files: readonly (FileLocation & { canOpenPdf: boolean })[]
+}
+
+/** Model-wide file organization is separate from undoable, branch-local review marks. */
+export interface EditorFileTree {
+  list(signal: AbortSignal): Promise<EditorFileCatalog>
+  download(id: string): void
+  change(change:
+    | { action: 'move' | 'file'; id: string; parentId: string | null; expectedParentId: string | null }
+    | { action: 'create'; name: string; parentId: string | null; audience: FileAudience }
+  ): Promise<void>
+  upload(file: File, signal: AbortSignal, audience: FileAudience): Promise<string>
 }

@@ -106,10 +106,50 @@ describe("a wall that runs past a floor", () => {
     expect(r.blocks.every((b) => b.wallId === ids.southWall)).toBe(true);
   });
   it("counts another material by its area, and cuts no lumber for it", async () => {
-    const m = await restate(house, { material: { kind: "batts", source: "test specification" } });
+    const m = await restate(house, { material: { kind: "batts", source: "test specification", batts: { product: "mineral_wool", heightIn: 12, thicknessIn: 5.5, heldBy: "friction fit, wired" } } });
+    expect(codes(m)).not.toContain("input-material");
     expect(read(m).blocks).toHaveLength(0);
     expect(read(m).materialFaceMm2).toBeCloseTo(read(house).materialFaceMm2, 3);
     await expect(run(m, (ctx) => { structural.saveFireBlocking(ctx, ids.fb!); })).rejects.toThrow(/counted by area/);
+  });
+});
+
+describe("batts and cellulose (R302.11.1 items 7 and 8, R302.11.1.2)", () => {
+  const batts = { product: "unfaced_glass_fiber", heightIn: 16, thicknessIn: 5.5, heldBy: "stapled retainer" } as const;
+  const state = async (material: Partial<FireBlockingSpec["material"]> & { readonly kind: "batts" | "cellulose" }) => {
+    const r = read(await restate(house, { material: { source: "test specification", ...material } }));
+    const blocked = new Set(read(house).places.filter((p) => p.status === "blocked").map((p) => p.key));
+    return { status: [...new Set(r.places.filter((p) => blocked.has(p.key)).map((p) => p.status))], why: r.findings.filter((f) => f.code === "input-material").map((f) => f.message) };
+  };
+  it("leaves every place open until how the batts go in is stated", async () => {
+    expect(await state({ kind: "batts" })).toEqual({ status: ["input"], why: [expect.stringMatching(/^2 places are not closed .*what holds them in place is not stated/)] });
+  });
+  it("holds unfaced glass fiber to 16 in. high and the full depth of the stud space", async () => {
+    expect(await state({ kind: "batts", batts })).toEqual({ status: ["blocked"], why: [] });
+    expect((await state({ kind: "batts", batts: { ...batts, heightIn: 15.9 } })).why).toEqual([expect.stringMatching(/under the .* of R302\.11\.1\.2/)]);
+    expect(await state({ kind: "batts", batts: { ...batts, thicknessIn: 3.5 } })).toEqual({ status: ["input"], why: [expect.stringMatching(/don't fill a stud space/)] });
+    // The 16 in. is for unfaced glass fiber alone.
+    expect((await state({ kind: "batts", batts: { ...batts, product: "mineral_wool", heightIn: 12 } })).status).toEqual(["blocked"]);
+  });
+  it("checks the full stud depth at both ceilings even when they share a single block", async () => {
+    const m = await run(house, (ctx) => {
+      for (const height of [84, 85]) {
+        building.ceiling(ctx, { level: ids.l1!, outline: [at(0, 0), at(16, 0), at(16, 12), at(0, 12)], height: inch(height) });
+      }
+    });
+    const ceilings = read(m).places.filter(p => p.kind === "dropped_ceiling");
+    expect(ceilings).toHaveLength(4);
+    const decisions = ceilings.map(p => ({ at: p.key, do: "block" as const, source: "detail 6/A-501" }));
+    const check = async (thicknessIn: number) => {
+      const material = { kind: "batts" as const, source: "test specification", batts: { ...batts, product: "unfaced_glass_fiber" as const, thicknessIn } };
+      return read(await restate(m, { decisions, material })).places.filter(p => p.kind === "dropped_ceiling").map(p => p.status);
+    };
+    expect(await check(3.5)).toEqual(Array(4).fill("input"));
+    expect(await check(5.5)).toEqual(Array(4).fill("blocked"));
+  });
+  it("takes cellulose only with the test it was put in by", async () => {
+    expect((await state({ kind: "cellulose" })).why).toEqual([expect.stringMatching(/no test is stated/)]);
+    expect((await state({ kind: "cellulose", test: "SAMPLE test report 1" })).status).toEqual(["blocked"]);
   });
 });
 
@@ -183,6 +223,23 @@ describe("what the model can't settle", () => {
     expect(laid.draftstops).toHaveLength(1);
     expect(laid.draftstops[0]!.lengthMm / 304.8).toBeCloseTo(15, 1);
     expect(Math.abs(laid.draftstops[0]!.a.x / 304.8 - 135)).toBeLessThan(0.7);
+  });
+  it("adds up floors side by side even where one alone is over 1,000 sq ft, unless every one is solid with its ceiling fixed to it", async () => {
+    const pair: string[] = [];
+    const m = await run(house, (ctx) => {
+      const l3 = building.level(ctx, { name: "L3", elevation: ft(40) });
+      const l4 = building.level(ctx, { name: "L4", elevation: ft(49) });
+      const p = (x: number, y: number) => at(100 + x, y);
+      const wall = (y: number) => building.wall(ctx, { level: l3, from: p(0, y), to: p(100, y), thickness: inch(5.5), height: inch(98) });
+      const [a, b] = [wall(0), wall(15)];
+      for (const [x0, x1] of [[0, 70], [70, 100]] as const) pair.push(structural.frameFloor(ctx, { floor: building.floor(ctx, { level: l4, thickness: inch(0.75), points: [p(x0, 0), p(x1, 0), p(x1, 15), p(x0, 15)] }), joistSize: "2x10", spacing: inch(16), direction: 90, supports: [a, b] }));
+    });
+    const stop = async (floors: FireBlockingSpec["floors"]) => read(await restate(m, { framing: [ids.south!, ids.north!, ids.floor!, ...pair], ...(floors ? { floors } : {}) })).places.filter((p) => p.kind === "draftstop" && p.ids.length === 2);
+    const said = (framing: string, ceiling: "direct" | "suspended") => ({ framing, members: "solid" as const, ceiling, source: "test" });
+    // 1,050 + 450 sq ft.
+    expect(await stop([said(pair[0]!, "suspended"), said(pair[1]!, "suspended")])).toMatchObject([{ status: "input", text: expect.stringMatching(/1500 sq ft together/) }]);
+    expect(await stop([said(pair[0]!, "direct"), said(pair[1]!, "direct")])).toMatchObject([{ status: "met" }]);
+    expect(await stop([said(pair[0]!, "direct")])).toMatchObject([{ status: "input" }]);
   });
   it("lays draftstops out by area, not by length, round a hole, and says when joists don't allow it", () => {
     const F = 304.8;

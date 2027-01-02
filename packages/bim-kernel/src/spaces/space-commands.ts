@@ -6,6 +6,7 @@ import { finish, guard, refuse, type AuthoredWrite, type ExecuteResult } from ".
 import { levelOf } from "../fields/providers/spatial";
 import { TrackedReader } from "../model";
 import { GLOBAL_PARTITION } from "../partition";
+import { simpleRingSignedAreaMm2 } from "../placement/area-holes";
 import { draftElements, elementsOfKind } from "../store";
 import { connectorEndsTable } from "../kinds/ends";
 import { asElementId, type BimElement, type ElementId, type ModelState, type Vec2 } from "../types";
@@ -38,9 +39,10 @@ import { DEDICATED_SPACE_RULE, derivedZoneRule, resolveDerivedZone } from "./der
 import { activePackSet } from "../packs/scope";
 import { ZONE_PURPOSE_POINT, type DrawingUnderlay, type OccupantsBasis, type ReferenceDuplicateDecision, type ReferenceMeasurement, type ReferenceMeasurementRef, type Space, type SpaceBounds, type SpaceSeparator, type SpaceOrigin, type UnderlayCalibration, type UnderlayPlacement, type UnderlayVectorData, type Zone, type ZoneBounds, type ZonePurpose } from "./types";
 import "./boundaries/follow";
-import "./boundaries/open-findings";
 import { roomAt } from "./boundaries/room-at";
-import { previewRoomFromWalls } from "./boundaries/preview";
+import { boundingElementWords, previewRoomPlacement } from "./boundaries/preview";
+import { notClosedWords } from "./boundaries/open-findings";
+import { wallsOverPoint } from "./boundaries/wall-body";
 import { withBoundaryIndexAt } from "./boundaries/boundary-index";
 import { splitRegions, SUB_ROOM_LETTERS } from "./split-preview";
 import { loadPointFingerprint } from "../load-points/fingerprint";
@@ -296,6 +298,8 @@ export const spaceCommandSchemas = [
     .object({
       type: z.literal("edit_zone"),
       zoneId: id,
+      /** Redraw only a zone already defined by a polygon. Its level and vertical limits stay fixed. */
+      outline: outline.optional(),
       name: text(80).min(1).optional(),
       purpose: zonePurpose.optional(),
       addSpaceIds: z.array(id).max(2000).optional(),
@@ -668,7 +672,11 @@ function editSpace(model: ModelState, command: Extract<SpaceDesignCommand, { typ
       refuse("invalid_value", "The room and its saved boundary are on different levels. Resolve the level before retracing", [s.id]);
     }
     const savedLevel = requireLevel(e, bounds.levelId);
-    const found = previewRoomFromWalls(model.elements, savedLevel, bounds.seed);
+    const found = previewRoomPlacement(model.elements, savedLevel, bounds.seed);
+    if (!found.ok && found.inWall) {
+      const covered: Space = { ...s, bounds: { ...bounds, open: { near: bounds.seed, elementId: found.inWall } } };
+      refuse("invalid_value", notClosedWords(model.elements, covered) ?? found.message, [found.inWall, s.id]);
+    }
     if (!found.ok) refuse("invalid_value", found.message, found.gap ? [found.gap.elementId] : [s.id]);
     for (const ref of found.boundary) e.reader.find(ref.elementId);
     const { open: _closed, ...kept } = bounds;
@@ -906,8 +914,8 @@ function placeSpaceInWalls(model: ModelState, command: Extract<SpaceDesignComman
   const spaceId = asElementId(command.spaceId);
   if (e.working[spaceId] ?? e.reader.find(spaceId)) refuse("already_exists", `${command.spaceId} already exists; choose a new id for the space`, [spaceId]);
   const levelId = requireLevel(e, command.levelId);
-  const found = previewRoomFromWalls(model.elements, levelId, command.seed);
-  if (!found.ok) refuse("invalid_value", found.message, found.gap ? [found.gap.elementId] : []);
+  const found = previewRoomPlacement(model.elements, levelId, command.seed);
+  if (!found.ok) refuse("invalid_value", found.message, found.gap ? [found.gap.elementId] : found.inWall ? [found.inWall] : []);
   for (const ref of found.boundary) e.reader.find(ref.elementId);
   const area = outlineAreaMm2(found.outline);
   const there = spaceAt(model.elements, levelId, command.seed);
@@ -1000,10 +1008,16 @@ function splitSpace(model: ModelState, command: Extract<SpaceDesignCommand, { ty
   const separator: SpaceSeparator = { id: sepId, kind: "space_separator", version: 0, authoredRev: {}, partition: GLOBAL_PARTITION, levelId: b.levelId, start: { x: command.line.start.x, y: command.line.start.y }, end: { x: command.line.end.x, y: command.line.end.y }, splits: parent.id };
   put(e, separator);
 
-  const traced = withBoundaryIndexAt(model.elements, e.working, [sepId], () => regions.map((r) => roomAt(e.working, b.levelId, r.inside)));
+  const traced = withBoundaryIndexAt(model.elements, e.working, [sepId], () => regions.map((r) => {
+    const trace = (p: Vec2) => roomAt(e.working, b.levelId, p);
+    const found = trace(r.inside);
+    return { found, inWall: found.ok ? wallsOverPoint(e.working, b.levelId, found.outline, r.inside, trace)[0] : undefined };
+  }));
   const { use, ceilingHeightMm, slabToSlabMm, block, estimateCounting } = parent;
   const children: Space[] = regions.map((r, i) => {
-    const t = traced[i];
+    const t = traced[i]?.found;
+    const inWall = traced[i]?.inWall;
+    if (inWall) refuse("invalid_value", `Can't split ${room} there: the middle of one part is inside ${boundingElementWords(model.elements, inWall)}. Draw the line clear of that wall, or move the wall, then split again`, [parent.id, inWall]);
     if (!t?.ok) refuse("invalid_value", `Part of ${room} on the other side of the line isn't closed by its walls; check the walls there, then split again`, [parent.id]);
     const letter = SUB_ROOM_LETTERS[i] as string;
     const childId = asElementId(command.childIds?.[i] ?? `${parent.id}-${letter}`);
@@ -1165,6 +1179,8 @@ function zoneOutline(points: readonly Vec2[]): Vec2[] {
   const o = cleanOutline(points);
   const problem = outlineProblem(o);
   if (problem) refuse("invalid_value", problem.replace(/^A space needs/, "A zone needs").replace("around the space", "around the zone"));
+  // A zone has a single perimeter. Strict edge crossings alone miss folds and pinched corners.
+  if (simpleRingSignedAreaMm2(o) === null) refuse("invalid_value", "The zone outline touches or folds back on itself. Draw one perimeter without overlapping edges");
   return o;
 }
 
@@ -1228,11 +1244,17 @@ function editZone(model: ModelState, command: Extract<SpaceDesignCommand, { type
   const e = begin(model);
   const z = current(e, command.zoneId, "zone", "zone");
   let next: Zone = { ...z, ...(command.name !== undefined ? { name: command.name } : {}), ...(command.purpose !== undefined ? { purpose: command.purpose as ZonePurpose } : {}) };
+  if (command.outline !== undefined) {
+    requireZoneBoundsWritable();
+    const bounds = zoneBoundsOf(z);
+    if (bounds.kind !== "outline") refuse("invalid_value", "Only a zone drawn as an outline can be redrawn. Change its spaces or source equipment instead", [z.id]);
+    next = { ...next, bounds: { ...bounds, outline: zoneOutline(command.outline) } };
+  }
   if ((command.removeSpaceIds?.length || command.addSpaceIds?.length) && !isSpacesZone(z)) {
     const b = zoneBoundsOf(z);
     refuse("invalid_value", `${z.name} ${b.kind === "outline" ? "is drawn as an outline" : b.kind === "derived" ? "comes from its equipment's code clearance" : "is a kind of zone this version can't change"}, so it has no spaces to add or take out. Make a zone from spaces instead`, [z.id]);
   }
-  if (command.removeSpaceIds) next = withZoneSpaceIds(next, zoneSpaceIds(next).filter((s) => !command.removeSpaceIds?.includes(s)));
+  if (command.removeSpaceIds?.length) next = withZoneSpaceIds(next, zoneSpaceIds(next).filter((s) => !command.removeSpaceIds?.includes(s)));
   if (command.addSpaceIds?.length) next = withSpaces(e, next, command.addSpaceIds);
   if (command.servedBy === null) {
     const { servedBy: _gone, ...rest } = next;

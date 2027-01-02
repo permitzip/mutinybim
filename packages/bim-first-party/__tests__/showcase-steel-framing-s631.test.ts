@@ -9,8 +9,8 @@
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { buildSheetSceneFor, buildViewScene, commandSchema, executeCommand, playCopy, sheetProof, withUpgradePolicy, type BimElement, type Command, type ModelState } from "@permitzip/bim-kernel";
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
-import { CFS_WALL_CATEGORY, CFS_WALL_CLASS, cfsSolids, cfsWallOf, cfsWallValues, readCfsWallSettings, wallFramingOf, type CfsWallSettingsInput } from "@permitzip/bim-pack-structural";
-import { blocksOver, GUEST_STUDY, guestStudy } from "../testing/showcase";
+import { CFS_WALL_CATEGORY, CFS_WALL_CLASS, cfsKeptSearch, cfsSolids, cfsWallOf, compareCfsFraming, cfsWallValues, readCfsWallSettings, wallFramingOf, type CfsWallSettingsInput } from "@permitzip/bim-pack-structural";
+import { blocksOver, GUEST_STUDY, guestStudy, withoutSheetLabels } from "../testing/showcase";
 import { STEEL_FRAMING_GROUP, STEEL_FRAMING_IDS, STEEL_FRAMING_SHEET } from "../src/seed/showcase-steel-framing";
 
 const model = guestStudy("showcase-s631", STEEL_FRAMING_GROUP);
@@ -23,7 +23,7 @@ const run = (m: ModelState, ...cmds: Command[]): ModelState => withUpgradePolicy
   return r.model;
 }, m));
 const steel = (m: ModelState, id: string = south) => withModelStatePacks(m, () => cfsWallOf(m.elements, el(m, id), "imperial")!);
-const lint = (m: ModelState) => withModelStatePacks(m, () => { const e = new LintEngine(); e.build(m, []); return e.check({ config: DEFAULT_LINT_CONFIG }).filter((f) => f.elementIds.some((id) => (ids.steel as readonly string[]).includes(id))); });
+const lint = (m: ModelState) => withModelStatePacks(m, () => { const e = new LintEngine(); e.build(m, []); return e.check({ config: withoutSheetLabels(DEFAULT_LINT_CONFIG) }).filter((f) => f.elementIds.some((id) => (ids.steel as readonly string[]).includes(id))); });
 const change = (m: ModelState, edit: (s: CfsWallSettingsInput) => CfsWallSettingsInput, id: string = south): ModelState => {
   const { settings: s } = readCfsWallSettings(el(m, id));
   const out = cfsWallValues(edit({ wallId: s.wallId!, layout: s.layout!, design: s.design!, products: s.products, ...(s.rollFormer ? { rollFormer: s.rollFormer } : {}), ...(s.fasteners ? { fasteners: s.fasteners } : {}), ...(s.systems ? { systems: s.systems } : {}) }));
@@ -44,6 +44,8 @@ describe("Showcase S-631", () => {
     expect([r.engineering, r.unresolved.map((x) => x.split(":")[0])]).toEqual(["open", ["Strapped panel A", expect.stringMatching(/lateral/i)]]);
     expect([steel(model, east).engineering, steel(model, east).unresolved.length]).toEqual(["open", 4]);
     expect(r.items.filter((i) => i.status === "worked_out")).toHaveLength(5);
+    // What presses hardest on the bottom track: the window's jack, 450 plf over 51.25 in shared by two, and not a stud's 629 lb.
+    expect(r.design.find((d) => d.target === "Bottom track's anchors")!.checks.find((c) => c.key === "bearing")).toMatchObject({ label: "What a jack at S631-N1 bears on", demand: expect.closeTo(961, 0), capacity: 4000, status: "ok" });
     for (const t of ["Common studs", "End studs", "Bridging as bracing", "Header at S631-D1, as assembled", "Jacks at S631-D1", "Kings at S631-D1", "Header at S631-N1, as assembled", "Jacks at S631-N1", "Kings at S631-N1"]) expect(r.design.map((d) => d.target)).toContain(t);
     expect(lint(model).filter((f) => f.severity === "error").map((f) => f.message)).toEqual([]);
   });
@@ -204,6 +206,15 @@ describe("Showcase S-631", () => {
       const words = [...drawn.matchAll(/"TEXT":"([^"]*)"/g)].map((m) => m[1]).join(" ");
       for (const said of ["ITS SPLIT SAID", "HALF TO EACH WEB", "JACK AND CRIPPLES CENTERED", "1555 LB", "2313 LB", "NOT STATED", "NOT CHECKED", "INCOMPLETE; THE WALL'S FRAMING IS NOT ACCEPTED", "STATE WHAT SHOWS EACH WEB TAKES HALF"]) expect(words).toContain(said);
     });
+  });
+
+  it("compares the choices kept on the south wall, and recommends none while the strapped bay is open", () => {
+    const r = withModelStatePacks(model, () => compareCfsFraming(model.elements, el(model, south), cfsKeptSearch(el(model, south)).kept!.search, "imperial"));
+    if ("refused" in r) throw new Error(r.refused);
+    expect(r).toMatchObject({ outcome: "none", recommended: null });
+    expect(r.candidates.length).toBeGreaterThan(2);
+    expect(r.candidates.filter((c) => c.standing === "feasible")).toEqual([]);
+    for (const c of r.candidates) expect(c.reasons.length).toBeGreaterThan(0);
   });
 
   it("prints with nothing overlapping or cut off", () => {

@@ -50,6 +50,13 @@ const field = <T>(e: BimElement | undefined, key: string): T | undefined => (e &
 const run = (name: string): Promise<ExampleRun> => runExample(KIT_EXAMPLE_SOURCES[name] ?? "", { repoRoot: REPO_ROOT, modelId: name });
 
 describe("examples: every showcase script runs through the core tools", () => {
+  // Each selected part runs its own first example. Bundle the suite's one
+  // runner here so that example's time limit covers its own script work.
+  // Each script still starts a fresh child with the production limits.
+  beforeAll(async () => {
+    await expect(runner.availability()).resolves.toEqual({ ok: true });
+  }, 120_000);
+
   it("sloped-duct: rises 1/4 in. per foot along both legs of a square turn", async () => {
     const { model, report } = await run("sloped-duct");
     const legs = ["s1", "s2"].flatMap((s) => {
@@ -147,8 +154,6 @@ describe("examples: every showcase script runs through the core tools", () => {
         equipment.place(ctx, { level: "Level 1", type: "builtin:supply-diffuser-24@1", at: { x: units.mm(-47000), y: units.mm(-39000) }, height: units.mm(2700), mark: "DIFF-3" });
         ctx.note({ publicNote: "Test a later placement at the same spot." });
       } });`;
-    const next = await runScriptThroughCoreTools(model, source, { repoRoot: REPO_ROOT, apply: false });
-    expect(next.preview?.duplicates).toMatchObject({ scope: "touched", total: 2, by_rule: { "duplicate-footprint": 2 } });
 
     // Changing just the shared type reaches both diffusers but no slab or pipe.
     const editType = `import { defineScript } from "@permitzip/bim-script";
@@ -158,7 +163,13 @@ describe("examples: every showcase script runs through the core tools", () => {
         ctx.edit({ type: "save_part_types", types: [{ typeId: type.id, definition: { ...type.definition, description: "Updated sample diffuser" } }] });
         ctx.note({ publicNote: "Update the shared diffuser type." });
       } });`;
-    const edit = await runScriptThroughCoreTools(model, editType, { repoRoot: REPO_ROOT, apply: false });
+    // Both preview the same saved revision, each in an isolated model server.
+    // Neither should see the other preview's placement or type change.
+    const [next, edit] = await Promise.all([
+      runScriptThroughCoreTools(model, source, { repoRoot: REPO_ROOT, apply: false }),
+      runScriptThroughCoreTools(model, editType, { repoRoot: REPO_ROOT, apply: false }),
+    ]);
+    expect(next.preview?.duplicates).toMatchObject({ scope: "touched", total: 2, by_rule: { "duplicate-footprint": 2 } });
     expect(edit.preview?.duplicates).toMatchObject({ scope: "touched", total: 1, by_rule: { "duplicate-footprint": 1 } });
   });
 
@@ -1156,6 +1167,14 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(page?.referenceMeasurements?.map((r) => [r.label, r.region?.name ?? null, r.review])).toEqual([
       ["Room 101 floor, on the plan", null, "accepted"], ["Shaft S1 opening, in Detail 3", "Detail 3", "accepted"], ["Shaft S1 width, in Detail 3 (script)", "Detail 3", "pending"],
     ]);
+  }, 120_000);
+
+  it("terrain-benchmarks finds one benchmark 4.2 m under the terrain and compares nothing across two datums", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["terrain-benchmarks"] ?? "", { repoRoot: REPO_ROOT });
+    expect(result.report).toMatchObject([{ label: "Terrain against benchmarks", value: {
+      rows: [{ id: "BM-1", status: "differs", differenceMm: 4200 }, { id: "BM-2", status: "agrees", differenceMm: 200 }, { id: "BM-3", status: "not_comparable", differenceMm: null }],
+      inAnotherDatum: { agrees: 0, differs: 0, not_comparable: 3 },
+    } }]);
   }, 120_000);
 
   it("reference-stretched-scale calibrates independent X/Y scales with diagonal check and measures a stretched slab and detail", async () => {
@@ -2189,6 +2208,14 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(ofKind(result.model, "drawing_item")).toHaveLength(3);
   });
 
+  it("schedule-review tells a stored rating the schedule doesn't print from a door with none", async () => {
+    const result = await run("schedule-review");
+    const review = result.report?.[0]?.value as { counts: Record<string, number>; schedules: { rows: number; agree: number }[]; findings: { kind: string; stored: string }[] };
+    expect(review.counts).toEqual({ not_printed: 1, differs_from_type: 0, not_stored: 1, empty_column: 0 });
+    expect(review.findings.map((f) => [f.kind, f.stored])).toEqual([["not_printed", "90 min"], ["not_stored", ""]]);
+    expect(review.schedules).toMatchObject([{ rows: 3, agree: 7 }]);
+  });
+
   it("clearance-evidence says why each soft clash was reported: the round pair's least gap, the rectangular pair's exact gap", async () => {
     const result = await run("clearance-evidence");
     const byLabel = new Map((result.report ?? []).map((r) => [r.label, r.value]));
@@ -2335,10 +2362,16 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(result.report).toMatchObject([{ value: "met" }, { value: "short" }]);
   }, 120_000);
 
-  it("check-trailer-hitch tells the three declared paths apart without saving", async () => {
+  it("check-wheel-loads answers for both dumpers on G-480 without saving", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["check-wheel-loads"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(result.steps).toBe(0);
+    expect(result.report?.map((row) => (row.value as { verdict?: string }).verdict)).toEqual(["met", "met", "met", "not_proven", "met", "short"]);
+  }, 120_000);
+
+  it("check-trailer-hitch tells its declared paths apart, and a wagon's two joints, without saving", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["check-trailer-hitch"] ?? "", { repoRoot: REPO_ROOT });
     expect(result.steps).toBe(0);
-    expect(result.report?.map((row) => row.value)).toEqual(["within_declared_limit", "outside_declared_limit", "not_proven"]);
+    expect(result.report?.map((row) => row.value)).toEqual(["within_declared_limit", "outside_declared_limit", "not_proven", "within_declared_limit", "outside_declared_limit", "outside_declared_limit", "outside_declared_limit"]);
   }, 120_000);
 
   it("check-driven-arm independently replays the G-451 stick at the peg without saving", async () => {
@@ -2537,6 +2570,10 @@ describe("examples: every showcase script runs through the core tools", () => {
     });
     expect(demo.steps).toBe(0);
     expect(demo.report?.[0]?.value).toEqual({ device: "rec-105", needsVa: 180, circuitId: "ckt-lp-rec", memberVa: 180 });
+    expect(demo.report?.[1]?.value).toEqual({
+      motors: [{ name: "BP-U1", countedVa: 500, setAside: { hp: 0.5, va: expect.closeTo(1123.2, 6) } }],
+      notes: ["BP-U1 counts its typed load, 500 VA, not the 1,123 VA its 0.5 hp gives."],
+    });
   }, 120_000);
 
   // #2323: declared simultaneous-load scenarios, read on a sample panel and placed as a live block.
@@ -2812,6 +2849,7 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(report["Transmission loss (a table)"]).toMatchObject({ kind: "table", defining: [125, 500, 2000], defined: [36, 48, 56] });
     expect(report["Net side area"]).toEqual({ kind: "quantity", quantity: "area", value: 11.148, unit: "m2" });
     expect(report["Quantities still describe the wall"]).toBe(true);
+    expect(report["Quantities still describe the duct"]).toBe(true);
   }, 120_000);
 
   it("ifc-mesh reads the mesh files of the objects imported as triangles on Showcase G-921, without edits", async () => {
@@ -2909,6 +2947,14 @@ describe("examples: every showcase script runs through the core tools", () => {
     ]);
     // 600 east-west and 300 north-south, as the file draws it.
     expect(report["Upright duct"]).toEqual({ size: { shape: "rect", width: 300, height: 600 }, plumb: true, widthAxis: { x: 0, y: 1, z: 0 } });
+  }, 120_000);
+
+  it("ifc-flat-drain reads the slope the file drew a flat drain at on Showcase G-937, without edits", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["ifc-flat-drain"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(result.steps).toBe(0);
+    const report = Object.fromEntries((result.report ?? []).map((r) => [r.label, r.value]));
+    expect(report["At the least slope"]).toMatchObject({ importedRatio: null });
+    expect(report["Flatter, as the file draws it"]).toMatchObject({ modelledRatio: expect.closeTo(1 / 192, 6), importedRatio: expect.closeTo(1 / 192, 8) });
   }, 120_000);
 
   it("ifc-pitched-reducer reads the native reducer the imported drain on Showcase G-938 came in with, pitched along its fall, without edits", async () => {
@@ -3765,6 +3811,142 @@ export default defineScript({
     expect(svg).toContain("20,784");
     expect(svg).toContain("12.8-11");
     expect(svg).toContain("12.10-1");
+  }, 120_000);
+
+  it("wind-vertical-distribution runs struct.wind_vertical (with parapet & §27.1.5 minimum check) and places a live block", async () => {
+    const result = await run("wind-vertical-distribution");
+    expect(result.report).toEqual([
+      {
+        label: "Wind vertical distribution (ASCE 7-22 Ch. 27 MWFRS)",
+        value: {
+          mean_roof_height_ft: 48,
+          qh_psf: 33.8,
+          parapet_force_kip: 14.09,
+          story_forces_kip: [25.47, 27.31, 29.09, 29.33],
+          story_shears_kip: [111.2, 85.73, 58.42, 29.33],
+          overturning_moments_kip_ft: [2109.83, 1081.09, 380.08, 28.18],
+          calculated_base_shear_kip: 111.2,
+          minimum_wall_shear_kip: 58.88,
+          governs_minimum: false,
+          base_shear_kip: 111.2,
+          base_overturning_moment_kip_ft: 3444.26,
+          reference_cases: 4,
+        },
+      },
+      {
+        label: "Low-wind minimum check (§27.1.5)",
+        value: {
+          calculated_base_shear_kip: 14.48,
+          minimum_wall_shear_kip: 17.28,
+          governs_minimum: true,
+          base_shear_kip: 17.28,
+        },
+      },
+    ]);
+    const sheet = ofKind(result.model, "sheet").find((s) => field<string>(s, "number") === "S-793");
+    expect(sheet).toBeDefined();
+    const block = Object.values(result.model.elements).find((e) => e.kind === "drawing_item" && field<string>(e, "shape") === "field_block");
+    expect(field<{ calc?: { template: string; options: Record<string, unknown> } }>(block, "block")?.calc).toMatchObject({
+      template: "struct.wind_vertical",
+      options: { v_mph: 130, exposure: "B", width_ft: 80, parapet_height_ft: 4 },
+    });
+    const svg = sceneToSvg(buildSheetSceneFor(result.model, sheet!.id, { projectName: "Example" })).replace(/\u00a0/g, " ");
+    expect(svg).toContain("111.2");
+    expect(svg).toContain("3,444.26");
+    expect(svg).toContain("27.3-4");
+  }, 120_000);
+
+  it("asce7-load-combinations works ASCE 7-22 LRFD & ASD basic, seismic and overstrength envelopes, and places the live block", async () => {
+    const result = await run("asce7-load-combinations");
+    expect(result.report).toEqual([
+      {
+        label: "ASCE 7-22 load combinations (LRFD & ASD)",
+        value: {
+          unit: "kip",
+          lrfd_max: "161 kip (LRFD-6-Eh+)",
+          lrfd_min: "-43 kip (LRFD-7-Eh-)",
+          lrfd_reversal: true,
+          lrfd_overstrength: [263, -145],
+          asd_max: "113.2 kip (ASD-9-Eh+)",
+          asd_min: "-31.6 kip (ASD-10-Eh-)",
+          asd_reversal: true,
+          asd_overstrength: [183, -103],
+          reference_cases: 4,
+          warnings: [],
+        },
+      },
+      {
+        label: "Without S_DS",
+        value: { refused: expect.stringContaining("Supply sds with its source") },
+      },
+      {
+        label: "Without Omega_0",
+        value: {
+          ev_included: true,
+          warnings: [expect.stringMatching(/^Not checked: omega0 was not given/)],
+        },
+      },
+    ]);
+    const sheet = ofKind(result.model, "sheet").find((s) => field<string>(s, "number") === "S-793");
+    expect(sheet).toBeDefined();
+    const block = Object.values(result.model.elements).find((e) => e.kind === "drawing_item" && field<string>(e, "shape") === "field_block");
+    expect(field<{ calc?: { template: string; options: Record<string, unknown> } }>(block, "block")?.calc).toMatchObject({
+      template: "struct.load_combinations",
+      options: { unit: "kip", method: "both", D: 50, Eh: 60, sds: 1, rho: 1.3, omega0: 3 },
+    });
+    const svg = sceneToSvg(buildSheetSceneFor(result.model, sheet!.id, { projectName: "Example" })).replace(/\u00a0/g, " ");
+    expect(svg).toContain("161");
+    expect(svg).toContain("LRFD-6-EH+");
+    expect(svg).toContain("ASD-10-EH-");
+  }, 120_000);
+
+  it("retaining-wall-cantilever checks stability & ACI 318-19 design and places a live block", async () => {
+    const result = await run("retaining-wall-cantilever");
+    expect(result.report).toEqual([
+      {
+        label: "Cantilever retaining wall RW-1 (ACI 318-19 / ASCE 7-22)",
+        value: {
+          base_width_ft: 8,
+          ka: 0.3333,
+          fs_overturning: 4.323,
+          fs_sliding: 1.654,
+          eccentricity_ft: 0.206,
+          q_max_psf: 1227,
+          bearing_distribution: "trapezoidal",
+          stem_mu_kip_ft: 10.67,
+          stem_phi_mn_kip_ft: 35.55,
+          // Independently integrated in retaining-wall-cantilever.test.ts.
+          heel_mu_kip_ft: 8.04,
+          toe_mu_kip_ft: 4.79,
+          passes: true,
+          reference_cases: 4,
+        },
+      },
+      {
+        label: "Cracked-base eccentricity edge case RW-4",
+        value: {
+          fs_overturning: 2.089,
+          fs_sliding: 1.549,
+          bearing_distribution: "triangular_cracked",
+          // Heel surcharge adds 500 lb/ft at 4.5 ft. Triangular pressure = 2 V² / (3 M_net).
+          q_max_psf: 3491.1,
+          passes: false,
+          warnings: expect.arrayContaining([expect.stringContaining("outside the middle third")]),
+        },
+      },
+    ]);
+    const sheet = ofKind(result.model, "sheet").find((s) => field<string>(s, "number") === "S-795");
+    expect(sheet).toBeDefined();
+    const block = Object.values(result.model.elements).find((e) => e.kind === "drawing_item" && field<string>(e, "shape") === "field_block");
+    expect(field<{ calc?: { template: string; options: Record<string, unknown> } }>(block, "block")?.calc).toMatchObject({
+      template: "struct.retaining_wall_cantilever",
+      options: { mark: "RW-1", stem_height_ft: 10, toe_length_ft: 2.5, heel_length_ft: 4.5 },
+    });
+    const svg = sceneToSvg(buildSheetSceneFor(result.model, sheet!.id, { projectName: "Example" })).replace(/\u00a0/g, " ");
+    expect(svg).toContain("4.32");
+    expect(svg).toContain("1.65");
+    expect(svg).toContain("1,227");
+    expect(svg).toContain("PASS");
   }, 120_000);
 
   it("lateral-wind-diaphragm-shearwall runs wind MWFRS, diaphragm shear and shear wall calcs and places live blocks", async () => {
@@ -5676,6 +5858,9 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
 
   it("sheet-layout-edits: a viewport moved down the sheet (top-left frame), a static table's rows edited, a sheet note, and the custom title block reported", async () => {
     const r = await run("sheet-layout-edits");
+    expect(r.report?.find((x) => x.label === "Staged sheet changes")?.value).toMatchObject({
+      number: "G-062", reasons: expect.arrayContaining(["New sheet added", "Sheet note added"]),
+    });
     expect(r.label).toBe("Lay out a sheet, move its plan, edit its table and note the frame");
     const sheet = ofKind(r.model, "sheet").find((s) => field<string>(s, "number") === "G-062");
     expect(sheet).toBeDefined();
@@ -6789,4 +6974,27 @@ export default defineScript({ kind: "layout", reads: { all: true }, parameters: 
     expect(strictRun.model.revision).toBe(start.revision);
     expect(JSON.stringify(strictRun.preview)).toMatch(/FAIL: IFC export would leave building elements without base quantity sets.*IfcSlab/);
   }, 180_000);
+  it("harmonic-distortion-ieee519 evaluates IEEE 519-2022 THD/TDD + IEEE C57.110 K-factor derating and places a live calc block on E-703", async () => {
+    const { model, report } = await run("harmonic-distortion-ieee519");
+    const summary = report?.find((r) => r.label === "18-pulse VFD PCC study (IEEE 519-2022 / C57.110-2018)")?.value as {
+      status: string;
+      isc_il_ratio: number;
+      tdd_pct: number;
+      recommended_k_rating: string;
+      reference_cases: number;
+    };
+    expect(summary).toMatchObject({
+      status: "pass",
+      isc_il_ratio: 60,
+      recommended_k_rating: "K-4",
+      reference_cases: 4,
+    });
+    expect(summary.tdd_pct).toBeCloseTo(3.1, 2);
+    const sheet = ofKind(model, "sheet").find((e) => field<string>(e, "number") === "E-703");
+    expect(sheet).toBeDefined();
+    if (!sheet) throw new Error("Expected sheet E-703");
+    const svg = sceneToSvg(buildSheetSceneFor(model, sheet.id, { projectName: "IEEE 519 Study" }));
+    expect(svg).toContain("IEEE 519-2022");
+    expect(svg).toContain("K-4");
+  }, 120_000);
 });

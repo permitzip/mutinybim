@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { linkedServiceKind, unitSystemOf, type BimElement, type ModelState, type UnitSystem } from "@permitzip/bim-kernel";
+import { elementsOfKind, linkedServiceKind, unitSystemOf, type BimElement, type ModelState, type UnitSystem } from "@permitzip/bim-kernel";
 import { aabbOfPoints, elementShape, penetration, type Aabb, type P3, type PairMeasure, type RuleContext, type RuleDef } from "@permitzip/bim-pack/runtime";
 import { shieldEdgeWords } from "./cutting-rules";
 import { FLOOR_PART_KEYS } from "../wood-floor/floor-framing-settings";
@@ -8,7 +8,8 @@ import { framingSetsOfWall } from "../wood-framing/wall-framing-from-model";
 import { isRatedWall, standingFramingOf } from "../wood-framing/wall-contact";
 import { ROOF_PART_KEYS } from "../wood-roof/roof-framing-settings";
 import { boxSolid, cutBoxesOf, framingCutsOf, isWoodFramingSet, memberSolids, serviceBodyOf, type FramingCutsRead, type FramingService } from "./framing-cuts";
-import { readHoleRules } from "./hole-rules";
+import { isMemberCatalog } from "../wood-products/member-catalog";
+import { holeRuleCatalogs, readHoleRules } from "./hole-rules";
 import { linkedRun } from "./linked-services";
 import { classOfCut, CONTACT_LABELS, trussContactsAsContacts, type ServiceContactClass } from "./service-contacts";
 import { isWoodTruss, trussContactsOf } from "./truss-contacts";
@@ -46,7 +47,7 @@ type LinkedRef = NonNullable<ReturnType<RuleContext["obstaclesNear"]>[number]["l
 function linkedNear(ctx: RuleContext, box: Aabb): ReadonlyMap<string, { readonly ref: LinkedRef; readonly run: FramingService }> {
   const out = new Map<string, { ref: LinkedRef; run: FramingService }>();
   if (ctx.config.include_linked) for (const b of ctx.obstaclesNear(box)) {
-    const run = b.linked && b.straight && linkedServiceKind(b.linked.ifcClass) ? linkedRun(b.key, b.straight) : null;
+    const run = b.linked && b.straight && linkedServiceKind(b.linked.ifcClass) ? linkedRun(b.key, b.straight, b.linked.ifcClass) : null;
     if (run && b.linked) out.set(run.id, { ref: b.linked, run });
   }
   return out;
@@ -144,7 +145,7 @@ const run = (rule: string, severity: "error" | "warning") => (ctx: RuleContext, 
  * as does a service sunk in one face.
  */
 function framingSpeaksForWall(ctx: RuleContext, wall: BimElement, service: BimElement): boolean {
-  if (wall.kind !== "wall" || (service.kind !== "run_segment" && service.kind !== "run_fitting" && service.kind !== "part") || isRatedWall(wall)) return false;
+  if (wall.kind !== "wall" || (service.kind !== "run_segment" && service.kind !== "run_fitting" && service.kind !== "part") || isRatedWall(ctx.model.elements, wall)) return false;
   const depth = ctx.once(`struct.framed_wall:${wall.id}`, () => {
     const set = standingFramingOf(ctx.model.elements, wall.id);
     const length = Math.hypot(wall.end.x - wall.start.x, wall.end.y - wall.start.y);
@@ -173,9 +174,22 @@ const settles = (severity: "error" | "warning") => (ctx: RuleContext, host: BimE
 const dependencyIds = (model: ModelState, el: BimElement): readonly string[] => {
   if (el.kind === "wall") return framingSetsOfWall(model.elements, el.id).map((s) => s.id);
   const set = isWoodFramingSet(el) ? el : savedFramingMember(model.elements, el)?.set;
-  return set ? [...(set.id === el.id ? [] : [set.id]), ...cutBoxesOf(model.elements, set).dependsOn] : [];
+  return set ? [...(set.id === el.id ? [] : [set.id]), ...cutBoxesOf(model.elements, set).dependsOn, ...holeRuleCatalogs(readHoleRules(set).rules)] : [];
 };
-const shared = { version: 3, coordinationGroup: "structure", hardClash: true, pairsOnly: true, pairObstacles: { kinds: ["run_segment", "run_fitting", "part"], paddingMm: 0 }, scope: "element", kinds: ["component", "part", "wall"], dependencyIds } as const;
+// Catalog edits can change a hole verdict without moving either member of a pair.
+const readersOf: NonNullable<RuleDef["readersOf"]> = ({ model: elements }, changed, previous) => {
+  const catalogs = new Set(changed.filter((id) => isMemberCatalog(elements[id]) || isMemberCatalog(previous?.[id])));
+  if (!catalogs.size) return [];
+  const sets = elementsOfKind(elements, "component").filter((el) => isWoodFramingSet(el) && holeRuleCatalogs(readHoleRules(el).rules).some((id) => catalogs.has(id)));
+  if (!sets.length) return [];
+  const ids = new Set<string>(sets.map((s) => s.id));
+  const parts = elementsOfKind(elements, "part").filter((part) => {
+    const member = savedFramingMember(elements, part);
+    return member && ids.has(member.set.id);
+  });
+  return [...sets, ...parts];
+};
+const shared = { version: 4, coordinationGroup: "structure", hardClash: true, pairsOnly: true, readersOf, pairObstacles: { fullScopeOn: ["component"], kinds: ["run_segment", "run_fitting", "part"], paddingMm: 0 }, scope: "element", kinds: ["component", "part", "wall"], dependencyIds } as const;
 export const framingCutLimitsRule = (pack: string): RuleDef => ({
   ...shared, id: FRAMING_CUTS_LIMIT_RULE_ID, pack, severity: "error",
   title: "A service cutting a stud, plate, joist, beam or rafter past the 2021 IRC's limits or its maker's, right through it or lengthwise, standing in one, or touching a wood truss's chord, web or plate",
@@ -184,7 +198,7 @@ export const framingCutLimitsRule = (pack: string): RuleDef => ({
 });
 export const framingCutReviewRule = (pack: string): RuleDef => ({
   ...shared, id: FRAMING_CUTS_REVIEW_RULE_ID, pack, severity: "warning",
-  title: "A service through wood framing that is allowed only with a tie, doubled studs, a shield plate or a stated nonbearing wall, or that can't be judged until the code, or the maker's hole rule, is stated",
+  title: "A service through wood framing that is allowed only with a tie, doubled studs, a shield plate or a wall stated as interior and nonbearing, or that can't be judged until the code, or the maker's hole rule, is stated",
   limits: "It can't see ties or plates, so accept the finding once one is in place.",
   run: run(FRAMING_CUTS_REVIEW_RULE_ID, "warning"), settles: settles("warning"),
 });

@@ -7,6 +7,7 @@ import {
   partLabelOf,
   pipeDims,
   resolveConnectors,
+  unlessFormulaFails,
   sub3,
   type BimElement,
   type ElementId,
@@ -456,8 +457,8 @@ export function dhwrPartFlowGpm(elements: Elements, part: PartInstance, connecto
   const type = livePartType(elements, part);
   if (!type) return null;
   if (connectorId) {
-    const c = resolveConnectors(type.definition, part.values).find((x) => x.id === connectorId);
-    if (c?.flow !== undefined && c.flow > 0) return c.flow;
+    const stated = unlessFormulaFails(() => resolveConnectors(type.definition, part.values, connectorId)[0]?.flow);
+    if (stated === null || (stated !== undefined && stated > 0)) return stated;
   }
   for (const k of ["recirc_gpm", "design_gpm", "flow_gpm", "gpm_fixed"]) {
     const v = finiteNumber(readPartParam(elements, part, k));

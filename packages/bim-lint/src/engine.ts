@@ -1,5 +1,5 @@
 import { bodyJoint, coexist } from "./body-pairs";
-import { documentIndex, elementCount, elementValues, evaluateDiagram, lengthText, levelElevationOf, loadPointPosition, recordsOfKinds, studSpaceChanges, timedSteps, timedWork, unitSystemOf, wallsOfMaterials, type BimElement, type ModelState, partGeometryEpoch } from "@permitzip/bim-kernel";
+import { documentIndex, elementCount, elementValues, evaluateDiagram, FormulaError, lengthText, levelElevationOf, loadPointPosition, recordsOfKinds, studSpaceChanges, timedSteps, timedWork, unitSystemOf, wallsOfMaterials, type BimElement, type ModelState, partGeometryEpoch } from "@permitzip/bim-kernel";
 import { withDefaultModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { modelPolicyFor, policyForModel, type PolicyContext } from "@permitzip/bim-kernel/policy";
 import { scheduleRowsOf, scheduleV1ToV2 } from "@permitzip/bim-kernel/schedules";
@@ -10,6 +10,8 @@ import { clashComparisonKey, effectiveRuleParams, findingAccepted, findingId, gr
 import { summarizeVerificationCoverage, type LintCoverageOptions, type VerificationCoverageItem, type VerificationCoverageReport } from "./coverage";
 import { effectiveLintConfig, ruleSettingSources, severitySetBy } from "./settings";
 import { activeLintRules } from "./rules";
+import { clip } from "./rules/format";
+import { emitNotChecked } from "./rules/not-checked";
 import { elementName, elementShape, openingVoidBox } from "./shapes";
 import { finish, inPacksOf, packsOf, type Steps } from "./turns";
 import { lintStageProblem, type Finding, type LintConfig, type LintStage, type LinkedGap, type LinkedModelIndex, type LinkedRef } from "./types";
@@ -525,6 +527,16 @@ export class LintEngine {
         yield;
       }
     }
+    // A part whose formula has no answer stops the rules that read it on that element, never the whole check:
+    // each says it couldn't look, and `part-formula-fails` names the part and the formula.
+    const runRule = (r: RuleDef, el: BimElement): void => {
+      try {
+        r.run(ctx, el);
+      } catch (err) {
+        if (!(err instanceof FormulaError)) throw err;
+        emitNotChecked(ctx, r.id, el.id, `${clip(ctx.name(el.id), 60)} not checked`, err);
+      }
+    };
     const elementRules = rules.filter((r) => r.scope === "element");
     const systemRules = rules.filter((r) => r.scope === "system");
     const pairsFrom = ctx.pairsFrom;
@@ -577,7 +589,7 @@ export class LintEngine {
       if (!el) continue;
       for (const r of rulesHere(id, el.kind)) {
         if (r.prepare) yield* r.prepare(ctx, el);
-        timedWork(`rule ${r.id}`, undefined, () => r.run(ctx, el));
+        timedWork(`rule ${r.id}`, undefined, () => runRule(r, el));
       }
       tick();
       yield;
@@ -595,7 +607,7 @@ export class LintEngine {
       for (const id of state.clearanceOwnersReaching(obstacleBoxes)) {
         if (inScope.has(id)) continue;
         const owner = model.elements[id];
-        if (owner) for (const r of zoneRules) if (r.kinds?.some(kind => kind === owner.kind)) r.run(ctx, owner);
+        if (owner) for (const r of zoneRules) if (r.kinds?.some(kind => kind === owner.kind)) runRule(r, owner);
         tick();
         yield;
       }
@@ -615,7 +627,7 @@ export class LintEngine {
         } else continue;
         for (const el of targets) {
           if (ran.has(el.id) || !rulesHere(el.id, el.kind).includes(r)) continue;
-          r.run(ctx, el);
+          runRule(r, el);
           yield;
         }
         tick();
@@ -633,7 +645,7 @@ export class LintEngine {
         const sys = model.elements[id];
         if (!sys) continue;
         for (const r of systemRules) {
-          r.run(ctx, sys);
+          runRule(r, sys);
           yield;
         }
         tick();
@@ -649,7 +661,7 @@ export class LintEngine {
         for (const r of docRules) {
           if (r.kinds && !r.kinds.includes(el.kind)) continue;
           if (r.documentTarget && !r.documentTarget(model, el)) continue;
-          r.run(ctx, el);
+          runRule(r, el);
           yield;
         }
         tick();
@@ -663,7 +675,7 @@ export class LintEngine {
         if (!el) continue;
         for (const r of editRules) {
           if (r.kinds && !r.kinds.includes(el.kind)) continue;
-          r.run(ctx, el);
+          runRule(r, el);
           yield;
         }
       }
@@ -741,14 +753,15 @@ export class LintEngine {
     return this.inModelPacks(() => {
       const config = effectiveLintConfig(model, opts.config);
       const only = opts.onlyRules ? new Set(opts.onlyRules) : null;
+      const named = new Set(opts.namedRules ?? opts.onlyRules);
       if (only) {
         const known = new Set(this.rules.map((r) => r.id));
-        const unknown = [...only].filter((id) => !known.has(id)).sort();
+        const unknown = [...new Set([...only, ...named])].filter((id) => !known.has(id)).sort();
         if (unknown.length > 0) throw new Error(`No lint rule is named ${unknown.map((id) => `"${id}"`).join(", ")}. Check the rule id.`);
       }
       const disabledSet = new Set(config.disabled_rules);
       const avail = { model, partial: opts.partial, linked: this.linkedFor(config), hasNativeCeilings: this.state?.hasNativeCeilings() ?? false };
-      const idSet = opts.ids && opts.ids.length > 0 ? new Set(opts.ids) : null;
+      const idSet = opts.ids ? new Set(opts.ids) : null;
       const levelKey = opts.level ? opts.level.trim().toLowerCase() : null;
       const matchesLevel = (el: BimElement, depIds?: readonly string[]): boolean => {
         if (levelKey === null) return true;
@@ -761,12 +774,15 @@ export class LintEngine {
       };
       const items: VerificationCoverageItem[] = [];
       const disabledRules: string[] = [];
+      const covered = new Set<string>();
       for (const rule of this.rules) {
         if (!rule.coverage) continue;
         if (only ? !only.has(rule.id) : !ruleInRuleset(rule, config.ruleset)) continue;
+        covered.add(rule.id);
         const override = config.rule_overrides?.[rule.id];
         const disabled = override?.enabled === false || (override?.enabled !== true && (disabledSet.has(rule.id) || (Boolean(rule.offByDefault) && !only?.has(rule.id))));
         if (disabled) disabledRules.push(rule.id);
+        if (idSet?.size === 0) continue;
         const availReason = !disabled && rule.available ? rule.available(avail) : null;
         const params = Object.freeze(effectiveRuleParams(rule, override?.params));
         const candidates = rule.kinds ? recordsOfKinds(model.elements, rule.kinds) : elementValues(model.elements);
@@ -789,7 +805,10 @@ export class LintEngine {
           }
         }
       }
-      return summarizeVerificationCoverage(items, disabledRules, !!opts.partial);
+      return summarizeVerificationCoverage(items, disabledRules, !!opts.partial, {
+        named: [...named].filter((id) => !covered.has(id)),
+        filtered: [...(only ?? [])].filter((id) => !covered.has(id) && !named.has(id)).length,
+      });
     });
   }
 

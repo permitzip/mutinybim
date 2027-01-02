@@ -1,4 +1,4 @@
-import { livePartType, organizationOf, paramValue, phaseDemolishedOf, resolveConnectors, type BimElement, type PartInstance, type PartTypeElement, connectionTypeOf, partConnectionTypeName, type ServiceLink } from "@permitzip/bim-kernel";
+import { livePartType, organizationOf, paramValue, phaseDemolishedOf, resolveConnectors, type BimElement, type PartInstance, type PartTypeElement, connectionTypeOf, partConnectionTypeName, unlessFormulaFails, type ServiceLink } from "@permitzip/bim-kernel";
 import { electricalLinkDesign } from "../catalog/feeder-types";
 import { electricalFieldsOf } from "../catalog/connection-fields";
 import { loadClassContinuousByDefault, parseLoadClass, type LoadClassId } from "../catalog/load-classes";
@@ -31,6 +31,8 @@ export interface MemberLoad {
   readonly from: "connection_type" | "connector" | "parameter" | "motor_table" | "mca" | "fla" | "none";
   /** A motor rating with no VA source or applicable table. It is not evidence of zero VA. */
   readonly unresolvedMotorHp?: number;
+  /** Horsepower the part also gives, set aside for its typed load, and its VA in the motor tables (absent: it gives no load here). Absent: nothing set aside. */
+  readonly motorSetAside?: { readonly hp: number; readonly va?: number };
   /** The connection type the load came from ("E.05"), when it did. */
   readonly connectionType?: string;
   /** For a load from the motor tables: the basis and clauses. */
@@ -130,7 +132,8 @@ export function electricalLoadOf(elements: Elements, link: ServiceLink | Pick<Se
   const cls = { loadClass, classFrom, continuous, ...(ct ? { connectionType: ct.designator } : {}) };
   // Equipment circuited by its nameplate (no drawn connector) reads its voltage and poles the way circuiting does.
   const equipment = !connector && connectors.length === 0 ? electricalConnectorOf(elements, part, member.connector) : null;
-  const volts = ef?.voltage ?? servedVolts(elements, link, part, member.connector) ?? connector?.voltage ?? equipment?.voltage ?? num(type, part, "voltage");
+  const rated = unlessFormulaFails(() => ({ volts: connector?.voltage ?? equipment?.voltage ?? num(type, part, "voltage") }));
+  const volts = ef?.voltage ?? servedVolts(elements, link, part, member.connector) ?? rated?.volts ?? null;
   const poles = ct?.poles ?? connector?.poles ?? equipment?.poles ?? 1;
   const motor = (hp: number | null | undefined): MemberLoad | null => {
     if (!motorLoad || !hp || hp <= 0 || volts === null) return null;
@@ -142,15 +145,29 @@ export function electricalLoadOf(elements: Elements, link: ServiceLink | Pick<Se
     const fromHp = motor(ct.motorHp);
     if (fromHp) return fromHp;
   }
+  // A load or horsepower the connector states but can't work out is unknown: no other parameter stands in for it.
+  if (connector && unlessFormulaFails(() => [connector.flow, connector.motorHp]) === null) return { ...base, ...cls, va: 0, from: "none" };
   if (connector?.flow !== undefined && connector.flow > 0) return { ...base, ...cls, va: connector.flow, from: "connector" };
+  // The connection type's horsepower was tried above. The connector's comes next, then the part's; a stated zero counts as stated.
+  const listedHp = () => connector?.motorHp ?? num(type, part, "motor_hp", "hp");
+  // A typed load wins over horsepower, even one a formula can't work out. Keep the horsepower it replaced, so a panel can say what it left out.
+  // When that gives no load, keep the first one stated, without a VA.
+  const typed = (typedVa: number): MemberLoad => {
+    const listed = unlessFormulaFails(listedHp);
+    const unused = motor(listed);
+    const motorHp = unused ? listed : [() => ct?.motorHp, () => connector?.motorHp, () => num(type, part, "motor_hp"), () => num(type, part, "hp")]
+      .map((read) => unlessFormulaFails(read)).find((hp): hp is number => typeof hp === "number" && hp > 0);
+    const aside = typeof motorHp !== "number" || (unused && Math.round(unused.va) === Math.round(typedVa)) ? null : { hp: motorHp, ...(unused ? { va: unused.va } : {}) };
+    return { ...base, ...cls, va: typedVa, from: "parameter", ...(aside ? { motorSetAside: aside } : {}) };
+  };
   const va = num(type, part, "load_va", "va", "load");
-  if (va !== null && va > 0) return { ...base, ...cls, va, from: "parameter" };
+  if (va !== null && va > 0) return typed(va);
   const w = num(type, part, "load_w", "watts", "input_w");
   if (w !== null && w > 0) {
     const pf = num(type, part, "power_factor");
-    return { ...base, ...cls, va: w / (pf !== null && pf > 0 && pf <= 1 ? pf : 1), from: "parameter" };
+    return typed(w / (pf !== null && pf > 0 && pf <= 1 ? pf : 1));
   }
-  const fromHp = motor(connector?.motorHp ?? num(type, part, "motor_hp", "hp"));
+  const fromHp = motor(listedHp());
   if (fromHp) return fromHp;
   const perAmp = volts !== null ? volts * (poles >= 3 ? Math.sqrt(3) : 1) : null;
   const mca = num(type, part, "mca");
@@ -164,4 +181,18 @@ export function electricalLoadOf(elements: Elements, link: ServiceLink | Pick<Se
   if (hp !== undefined) return { ...base, ...cls, va: 0, from: "none", unresolvedMotorHp: hp };
   const zero = ["load_va", "va", "load", "load_w", "watts", "input_w"].some((key) => (part.values[key] ?? type.definition.typeValues[key]) === 0);
   return { ...base, ...cls, va: 0, from: zero ? "parameter" : "none" };
+}
+
+/** Motors named one by one before the rest are counted. */
+const MOTORS_NAMED = 3;
+const whole = (n: number) => Math.round(n).toLocaleString("en-US");
+
+/** A short line for each motor whose typed load is counted instead of its horsepower, on these circuits. */
+export function motorsSetAsideNotes(links: readonly { readonly members: readonly MemberLoad[] }[]): string[] {
+  const motors = links.flatMap((l) => l.members).filter((m) => m.motorSetAside && !m.demolished);
+  const more = motors.length - MOTORS_NAMED;
+  return [
+    ...motors.slice(0, MOTORS_NAMED).flatMap(({ name, va, motorSetAside: m }) => (m ? [`${name} counts its typed load, ${whole(va)} VA, not ${m.va === undefined ? `its ${m.hp} hp, which gives no load here` : `the ${whole(m.va)} VA its ${m.hp} hp gives`}.`] : [])),
+    ...(more > 0 ? [`${more} more ${more === 1 ? "motor on this panel counts a typed load, not its" : "motors on this panel count a typed load, not their"} horsepower.`] : []),
+  ];
 }

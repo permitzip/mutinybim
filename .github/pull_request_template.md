@@ -2,6 +2,10 @@
 
 <!-- What a person using MutinyBIM will notice, in a few plain sentences. Link the issue: "Closes #123". -->
 
+<!-- For cross-discipline work, link the parent for context and close only the issue resolved here.
+     Identify the shared synthetic input, the expected invariant and the adverse case.
+     List the callers checked and any remaining gap under Evidence below. -->
+
 ## How it works
 
 <!-- The approach, for reviewers. Name the packages it touches. -->
@@ -28,5 +32,6 @@
 - [ ] No client, project, building or personal data, and no secrets.
 - [ ] No new dependency on closed-source or copyleft code; any new third-party notice is in `NOTICE`.
 - [ ] Messages and labels are in plain words that tell a person what to do next.
-- [ ] Feature PRs are wired into the Showcase project (`npm run demo`), unified with `@permitzip/bim-script` (`npm run docs`), and exercised locally against a running `bim-devserver` + local `mutinybim-mcp` server.
+- [ ] Features and user-facing fixes include headless API evidence above. A fresh client read the authorized inputs and results, matched the editor after a change and verified access limits.
+- [ ] Features and user-facing fixes are wired into the Showcase project (`npm run demo`), unified with `@permitzip/bim-script` (`npm run docs`), and exercised locally against a running `bim-devserver` + local `mutinybim-mcp` server.
 - [ ] If this adds or changes an engineering calculation, code rule or design default: the method or clause is cited, and a worked example is in the tests.

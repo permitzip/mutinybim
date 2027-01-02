@@ -38,6 +38,11 @@ RUN node --import tsx apps/mutinybim-web/src/build-starter-template.ts
 RUN node --import tsx --input-type=module -e 'import { packagePlanWorker } from "./apps/mutinybim-web/src/ifc-plan-package.ts"; await packagePlanWorker("apps/mutinybim-web/src");' \
   && chmod 0444 apps/mutinybim-web/src/ifc-plan-worker.mjs
 
+# Compile the proposal reader once. Each read still forks a fresh process.
+RUN node --import tsx --input-type=module -e 'import { packageLinkedReader } from "./apps/mutinybim-web/src/ifc-plan-package.ts"; await packageLinkedReader("apps/mutinybim-web/src");' \
+  && chmod 0444 apps/mutinybim-web/src/linked-read.mjs \
+  && node --check apps/mutinybim-web/src/linked-read.mjs
+
 # The script runner files, root-owned and read-only: the box runs only this copy.
 RUN node --import tsx packages/bim-script-runner/src/build.ts /usr/local/lib/mutinybim/script-runner \
   && chown -R root:root /usr/local/lib/mutinybim \
@@ -47,6 +52,12 @@ RUN node --import tsx packages/bim-script-runner/src/build.ts /usr/local/lib/mut
 RUN groupadd --system --gid 10001 mutinybim \
   && useradd --system --uid 10001 --gid 10001 mutinybim \
   && mkdir -p /data && chown mutinybim:mutinybim /data && chown -R mutinybim:mutinybim /app/editor-build
+
+# Warm tsx's per-user transform cache while building, before users reconnect.
+# Import the factory only. The server entry point needs live storage and secrets.
+# A cleared /tmp or expired cache falls back to ordinary compilation.
+RUN HOME=/tmp setpriv --reuid=10001 --regid=10001 --clear-groups -- \
+    node --import tsx --input-type=module -e 'await import("./apps/mutinybim-web/src/app.ts")'
 
 # The commit this image was built from (fly deploy --build-arg MUTINYBIM_BUILD=...), so the app and its
 # render machine (fly.render.toml, the same image with another command) refuse to work across builds.

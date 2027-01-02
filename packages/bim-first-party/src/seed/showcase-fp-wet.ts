@@ -5,11 +5,18 @@ import { measure } from "@permitzip/bim-units";
 import { fpSupplyCommand } from "../fp-supply";
 import { fpTeeCommand } from "../fp-tee";
 import { readTree } from "../fp-schedule";
+import { FP_BALANCED, FP_LOSSES } from "../fp-balanced";
+import { FP_MINIMUM_CASES } from "../fp-case-forms";
 import { FP_MINIMUM } from "../fp-minimum";
+import { FP_SYSTEMS_FORM } from "../fp-systems";
 
 // Keep the omitted-loss baseline intact. FP-603 is reserved for the standalone script.
-type WetSample = "fp602" | "fp604" | "fp607" | "fp609";
+type WetSample = "fp606" | "fp602" | "fp604" | "fp607" | "fp609";
 function sample(key: WetSample) {
+  if (key === "fp606") return {
+    x:361000, y:269000, system:{id:"ex-fp606",name:"Synthetic FP-606 tree",kind:"fire_protection_wet"},
+    sheetId:"sheet-fp606", groupId:"group-fp606", number:"FP-606", head:"T606", main:"t606-main", arm:"t606-arm",
+  } as const;
   const bodies = key === "fp607";
   const supplied = key === "fp609";
   const marked = key === "fp604" || supplied;
@@ -45,15 +52,16 @@ export function showcaseWetNetwork(key: WetSample = "fp602"): Command[] {
       {type:"connect_runs",a:{elementId:branch ? arm+"-s1" : main+"-s1",port:"end"},b:{elementId:id,port:"inlet"}},
     );
   }
-  if (key === "fp607") {
+  if (key === "fp607" || key === "fp606") {
+    const prefix = key === "fp606" ? "t606" : key;
     commands.push(
-      {type:"place_run_accessory",segmentId:main+"-s1",accessoryId:"fp607-valve",
+      {type:"place_run_accessory",segmentId:main+"-s1",accessoryId:prefix+"-valve",
         atMm:1000,family:"pipe.valve.study_gate",params:{valve_state:"open"}},
-      {type:"resize_stretch",idPrefix:"fp607-size",segmentIds:[arm+"-s1"],fromMm:500,toMm:1500,
+      {type:"resize_stretch",idPrefix:prefix+"-size",segmentIds:[arm+"-s1"],fromMm:500,toMm:1500,
         size:{shape:"pipe",nominalMm:19.05,material:"black_steel",spec:"sch40"},
         transition:{family:"pipe.water.reducer",params:{joint:"threaded"}}},
     );
-    for (const [fittingId,c] of [["fp607-valve",2],["fp607-size-f1",0.4],["fp607-size-f2",0.6]] as const)
+    for (const [fittingId,c] of [[prefix+"-valve",2],[prefix+"-size-f1",0.4],[prefix+"-size-f2",0.6]] as const)
       commands.push({type:"set_fitting_coefficient",fittingId,role:"body",c,by:"Synthetic V1",at:"2026-01-01T00:00:00Z"});
   }
   return commands;
@@ -89,7 +97,7 @@ export function showcaseWetSheet(model: ModelState, key: WetSample = "fp602"): C
       paragraphs:[
         {runs:[{text:"SYNTHETIC WET TREE AT SEED TIME  /  "+result.totalGpm.toFixed(3)+" gpm at "+result.entryPsi.toFixed(3)+" psi at entry",bold:true}]},
         {runs:[{text:"Governing outlet: "+heads+". Hazen-Williams C = 120. "+(losses.length ? "Authored tee losses included." : "Tee losses omitted.")+(supply ? " Synthetic entry supply comparison; no compliance assessment." : " No supply or compliance assessment.")}]},
-        ...(supply && supply.availablePsi !== null && supply.marginPsi !== null ? [{runs:[{text:supply.source+" / "+supply.staticPsi+" psi static; "+supply.residualPsi+" psi at "+supply.residualGpm+" gpm; "+supply.availablePsi.toFixed(3)+" psi available; "+supply.marginPsi.toFixed(3)+" psi margin. No extrapolation."}]}] : []),
+        ...(supply && supply.availablePsi !== null && supply.marginPsi !== null ? [{runs:[{text:supply.source+" / "+supply.staticPsi+" psi static; "+supply.residualPsi+" psi at "+supply.residualGpm+" gpm; "+supply.availablePsi.toFixed(3)+" psi available; "+supply.marginPsi.toFixed(3)+" psi margin. Q^"+supply.exponent+". No extrapolation."}]}] : []),
         ...bodies.map(b => ({ runs: [{ text: b.id+"  /  K = "+b.k+"  /  inlet "+(25.4*b.referenceIn).toFixed(3)+" mm  /  "+
           b.flowGpm.toFixed(3)+" gpm  /  "+(0.3048*b.velocityFps).toFixed(3)+" m/s  /  "+b.psi.toFixed(4)+" psi ("+(6.894757*b.psi).toFixed(3)+" kPa) loss" }] })),
         ...losses.map(l => ({ runs: [{ text: `${l.role.toUpperCase()}  /  ${l.runId}  /  ${l.source}  /  ${l.flowGpm.toFixed(3)} gpm  /  K = ${l.k} based on outgoing velocity  /  ${l.psi.toFixed(4)} psi loss` }] })),
@@ -105,4 +113,63 @@ export function showcaseWetMarker(model: ModelState): Command {
 /** Keep FP-605 reserved for its independent runnable script; FP-609 is default seed. */
 export function showcaseWetSupplyMarkers(model: ModelState, stage: "tee" | "supply"): Command {
   return commandSchema.parse(stage === "tee" ? fpTeeCommand(model, "fp609-arm-f1", 0.35, 1.25, "Synthetic T2") : fpSupplyCommand(model, "sys-fp609", { staticPsi: 45, residualPsi: 25, residualGpm: 60, source: "Synthetic S2" }));
+}
+
+export function showcaseReviewerMarkers(model: ModelState, stage: "tee" | "supply"): Command {
+  return commandSchema.parse(stage === "tee"
+    ? fpTeeCommand(model,"t606-arm-f1",0.35,1.25,"Synthetic T1")
+    : fpSupplyCommand(model,"ex-fp606",{staticPsi:35,residualPsi:18,residualGpm:50,source:"Synthetic S1"}));
+}
+
+export function showcaseReviewerSheet(model: ModelState): Command[] {
+  const { system, sheetId, groupId, number, head } = sample("fp606");
+  const { audit, rows } = readTree(model,system.id);
+  const { supplyCurve, fittings, teeLosses } = audit;
+  if (supplyCurve?.marginPsi == null || fittings?.length !== 3 || teeLosses?.length !== 2)
+    throw Error("FP-606 needs complete supply, fitting and tee evidence");
+  const ids = new Set([head+"-A",head+"-B",supplyCurve.id,...rows.map(r=>r.runId),
+    ...fittings.map(f=>f.id),...teeLosses.flatMap(t=>[t.id,t.markerId])]);
+  const commands: Command[] = [
+    {type:"create_group",groupId,name:"FP-606 wet tree",defaultVisibility:"hide"},
+    {type:"assign_elements_to_group",groupId,ids:[...ids]},
+    {type:"create_sheet",sheetId,number,name:"SYNTHETIC WET STUDY",discipline:"fire_protection",
+      group:"Fire protection",titleBlock:"ansi_b_mutinybim"},
+  ];
+  for (const [form,y] of [[FP_BALANCED,56],[FP_MINIMUM,126],[FP_LOSSES,196]] as const) {
+    const viewId = "fp606-"+form.kind;
+    commands.push(
+      {type:"create_view",viewId,name:"FP-606 "+form.label,viewType:"schedule",
+        props:{discipline:"fire_protection",formSchedule:{kind:form.kind,elementId:system.id,
+          template:builtinFormTemplate(form.kind),textSizeMm:2.5}}},
+      {type:"place_viewport",viewportId:"vp-"+viewId,sheetId,viewId,center:{x:176,y},title:"none"},
+    );
+  }
+  return commands;
+}
+
+/** FP-615: the FP-606 tree solved again with each sprinkler type one psi higher. */
+export function showcaseWetCasesSheet(): Command[] {
+  const { system } = sample("fp606");
+  const sheetId = "sheet-fp615", viewId = "fp615-cases";
+  return [
+    {type:"create_sheet",sheetId,number:"FP-615",name:"WET PRESSURE CASES",discipline:"fire_protection",
+      group:"Fire protection",titleBlock:"ansi_b_mutinybim"},
+    {type:"create_view",viewId,name:"FP-615 "+FP_MINIMUM_CASES.label,viewType:"schedule",
+      props:{discipline:"fire_protection",formSchedule:{kind:FP_MINIMUM_CASES.kind,elementId:system.id,
+        template:builtinFormTemplate(FP_MINIMUM_CASES.kind),textSizeMm:2.5}}},
+    {type:"place_viewport",viewportId:"vp-"+viewId,sheetId,viewId,center:{x:176,y:100},title:"none"},
+  ];
+}
+
+/** FP-616: every wet system in the Showcase, each solved alone. Those that can't be solved keep their row. */
+export function showcaseWetSystemsSheet(): Command[] {
+  const sheetId = "sheet-fp616", viewId = "fp616-systems";
+  return [
+    {type:"create_sheet",sheetId,number:"FP-616",name:"WET SYSTEMS",discipline:"fire_protection",
+      group:"Fire protection",titleBlock:"ansi_b_mutinybim"},
+    {type:"create_view",viewId,name:"FP-616 "+FP_SYSTEMS_FORM.label,viewType:"schedule",
+      props:{discipline:"fire_protection",formSchedule:{kind:FP_SYSTEMS_FORM.kind,
+        template:builtinFormTemplate(FP_SYSTEMS_FORM.kind),textSizeMm:2.5}}},
+    {type:"place_viewport",viewportId:"vp-"+viewId,sheetId,viewId,center:{x:165,y:100},title:"none"},
+  ];
 }

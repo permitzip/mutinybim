@@ -23,6 +23,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`cost.fromPricedDelta`](#costfrompriceddelta): Turn the change order lines cost.priceDelta priced into a digest-pinned PinnedCostReport (kind approved_budget or detail_estimate, as you say) for cost.checkReport and cost.reconcile.
 - [`cost.proForma`](#costproforma): A schematic development pro forma of the working model, one column per design phase (phaseCreated), 4D construction stage, building or the whole project: gross floor area by use from each floor's use tag (struct.occupancy, measured as cost.takeoff measures it), dwelling units (elements tagged development.unit_type) and parking stalls (development.parking_stalls or civil.stall_count) from the model when drawn, else from the inputs; then hard cost (per ft2/m2, per unit or per stall), soft cost, land, total development cost, gross potential rent, vacancy, EGI, opex, NOI, yield on cost, value at the cap rate, profit, margin and residual land value.
 - [`cost.cashFlow`](#costcashflow): Monthly development cash flow, optional construction loan, and unlevered / levered annualized IRR worked from the model's construction stage planned dates and one party's private pro forma, timing and loan assumptions.
+- [`cost.constructionEstimate`](#costconstructionestimate): Read the private installed amount, labor hours, materials, equipment, subcontract, indirects and markup by construction stage from cost.price.
 - [`cost.constructionSummary`](#costconstructionsummary): Group a priced takeoff by CSI division or UniFormat system for a construction cost discussion.
 - [`cost.constructionAllowances`](#costconstructionallowances): Extend private allowances by area or by one for lump sums.
 - [`cost.price`](#costprice): Price the working model's QTO quantities in-memory with one party's private CostSourceDef (supports Material, Crew Labor Hours, Equipment, Subcontract, Indirects & OH&P breakdowns).
@@ -31,6 +32,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`cost.caseworkRuns`](#costcaseworkruns): Total length of casework (cabinet) runs, in mm: pieces that stand end to end on one line with the same depth, height and base become one run, with their element ids in order.
 - [`cost.layerTakeoff`](#costlayertakeoff): Measure each material layer of the walls, slabs and roofs: areaM2 and volumes in m³ by material, layer function, thickness and element kind, with the source elementIds.
 - [`cost.catalogMatch`](#costcatalogmatch): Match the materials in the model's walls, slabs and roofs, and any other component ids you give (such as a paint recipe's products), to records of product catalogs you supply.
+- [`cost.purchasePacks`](#costpurchasepacks): How many whole boxes of counted parts to buy.
 - [`cost.layerPackages`](#costlayerpackages): Count the whole boards, boxes or rolls the material layers of walls, slabs and roofs take: gypsum board, sheathing, insulation board, or floor tile where the tile is a layer of the slab.
 - [`cost.finishAssembly`](#costfinishassembly): Works out a finish recipe with several materials on the walls, floors and ceilings you name: board, sheathing, membrane, cladding, tile, mortar, bead, sealant.
 - [`cost.runInsulation`](#costruninsulation): How much insulation the duct and pipe runs carry, read from each run's own wrap or liner.
@@ -1075,15 +1077,80 @@ export default defineScript({
 
 </details>
 
+## cost.constructionEstimate
+
+Read the private installed amount, labor hours, materials, equipment, subcontract, indirects and markup by construction stage from cost.price. Includes unresolved and unassigned work and the discussion summary. Money uses minor units. Read all elements to include stage dates. The hosted private-estimate script connects an active price book to the ribbon.
+
+```ts
+constructionEstimate(ctx: ScriptContext, priced: PricedTakeoff): ConstructionEstimate
+```
+
+Topics: cost of construction, 4D, 5D, labor hours, time and materials, construction stage
+
+Search phrases: construction estimate by stage, active estimate, live price, time and materials
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Supply private labor and material allowances in cents per square metre.
+import { cost, defineScript, documents } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {
+    labor: { type: "number", label: "Labor in cents per m²", default: 0, min: 0 },
+    material: { type: "number", label: "Materials in cents per m²", default: 0, min: 0 },
+  },
+  run(ctx, { labor, material }) {
+    // Synthetic data only. Save the object below as JSON for Add estimate → Load local price book.
+    // Never paste private files into a script sent to an agent or a server.
+    const sample = {
+      "name": "Sample door", "currency": "USD", "effectiveDate": "2026-01-01",
+      "rates": [{
+        "typeId": "type-door-studio", "measure": "qto.count", "per": "ea",
+        "unitRate": { "minor": 25000, "currency": "USD" },
+        "provenance": { "ownedBy": { "party": "local" }, "source": "Sample", "date": "2026-01-01" }
+      }]
+    };
+    const source = {
+      id: "demo", party: { kind: "estimator", id: "local", label: sample.name },
+      basis: "estimate", currency: sample.currency, effectiveDate: sample.effectiveDate,
+      visibility: { kind: "party_only" as const }, rates: () => sample.rates,
+    };
+    const priced = cost.price(ctx, source.id, source.party.id, { sources: [source] });
+    const estimate = cost.constructionEstimate(ctx, priced);
+    ctx.report("Sample door D104 on Showcase A-103", estimate.summary);
+    ctx.report("Private stage amounts and labor hours", estimate.stages);
+
+    // A separate allowance scenario. Never add it to the takeoff price.
+    const { grossArea, notMeasured } = documents.designMetrics(ctx);
+    const area = grossArea.total.value;
+    if (!area || notMeasured.count || !(labor + material)) {
+      ctx.report("Check scope and enter rates before pricing", { area, unmeasured: notMeasured.count });
+      return;
+    }
+    ctx.report("Preliminary allowances", cost.constructionAllowances("USD", area, [
+      { name: "Included work", labor, material, other: 0, unsplit: 0 },
+    ]));
+  },
+});
+```
+
+</details>
+
 ## cost.constructionSummary
 
-Group a priced takeoff by CSI division or UniFormat system for a construction cost discussion. Private codes roll up to Other work. Returns labor, material, other and unsplit minor units, missing groups and warnings. Private to the caller. Show only reviewed results in Meet.
+Group a priced takeoff by CSI division or UniFormat system for a construction cost discussion. Private codes roll up to Other work. Returns labor, material, other and unsplit minor units, missing groups and warnings. The construction-cost example prices a synthetic JSON book like the editor ribbon. Load private JSON directly in Add estimate to keep the file in your tab. Show only reviewed results in Meet.
 
 ```ts
 constructionSummary(priced: PricedTakeoff): ConstructionCostSummary
 ```
 
-Topics: cost of construction, trade breakdown, labor, materials, RFP, Meet
+Topics: cost of construction, trade breakdown, labor, materials, RFP, Meet, local price book, 5D ribbon
+
+Search phrases: local price book, private price book, construction cost ribbon, 5D ribbon, JSON price book, price by type, labor and materials, trade breakdown
 
 <details><summary>Example script</summary>
 
@@ -1144,6 +1211,27 @@ export default defineScript({
     material: { type: "number", label: "Materials in cents per m²", default: 0, min: 0 },
   },
   run(ctx, { labor, material }) {
+    // Synthetic data only. Save the object below as JSON for Add estimate → Load local price book.
+    // Never paste private files into a script sent to an agent or a server.
+    const sample = {
+      "name": "Sample door", "currency": "USD", "effectiveDate": "2026-01-01",
+      "rates": [{
+        "typeId": "type-door-studio", "measure": "qto.count", "per": "ea",
+        "unitRate": { "minor": 25000, "currency": "USD" },
+        "provenance": { "ownedBy": { "party": "local" }, "source": "Sample", "date": "2026-01-01" }
+      }]
+    };
+    const source = {
+      id: "demo", party: { kind: "estimator", id: "local", label: sample.name },
+      basis: "estimate", currency: sample.currency, effectiveDate: sample.effectiveDate,
+      visibility: { kind: "party_only" as const }, rates: () => sample.rates,
+    };
+    const priced = cost.price(ctx, source.id, source.party.id, { sources: [source] });
+    const estimate = cost.constructionEstimate(ctx, priced);
+    ctx.report("Sample door D104 on Showcase A-103", estimate.summary);
+    ctx.report("Private stage amounts and labor hours", estimate.stages);
+
+    // A separate allowance scenario. Never add it to the takeoff price.
     const { grossArea, notMeasured } = documents.designMetrics(ctx);
     const area = grossArea.total.value;
     if (!area || notMeasured.count || !(labor + material)) {
@@ -1539,6 +1627,54 @@ export default defineScript({
       },
     });
     ctx.label("Match a wall to a product list");
+  },
+});
+```
+
+</details>
+
+## cost.purchasePacks
+
+How many whole boxes of counted parts to buy. Give products with typeId, perPack and source. Optional spares and onHand are pieces. Uses the new work in schedule.billOfMaterials, adds spares, deducts stock and rounds up once per part type. Each row gives placed, shortfall, packs, ordered pieces, overage beyond spares and selectionState. Check generic products, allowances and instance options before buying. unordered lists bill type ids without a pack size. unused lists supplied ids absent from the bill. No prices or orders. Requires reads: { all: true }. For a live sheet use documents.placeCalcBlock(ctx, sheet, "architecture.purchase_packs", at, { subjectId: typeId, options: { perPack: 4, source: "Example carton" } }).
+
+```ts
+purchasePacks(ctx: ScriptContext, spec: PurchasePacksSpec): PurchasePackTakeoff
+```
+
+Topics: whole boxes, whole packs, pack size, hardware order, carton count, stock on hand, spares, part shortfall, packs to buy, fasteners, joist hangers, E-153
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** A synthetic count exercise. The clip and pack size are examples only. */
+import { building, cost, defineScript, documents, equipment, parts, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: { sheet: { type: "text", label: "Number of the new sheet", default: "Q-401", maxLength: 20 } },
+  run(ctx, params) {
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: units.mm(0) });
+    const typeId = ctx.id("clip");
+    const clip = parts.part("Fixing clip", { category: "generic", type: "Example clip" });
+    clip.box({ length: units.mm(40), width: units.mm(20), height: units.mm(4) });
+    clip.param("manufacturer", { label: "Manufacturer", value: "Example Hardware" });
+    clip.param("model_number", { label: "Model", value: "C-01" });
+    ctx.edit({ type: "save_part_types", types: [{ typeId, definition: clip.build() }] });
+    for (let i = 0; i < 9; i++) {
+      equipment.place(ctx, { level, type: typeId, at: { x: units.mm(i * 100), y: units.mm(0) }, mark: "C-" + (i + 1) });
+    }
+
+    // Nine clips plus two spares less one in stock leaves ten to buy. Three boxes of four leave two extra.
+    const options = { perPack: 4, source: "Example carton C-01", spares: 2, onHand: 1 };
+    const order = cost.purchasePacks(ctx, { products: [{ typeId, ...options }] });
+    ctx.report("Clips", order.rows);
+    const sheet = documents.sheet(ctx, { number: params.sheet, name: "CLIP QUANTITIES" });
+    documents.placeCalcBlock(ctx, sheet, "architecture.purchase_packs", { x: units.mm(20), y: units.mm(20) }, {
+      subjectId: typeId, title: "CLIPS FOR NEW WORK", options,
+    });
+    ctx.label("Whole packs for new work");
   },
 });
 ```

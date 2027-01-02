@@ -49,8 +49,7 @@ beforeAll(async () => {
   });
 }, 60_000);
 
-// A timeout or an assertion can leave a host waiting for input. Reap the
-// entire pair before the next test starts, even when its partner failed.
+// A timeout or an assertion can leave a host waiting for input. Reap it before the next test starts.
 const hosts: Host[] = [];
 afterEach(async () => {
   await Promise.all(hosts.splice(0).map(({ child, closed }) => {
@@ -124,13 +123,12 @@ function startHost(root: string, mode: "exit" | "throw" | "wait"): Host {
 }
 
 describe("runner temporary folders", () => {
-  // Two endings a test, so two hosts at a time: each loads the whole kit and starts script processes of its own. All six at once peaked at about 8 GB, two at 3 GB.
-  it.each([
-    ["exit", "throw"],
-    ["SIGTERM", "SIGINT"],
-    ["SIGHUP", "SIGKILL"],
-  ] as const)("a host process leaves no runner folder when it ends by %s or %s, after scripts that succeed, throw and time out", async (...endings) => {
-    const outcomes = await Promise.all(endings.map(async (ending) => {
+  // Each host builds a full kit and starts its own script processes. Racing two
+  // cold builds can exhaust the valid script's 1.5 s budget on a busy runner.
+  // The separate stale-folder test below exercises two live hosts together.
+  it.each(["exit", "throw", "SIGTERM", "SIGINT", "SIGHUP", "SIGKILL"] as const)(
+    "a host process leaves no runner folder when it ends by %s, after scripts that succeed, throw and time out",
+    async (ending) => {
       const root = freshRoot();
       const host = startHost(root, ending === "exit" || ending === "throw" ? ending : "wait");
       const first = await host.next();
@@ -141,13 +139,13 @@ describe("runner temporary folders", () => {
       else host.child.stdin.write("end\n");
       const ended = await host.closed;
       await eventually(() => runnerDirs(root).length === 0);
-      return [ending, { ended: ended.signal ?? ended.code, left: runnerDirs(root) }] as const;
-    }));
-    // Each host ended the way it was told to (the runner swallows no signal), and left nothing.
-    // Node on Windows maps SIGHUP to SIGKILL and preserves the other signals in this test.
-    const bySignal = (e: string) => (process.platform === "win32" && e === "SIGHUP" ? "SIGKILL" : e);
-    expect(Object.fromEntries(outcomes)).toEqual(Object.fromEntries(endings.map((e) => [e, { ended: e === "exit" ? 0 : e === "throw" ? 1 : bySignal(e), left: [] }])));
-  }, 60_000);
+      // Node on Windows maps SIGHUP to SIGKILL and preserves the other signals.
+      const signal = process.platform === "win32" && ending === "SIGHUP" ? "SIGKILL" : ending;
+      expect(ended.signal ?? ended.code).toBe(ending === "exit" ? 0 : ending === "throw" ? 1 : signal);
+      expect(runnerDirs(root)).toEqual([]);
+    },
+    60_000,
+  );
 
   it("runs that succeed, throw, time out or have their script process killed add no folder; dispose() removes the one", async () => {
     const root = freshRoot();

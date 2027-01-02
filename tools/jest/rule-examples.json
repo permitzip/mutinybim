@@ -1,4 +1,8 @@
 {
+  "packages/bim-pack-geotech/__tests__/geotech-pack.test.ts": [
+    "geotech.boring_name_shared",
+    "geotech.boring_not_placed"
+  ],
   "packages/bim-script/__tests__/linked-ifc-fixture-converter-834.test.ts": [
     "linked-copy-delta"
   ],
@@ -139,6 +143,7 @@
   ],
   "packages/bim-lint/__tests__/j9-connector-rules.test.ts": [
     "connector-end-type-mismatch",
+    "connector-misplaced",
     "connector-service-mismatch",
     "connector-shape-size-mismatch",
     "connector-touching-not-joined"
@@ -207,6 +212,7 @@
     "not-fed",
     "open-validation-issue",
     "part-draws-nothing",
+    "part-formula-fails",
     "struct.beam_section_unresolved",
     "system-without-terminals",
     "title-field-not-printing",
@@ -265,6 +271,9 @@
     "architecture.stair_headroom",
     "architecture.stair_riser_tread",
     "architecture.stair_width"
+  ],
+  "packages/bim-pack-architecture/__tests__/stair-blocked.test.ts": [
+    "architecture.stair_blocked"
   ],
   "packages/bim-pack-architecture/__tests__/continuous-surface-split.test.ts": [
     "architecture.continuous_surface_split"
@@ -428,6 +437,9 @@
   "packages/bim-pack-plumbing/__tests__/issue-1128-venting-scans-once.test.ts": [
     "unvented-fixture-trap"
   ],
+  "packages/bim-pack-plumbing/__tests__/large-drain-slope.test.ts": [
+    "large-drain-flat-slope"
+  ],
   "packages/bim-pack-plumbing/__tests__/p12-394-dfu-over-180.test.ts": [
     "drain-over-drainage-units"
   ],
@@ -466,6 +478,9 @@
   ],
   "packages/bim-pack-structural/__tests__/c5x-two-bay-frame.test.ts": [
     "struct.footing_unsupported"
+  ],
+  "packages/bim-pack-structural/__tests__/cfs-building-kit.test.ts": [
+    "struct.cfs_wall_path_loads"
   ],
   "packages/bim-pack-structural/__tests__/cfs-floor-framing.test.ts": [
     "struct.cfs_deck_clash"

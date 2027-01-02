@@ -77,7 +77,7 @@ export interface FireMainSegmentSpec {
   readonly fittings?: readonly FireFittingSpec[];
   /** Explicit additional flow (gpm) entering at the start of this segment. */
   readonly added_flow_gpm?: number;
-  /** Additional equivalent branch lines balanced via `count * K_branch * sqrt(P)` at this junction. */
+  /** Equivalent branch lines solved head by head at the pressure at this junction. */
   readonly add_equivalent_branch_lines?: number;
   /** Mark the riser segment to inject `inside_hose_gpm` so inside hose friction flows through riser and underground. */
   readonly add_inside_hose?: boolean;
@@ -156,6 +156,7 @@ export interface FireHydraulicsSegmentOutput {
 }
 
 export interface FireHydraulicsSupplyOutput {
+  readonly exponent: 1.85;
   readonly staticPsi: number;
   readonly residualPsi: number;
   readonly testFlowGpm: number;
@@ -168,14 +169,16 @@ export interface FireHydraulicsSupplyOutput {
   readonly marginPsi: number;
   readonly safetyMarginPsi: number;
   readonly utilization: number | null;
-  readonly status: "PASS" | "FAIL";
+  /** UNVERIFIED when the margin holds only by extrapolating past testFlowGpm. */
+  readonly status: "PASS" | "FAIL" | "UNVERIFIED";
   readonly extrapolated: boolean;
   readonly source: string;
 }
 
 export interface FireHydraulicsResult {
   readonly runKey: string;
-  readonly status: "PASS" | "FAIL";
+  /** PASS only when the supply margin passes and every head, on the remote branch and on added equivalent branch lines, gets its design density and minimum pressure; `supply.status` is the supply margin alone. */
+  readonly status: FireHydraulicsSupplyOutput["status"];
   readonly remoteHeadPressurePsi: number;
   readonly remoteHeadFlowGpm: number;
   readonly branchFlowGpm: number;
@@ -334,6 +337,7 @@ function validateFireHydraulicsOptions(spec: FireHydraulicsSpec, helper: string)
 }
 
 interface RawFireHydraulicsDetail {
+  readonly status: FireHydraulicsSupplyOutput["status"];
   readonly remoteHead: { readonly pressurePsi: number; readonly flowGpm: number };
   readonly branchSummary: { readonly branchFlowGpm: number; readonly crossMainPressurePsi: number; readonly branchKFactor: number };
   readonly heads: readonly FireHydraulicsHeadOutput[];
@@ -368,7 +372,7 @@ export function fireHydraulics(ctx: ScriptContext, spec: FireHydraulicsSpec): Fi
   }
   return {
     runKey: outcome.run.runKey,
-    status: detail.supply.status,
+    status: detail.status,
     remoteHeadPressurePsi: round(detail.remoteHead.pressurePsi, 3),
     remoteHeadFlowGpm: round(detail.remoteHead.flowGpm, 3),
     branchFlowGpm: round(detail.branchSummary.branchFlowGpm, 3),

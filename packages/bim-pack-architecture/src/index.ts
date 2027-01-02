@@ -48,6 +48,7 @@ export { curtainWallPanels, type CurtainWallBars, type CurtainWallPanel, type Cu
 export { GROUPED_FINDINGS_SHEET, GROUPED_FINDINGS_SHEET_ID, groupedFindingsSheetSpec } from "./grouped-findings-sheet";
 export { BCF_CLASH_TOPICS_SHEET, BCF_CLASH_TOPICS_SHEET_ID, bcfClashTopicsSheetSpec } from "./bcf-clash-topics-sheet";
 export { CATALOG_MATCH_SHEET, CATALOG_MATCH_SHEET_ID, catalogMatchSheetSpec } from "./catalog-match-sheet";
+export { PURCHASE_PACKS_SHEET, PURCHASE_PACKS_SHEET_ID, purchasePacksSheetSpec } from "./purchase-packs-sheet";
 export { LAYER_PACKAGES_SHEET, LAYER_PACKAGES_SHEET_ID, layerPackagesSheetSpec } from "./layer-packages-sheet";
 export { OPTION_VS_BASE_SHEET, OPTION_VS_BASE_SHEET_ID, OPTION_VS_BASE_KEYS, optionVsBaseSheetOptions, optionVsBaseSheetSpec, type OptionVsBaseOption } from "./option-vs-base-sheet";
 export { RATING_SWAP_SHEET, RATING_SWAP_SHEET_ID, ratingSwapSheetSpec } from "./rating-swap-sheet";
@@ -58,7 +59,7 @@ export * from "./countertop";
 export * from "./countertop-sheet";
 export {
   BUILDING_CODE_CHECKS, CODE_EDITION, GARAGE_CLEAR_HEIGHT_RULE, GARAGE_OPENNESS_RULE, GARAGE_VEHICLE_BARRIER_RULE, GUARD_HEIGHT_RULE,
-  STAIR_FLIGHT_RISE_RULE, STAIR_HEADROOM_RULE, STAIR_LANDING_RULE, STAIR_RISER_TREAD_RULE, STAIR_WIDTH_RULE, isVehicleSlab, scanEdge, scanEdgeStations, tierOpenness, vehicleDeckGroups,
+  NO_SECTION, STAIR_BLOCKED_RULE, STAIR_FLIGHT_RISE_RULE, STAIR_HEADROOM_RULE, STAIR_LANDING_RULE, STAIR_RISER_TREAD_RULE, STAIR_WIDTH_RULE, isVehicleSlab, scanEdge, scanEdgeStations, tierOpenness, vehicleDeckGroups,
   type BuildingCodeCheck, type CodeCheckItem, type CodeMarker, type CodeParams, type CodeStatus, type EdgeScan, type EdgeSpec, type EdgeStation, type TierOpenness,
 } from "./building-code";
 export { LAYER_THICKNESS_RULE, layerThicknessRule } from "./layer-thickness-rule";
@@ -103,7 +104,7 @@ export { isCurtainWall } from "./curtain-wall";
 export { doorLeafSizeProblem, doorLeafSizes, hasLeafSizes, LEAF_SIZE_KEYS, leafDoorOf, leafSizeProblem, type LeafSize } from "./leaf-sizes";
 export { mullionValues, type MullionSettings } from "./mullions";
 export { encodeGlazingDividers, leafSizes, readGlazingDividers, type GlazingDividers, type LeafDoor, type LeafSizes } from "./glazing-dividers";
-export { ARCHITECTURE_PARAMETER_SET, BOTTOM_RAIL_KEY, GLAZED_LEAF_KEY, GLAZING_DIVIDERS_KEY, DOOR_HANDINGS, DOOR_HANDING_KEY, DOOR_OPERATIONS, DOOR_POCKET_KEY, DOOR_SWING_DIRECTIONS, DOOR_SWING_KEY, RAILING_STYLES, ROOM_BOUNDING_KEY, SMOKE_BARRIER_KEY, STILE_KEY, WINDOW_PARTITIONING, WINDOW_PARTITIONING_KEY } from "./parameters";
+export { ARCHITECTURE_PARAMETER_SET, BOTTOM_RAIL_KEY, GLAZED_LEAF_KEY, GLAZING_DIVIDERS_KEY, DOOR_HANDINGS, DOOR_HANDING_KEY, DOOR_OPERATIONS, DOOR_POCKET_KEY, DOOR_SWING_DIRECTIONS, DOOR_SWING_KEY, RAILING_STYLES, ROOM_BOUNDING_KEY, SMOKE_BARRIER_KEY, STILE_KEY, WINDOW_OPERATION_KEY, WINDOW_PARTITIONING, WINDOW_PARTITIONING_KEY } from "./parameters";
 export { sectionalDoorCommands } from "./sectional-placement";
 export { SECTIONAL_TRACK, newCasedOpeningValues } from "./opening-dimensions";
 export { POCKET_OPERATIONS, ARCHITECTURE_PLAN_GRAPHICS, CASED_OPENING_PLAN_GRAPHICS, DOOR_PLAN_GRAPHICS, WINDOW_PLAN_GRAPHICS, DOOR_OPERATION_KEY, doorLeafSweeps, type DoorLeafSweep, flipDoorOperation, hasGlazedLeaf, isPocketDoor, resolveDoorHanding, resolveDoorOperation, resolveDoorSide } from "./graphics";

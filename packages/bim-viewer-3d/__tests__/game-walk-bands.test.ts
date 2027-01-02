@@ -64,7 +64,7 @@ describe("foot-relative horizontal collision (#1508)", () => {
     try {
       window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyW" }));
       if (sprint) window.dispatchEvent(new KeyboardEvent("keydown", { code: "ShiftLeft" }));
-      for (let i = 0; i < fps / 2; i++) controller.step(1 / fps);
+      for (let i = 0; i < fps; i++) controller.step(1 / fps);
       expect(camera.position.z).toBeLessThan(-minTravel);
       expect(camera.position.y).toBeLessThan(eye.y - camera.position.z / 12);
       window.dispatchEvent(new KeyboardEvent("keyup", { code: "KeyW" }));
@@ -93,7 +93,7 @@ describe("foot-relative horizontal collision (#1508)", () => {
       controller.start(camera, null, () => []);
       window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyW" }));
       for (let i = 0; i < 6; i++) controller.step(1 / 60);
-      expect(slow).toBeLessThan(-0.19);
+      expect(slow).toBeLessThan(-0.095);
       expect(slow).toBeCloseTo(camera.position.z, 9);
     } finally {
       controller.stop();
@@ -162,7 +162,7 @@ function walk(top: number, resolveHorizontal?: HorizontalResolver, fps = 60) {
   try {
     window.dispatchEvent(new KeyboardEvent("keydown", { code: "KeyW" }));
     controller.setCrouch(true);
-    for (let i = 0; i < fps; i++) controller.step(1 / fps);
+    for (let i = 0; i < 2 * fps; i++) controller.step(1 / fps);
     return camera.position.z;
   } finally {
     controller.stop();

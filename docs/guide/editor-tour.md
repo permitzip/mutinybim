@@ -289,6 +289,10 @@ left sidebar shows the route settings:
 - **Level** and **Height (ft)**.
 - For pipe, **Slope** and which way it **Falls**: **Toward the main**,
   **Down as drawn** or **Up as drawn**.
+- **Rises and drops**: straight up or down, or on a slope such as **45°**
+  where the pipe has bends for it. It applies to a height change you draw and
+  to the drop a sloped drain adds to meet a lower end. A 45° turn in plan is
+  drawn with your clicks instead.
 - **Inherit from a pipe or part** takes the height, size, system and slope
   of what you click.
 
@@ -438,7 +442,8 @@ The **Sheets** tab has:
   filled in once and printed on every sheet.
 - **Print set**: the whole set to one PDF, a page per sheet, at scale.
 - **Issue set**: checks the set against its last print, adds the revision
-  row and issues it.
+  row and issues it. If the model check finds errors, or couldn't finish,
+  tick its box to issue anyway.
 - **Export IFC**: the saved model as an IFC 4.3 file for other BIM and
   coordination software.
 

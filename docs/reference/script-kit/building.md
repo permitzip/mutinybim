@@ -68,6 +68,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.alignWall`](#buildingalignwall): Moves an existing structural wall across its footing: `align` center, left or right (that face flush with the footing's edge), or `offset`, any distance from the footing's centerline (positive to the left of the footing's direction, negative to the right) that keeps the whole wall over the footing.
 - [`building.setWallSupport`](#buildingsetwallsupport): Stands an existing wall on a footing, or frees it. `footing` is the footing's id, or `null` to free the wall: it stays exactly where it is and records no footing. `associative` (default true) sets the base to the footing's top and keeps following it; `false` keeps the wall's elevation and only records the footing.
 - [`building.scanLinks`](#buildingscanlinks): The point clouds the host links to the model, without their points: link id, label, the file's `sha384:` digest and LAS version, the `units` and `basis` (placement) the person stated when linking it, any coordinate system records the file carries (cited with the WKT text, never interpreted: no unit, datum or transformation is read from them), `synthetic` for a made-up demo cloud, the file's point count and the run's sample size and spacing.
+- [`building.scanOverlay`](#buildingscanoverlay): Reads a linked point cloud for a 3D overlay as flat x, y, z triples in `pointsMm`, in model millimetres.
 - [`building.scanSlice`](#buildingscanslice): A horizontal cut through a linked point cloud's sample: the points within half of `thickness` (default 50 mm, at most 2 m) of `at`, measured above `level` when given, else above the model's zero.
 - [`building.fitWalls`](#buildingfitwalls): Straight wall candidates fitted to a `building.scanSlice` cut, longest first.
 - [`building.fitHorizontalPlanes`](#buildingfithorizontalplanes): Candidate floor, ceiling and horizontal slab planes fitted from a linked point cloud, sorted by `elevationMm` ascending.
@@ -137,7 +138,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.storeyWallFacePartCopy`](#buildingstoreywallfacepartcopy): Review one type-default native wall-face part, optionally with its dedicated single-device electrical branch, on a selected wall on another storey.
 - [`building.compareWallAlternatives`](#buildingcomparewallalternatives): Read-only comparison of selected wall centreline lengths after two proposed native edits (move_line_end, move_wall, create_elements or delete_elements).
 - [`building.resizeOpening`](#buildingresizeopening): Resize a door, window or opening in place.
-- [`building.moveOpening`](#buildingmoveopening): Slide a hosted door or window along its host wall by a plan delta (without moving the host wall).
+- [`building.moveOpening`](#buildingmoveopening): Slide a door, window or plain opening along its host wall by a plan delta (without moving the host wall).
 - [`building.setWallEndAttachment`](#buildingsetwallendattachment): Record the end or side face of another straight wall that this straight wall end should meet.
 - [`building.moveWallEnd`](#buildingmovewallend): Stretch or move one end of a wall (`"start" | "end"`) to a plan point, carrying joined corners unless `disjoin: true`.
 - [`building.materials`](#buildingmaterials): List every material registered in the active add-ons (`kernel.material`), with visual poché and building-envelope thermal-mass properties (`thermalConductivityWPerMK`, `densityKgPerM3`, `specificHeatJPerKgK`, `shgc`).
@@ -203,7 +204,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.creationPhaseReview`](#buildingcreationphasereview): Preview setting Built in (the phase an element is created in) on a mixed selection.
 - [`building.demolitionPhaseReview`](#buildingdemolitionphasereview): Preview setting Demolished in on a mixed selection, or clearing it with phase: null.
 - [`building.bulkParameterReview`](#buildingbulkparameterreview): Preview setting one registered instance field (an acoustic rating, is external, a door's swing) on a mixed selection of up to 64 ids, or clearing each record's own value with value: null.
-- [`building.spaceInWalls`](#buildingspaceinwalls): A room found from the walls around a point: the kernel traces the enclosure and refuses an open room in words; returns the space's id.
+- [`building.spaceInWalls`](#buildingspaceinwalls): A room found from the walls around a point: the kernel traces the enclosure and refuses an open room, or a point inside a wall, in words; returns the space's id.
 - [`building.wallGapRepairPreview`](#buildingwallgaprepairpreview): Finds one short straight wall-end extension that closes the room around the picked point, or explains why it cannot suggest one.
 - [`building.hostReview`](#buildinghostreview): Is what is mounted on a wall, slab, roof or another part still on it after edits?
 - [`building.reviewHostedFinish`](#buildingreviewhostedfinish): Review a strictly interior flat rectangular cloud finish in an exact saved native space, under one uncut native rectangular slab on the next story.
@@ -226,6 +227,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`building.siteCrs`](#buildingsitecrs): Reads the project site's projected CRS, horizontal/vertical datum, grid scale factor, and benchmarks (`null` when unset).
 - [`building.reviewSurveyControl`](#buildingreviewsurveycontrol): Checks a received survey control list (CSV text, header `id,easting,northing,elevation`, optionally `,unit` per row) against the site's saved benchmarks and, optionally, placed part insertion points (`parts`: part ids/marks or `{ partId, pointId }`).
 - [`building.addSurveyBenchmark`](#buildingaddsurveybenchmark): Stages one site benchmark from a `new_point` row of `building.reviewSurveyControl`, through the normal preview and approval.
+- [`building.compareBenchmarksWithTerrain`](#buildingcomparebenchmarkswithterrain): Read a terrain surface (such as one from `rendering.importSiteDemGrid`) at each saved site benchmark and report how far apart they are.
 - [`building.surfaceElevation`](#buildingsurfaceelevation): Samples elevation and slope at plan coordinates `(x, y)` on registered terrain/grading surfaces (`null` outside coverage).
 - [`building.room`](#buildingroom): Draw a room on a level for schedules, receptacle spacing and circuit templates.
 - [`building.editRoom`](#buildingeditroom): Changes an existing room's `number`, `name`, or both in place (`edit_room`).
@@ -2489,13 +2491,13 @@ export default defineScript({
 
 ## building.annotateDeck
 
-Turns structural decks and sets what their tag says: `spanDirectionDeg` (0 runs left to right on the plan, 90 up it; the symbol's lines and the load path both follow it), `profile` (`1.5B`), `gauge` (`22`), `deckType` (`TYPE "B"`), `reference` (the sheet its general notes are on) and `instructions`; and the entered `selfWeightPsf`, `superimposedDeadPsf`, `allowableLoadPsf`, `maxSpan` and `capacitySource`. `null` clears one. A bare steel roof deck shows a blank line until described. A bare steel floor deck needs a profile, gauge, type or instruction before its note prints. Concrete and layered assemblies keep the deck fields without printing the bare steel note. The span direction still governs load transfer.
+Turns structural decks and sets what their tag says: `spanDirectionDeg` (0 runs left to right on the plan, 90 up it; the symbol's lines and the load path both follow it), `profile` (`1.5B`), `gauge` (`22`), `deckType` (`TYPE "B"`), `reference` (the sheet its general notes are on) and `instructions`; and the entered `selfWeightPsf`, `superimposedDeadPsf`, `allowableLoadPsf`, `maxSpan` and `capacitySource`. `null` clears one. A bare steel roof deck shows a blank line until described. A bare steel floor deck needs a profile, gauge, type or instruction before its note prints. Concrete and layered assemblies keep the deck fields without printing the bare steel note. The span direction still governs load transfer. An ordinary slab is refused. `as` says what it is: `slab_on_deck` for concrete on metal deck, which stays a slab with its material and bars and prints one note for both, or `roof_deck` or `floor_deck` for bare steel deck, which changes its class. A slab whose material, layers, bars or thickness say concrete can't be bare deck. Its id, outline, thickness and values are kept. No strength is claimed.
 
 ```ts
 annotateDeck(ctx: ScriptContext, deckIds: string | readonly string[], spec: DeckAnnotationSpec): void
 ```
 
-Topics: annotate deck, deck tag, deck direction, rotate deck, deck span, horizontal, vertical, metal deck, roof deck, 1.5B, 3PLN, Vulcraft, gauge, struct.deck_profile, structure
+Topics: annotate deck, slab on deck, slab on metal deck, composite slab, not a structural deck, annotate slab as deck, deck tag, deck direction, rotate deck, deck span, horizontal, vertical, metal deck, roof deck, 1.5B, 3PLN, Vulcraft, gauge, struct.deck_profile, structure
 
 <details><summary>Example script</summary>
 
@@ -3070,6 +3072,48 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     ctx.report("Linked scans", building.scanLinks(ctx).map((s) => ({ link: s.link, units: s.units, basis: s.basis.kind, crs: s.crs.wkt ?? "none cited", points: s.pointCount, sample: s.samplePoints })));
+  },
+});
+```
+
+</details>
+
+## building.scanOverlay
+
+Reads a linked point cloud for a 3D overlay as flat x, y, z triples in `pointsMm`, in model millimetres. The host has already applied the stated units and placement. Use `boundsMm` to check its position. Includes the same metadata as `building.scanLinks` and the same bounded sample (up to 60,000 points) used by `building.scanSlice`. Declare `reads: { pointClouds: true }` or the link ids. Read only. The script gets no file path and creates no model elements.
+
+```ts
+scanOverlay(ctx: ScriptContext, spec: { readonly link: string }): ScanOverlay
+```
+
+Topics: point cloud, scan overlay, 3D point cloud, LAS, model coordinates, existing conditions
+
+Search phrases: point cloud viewer, show scan in 3D, registered scan, read point cloud XYZ, LAS overlay
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+// Check the synthetic room scan against the model coordinates on G-928.
+import { building, defineScript } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { pointClouds: ["showcase-scan"] },
+  parameters: {},
+  run(ctx) {
+    const [scan] = building.scanLinks(ctx);
+    if (!scan) {
+      ctx.report("3D scan overlay", "The synthetic showcase-scan link is unavailable for this run.");
+      return;
+    }
+    const overlay = building.scanOverlay(ctx, { link: scan.link });
+    // The host applied the placement. Report a small check instead of printing the full sample.
+    ctx.report("3D scan overlay", {
+      link: overlay.link, synthetic: overlay.synthetic, sourceUnits: overlay.units,
+      sourcePoints: overlay.pointCount, samplePoints: overlay.samplePoints,
+      boundsMm: overlay.boundsMm, firstPointMm: overlay.pointsMm.slice(0, 3),
+    });
   },
 });
 ```
@@ -6452,7 +6496,7 @@ export default defineScript({
 
 ## building.sunHours
 
-Counts the hours of direct sun a place gets on one day: a point on a level, or a slab, room or outlined zone sampled on a grid. The sun comes from the site's own location, time zone and true north, and it refuses when the site has no location (set it with building.setSiteLocation). Walls, columns, slabs, ceilings and roofs in the model cast shade, and sun through a window counts and is also given on its own. Each place gets its hours, the least and most over an area, and the times it is in the sun. from and to narrow the count, such as 09:00 to 15:00. Clock times are standard time, with no daylight saving. The sun's place is within about half a degree. On its own it counts shade from the building alone. Give context to add ground (a surface id), trees (site plants with a stored height and mature spread, each taken as solid) and neighbors (true for the surrounding buildings kept with the site, or your own list with a source for each). context in the answer then names each thing counted with its source, and notAssessed what couldn't be used and why. Count without context and with one part at a time to see what each does. notCounted says what still casts no shade: linked models, furniture and stairs, whatever you didn't turn on, and a pitched roof is taken as flat. It is a clear day's geometry. For light inside a room under a sky use building.daylight, and for heat use the thermal tools. It is no test against a planning or solar access rule: compare the hours with the rule you have. For a live sheet: documents.placeCalcBlock(ctx, sheet, "architecture.sun_hours", at, { options: { date: "2027-12-21", over: slabId } }). Set reads: { all: true }.
+Counts the hours of direct sun a place gets on one day: a point on a level, or a slab, room or outlined zone sampled on a grid. The sun comes from the site's own location, time zone and true north, and it refuses when the site has no location (set it with building.setSiteLocation). Walls, columns, slabs, ceilings and roofs in the model cast shade, and sun through a window counts and is also given on its own. Each place gets its hours, the least and most over an area, and the times it is in the sun. from and to narrow the count, such as 09:00 to 15:00. Clock times are standard time, with no daylight saving. The sun's place is within about half a degree. On its own it counts shade from the building alone. Give context to add ground (a surface id), trees (site plants with a stored height and mature spread, each taken as solid) and neighbors (true for the surrounding buildings kept with the site, or your own list with a source for each). context in the answer then names each thing counted with its source, and notAssessed what couldn't be used and why. Count without context and with one part at a time to see what each does. notCounted says what still casts no shade: linked models, furniture and stairs, whatever you didn't turn on, and unreadable roof faces. It names up to ten roofs in each group, fully or partly omitted. Readable faces shade with their own slopes. It is a clear day's geometry. For light inside a room under a sky use building.daylight, and for heat use the thermal tools. It is no test against a planning or solar access rule: compare the hours with the rule you have. For a live sheet: documents.placeCalcBlock(ctx, sheet, "architecture.sun_hours", at, { options: { date: "2027-12-21", over: slabId } }). Set reads: { all: true }.
 
 ```ts
 sunHours(ctx: ScriptContext, spec: SunHoursSpec): SunHoursResult
@@ -6765,7 +6809,7 @@ export default defineScript({
 
 ## building.moveWall
 
-Move a wall by a plan delta, carrying joined walls and collinear slab/ceiling/roof edges unless `disjoin: true`. Doors and windows in the moved wall keep their distance from its start. Those in a joined wall that gets longer or shorter along its own line keep their place in plan, and the move is refused if one would no longer fit; in a joined wall that turns they keep their distance from its start. See move-wall-beside-door.
+Move a wall by a plan delta, carrying joined walls and collinear slab/ceiling/roof edges unless `disjoin: true`. Refused if a slab or ceiling outline would then cross itself. Doors and windows in the moved wall keep their distance from its start. Those in a joined wall that gets longer or shorter along its own line keep their place in plan, and the move is refused if one would no longer fit; in a joined wall that turns they keep their distance from its start. See move-wall-beside-door.
 
 ```ts
 moveWall(ctx: ScriptContext, wallId: string, delta: PlanPoint, opts?: { readonly disjoin?: boolean }): void
@@ -6851,10 +6895,10 @@ export default defineScript({
 
 ## building.resizeOpening
 
-Resize a door, window or opening in place. Keep the centre and sill. For round openings give the diameter twice.
+Resize a door, window or opening in place. Keep the centre and sill. For round openings give the diameter twice. A plain opening may grow into others in its wall when `combineWith` names them (an id or ids): each keeps its own record and the wall is cut once (example `combine-openings`).
 
 ```ts
-resizeOpening(ctx: ScriptContext, openingId: string, size: { readonly width?: Measure; readonly height?: Measure }): void
+resizeOpening(ctx: ScriptContext, openingId: string, size: { readonly width?: Measure; readonly height?: Measure; readonly combineWith?: string | readonly string[] }): void
 ```
 
 Topics: set_opening_size, resize opening, architecture
@@ -6881,7 +6925,7 @@ export default defineScript({
 
 ## building.moveOpening
 
-Slide a hosted door or window along its host wall by a plan delta (without moving the host wall).
+Slide a door, window or plain opening along its host wall by a plan delta (without moving the host wall). A plain opening can go right up to either end. A door or window stops 50 mm short, unless it is asked to land exactly at the end or already stood nearer.
 
 ```ts
 moveOpening(ctx: ScriptContext, openingId: string, delta: PlanPoint): void
@@ -8114,13 +8158,13 @@ export default defineScript({
 
 ## building.wallOpening
 
-A plain opening in a wall that nothing fills (a sleeve or framed hole for a pipe or duct), its centre `along` the wall from its start and its bottom `sill` above the wall's base, or above its level with `sillFrom: "level"`; a straight duct, pipe or conduit whose whole section passes through it, or ends inside it at a louver or wall cap, is listed as a `penetration`, not a `clash-hard`, and a part seated in it (a packaged unit's wall plenum in a louver opening, a wall cap's or intake hood's sleeve, a sidewall register's boot) meets no wall, whatever stands outside the wall's faces (a cap's hood, a register's face) being left out; a run or part that clips its rim is still a `clash-hard` that says the opening is too small or off-centre (example `duct-through-wall-opening`). Cut as a beam pocket, a girder or column passing through it meets no wall in `struct.member_clash`, and one too big for it still clashes (example `beam-pocket-check`). **`pastTop: true` lets it run past the wall's top**, for a sleeve centred on the wall's head: its size and place stay as given and only the wall that is there is cut. Its bottom still has to be in the wall, the answer says the top edge is cut, and `envelope-opening-past-top` keeps that as a warning. **`combine: "name"` lets openings that share the name overlap** (a sleeve that breaks into a louver opening): each keeps its own id, size and mark, and the wall is cut once. One that would lie wholly inside another is refused. For openings already in the wall, set the same two on them: `ctx.edit({ type: "set_element_values", elementIds: [id], values: { "opening.combine": "name" } })`, or `"opening.past_top": true`. Example `wall-head-sleeve`. It can run the full width of a wall over a door's head. Where a door or window is, it is refused, because it would cut away the wall that holds it, and the answer says where it does fit. To run a pocket past a door, cut `building.wallRecess` around the whole of it (example `door-in-recess`). To outdoors with nothing in it, it is not glass: the loads count it as wall, and `building.envelopeAudit` names it. Use `diameter` for a round bore or `width` and `height` for a rectangle. Returns its id.
+A plain opening in a wall that nothing fills (a sleeve or framed hole for a pipe or duct), its centre `along` the wall from its start and its bottom `sill` above the wall's base, or above its level with `sillFrom: "level"`; a straight duct, pipe or conduit whose whole section passes through it, or ends inside it at a louver or wall cap, is listed as a `penetration`, not a `clash-hard`, and a part seated in it (a packaged unit's wall plenum in a louver opening, a wall cap's or intake hood's sleeve, a sidewall register's boot) meets no wall, whatever stands outside the wall's faces (a cap's hood, a register's face) being left out; a run or part that clips its rim is still a `clash-hard` that says the opening is too small or off-centre (example `duct-through-wall-opening`). Cut as a beam pocket, a girder or column passing through it meets no wall in `struct.member_clash`, and one too big for it still clashes (example `beam-pocket-check`). **`pastTop: true` lets it run past the wall's top**, for a sleeve centred on the wall's head: its size and place stay as given and only the wall that is there is cut. Its bottom still has to be in the wall, the answer says the top edge is cut, and `envelope-opening-past-top` keeps that as a warning. **`combine: "name"` lets openings that share the name overlap** (a sleeve that breaks into a louver opening): each keeps its own id, size and mark, and the wall is cut once. One that would lie wholly inside another is refused. **To run into an opening that is already there, such as after the wall was raised, name it: `combineWith: id` (or ids)** gives it the shared name and changes nothing else about it; a door, a window, one in another wall, one this doesn't reach or one either would cover whole is refused with nothing changed (example `combine-openings`). For the rest already in the wall, set the same two on them: `ctx.edit({ type: "set_element_values", elementIds: [id], values: { "opening.combine": "name" } })`, or `"opening.past_top": true`. Example `wall-head-sleeve`. It can run the full width of a wall over a door's head. Where a door or window is, it is refused, because it would cut away the wall that holds it, and the answer says where it does fit. To run a pocket past a door, cut `building.wallRecess` around the whole of it (example `door-in-recess`). To outdoors with nothing in it, it is not glass: the loads count it as wall, and `building.envelopeAudit` names it. Use `diameter` for a round bore or `width` and `height` for a rectangle. Returns its id. A jamb may lie right on either end of the wall (example `openings-at-wall-ends`); past the end by more than 0.5 mm is refused.
 
 ```ts
 wallOpening(ctx: ScriptContext, spec: WallOpeningSpec): string
 ```
 
-Topics: wall head, sleeve at top of wall, past the top of the wall, pastTop, opening.past_top, overlapping openings, combine openings, opening.combine, round wall bore, core drill wall, opening, sleeve, penetration, wall opening, pipe through wall, duct through wall, louver opening, wall cap, opening too small, beam pocket, girder pocket, architecture, coordination
+Topics: opening at wall end, jamb at wall end, wall head, sleeve at top of wall, past the top of the wall, pastTop, opening.past_top, overlapping openings, combine openings, combineWith, merge openings, raised wall, opening.combine, round wall bore, core drill wall, opening, sleeve, penetration, wall opening, pipe through wall, duct through wall, louver opening, wall cap, opening too small, beam pocket, girder pocket, architecture, coordination
 
 <details><summary>Example script</summary>
 
@@ -9589,7 +9633,7 @@ export default defineScript({
 
 ## building.spaceInWalls
 
-A room found from the walls around a point: the kernel traces the enclosure and refuses an open room in words; returns the space's id. Supports optional `use` (catalog id or `PinnedSpaceUse`) and `occupants` with its `occupantsBasis`. Walls ending at or below their level do not bound the room above. See room-rejoin-review. It traces the walls in the script's model, so read them (reads.kinds: ["wall"]) unless the script draws them first; the kit stops with "you didn't read walls" otherwise.
+A room found from the walls around a point: the kernel traces the enclosure and refuses an open room, or a point inside a wall, in words; returns the space's id. A wall later drawn over that point marks the room no longer closed. Supports optional `use` (catalog id or `PinnedSpaceUse`) and `occupants` with its `occupantsBasis`. Walls ending at or below their level do not bound the room above. See room-rejoin-review. It traces the walls in the script's model, so read them (reads.kinds: ["wall"]) unless the script draws them first; the kit stops with "you didn't read walls" otherwise.
 
 ```ts
 spaceInWalls(ctx: ScriptContext, spec: { level: string; inside: PlanPoint; number?: string; name?: string; use?: SpaceUseInput; occupants?: number; occupantsBasis?: OccupantsBasis; id?: string }): string
@@ -9643,7 +9687,7 @@ export default defineScript({
 
 ## building.hostReview
 
-Is what is mounted on a wall, slab, roof or another part still on it after edits? Lists each placed part that isn't, worst first, with its host, a reason and how far off it is. detached: host_gone, over_opening, off_slab (the slab was cut back from under it), past_wall_end (beyond a wall's visible face, including its joined outer-corner extension, or off a wall's start/end face width), above_wall_top, below_wall_base or in_wall_opening (a door or opening was cut where it hangs, named in openingId). out_of_place: off_host or sunk_into_host. look: partly_over_opening. linked_not_read: the host is in a linked file, so it is only compared with the position stored when it was mounted. Opening accessories may sit in openings. Devices seated on a wall's start/end face or on a joined outer-corner stretch are sound. Nothing is moved: fix it with equipment.setHost, equipment.hostOnWall, equipment.setPosition or a new wall edit, then run it again. A sound mount isn't a designed fixing. Needs reads: { all: true }.
+Is what is mounted on a wall, slab, roof or another part still on it after edits? Lists each placed part that isn't, worst first, with its host, a reason and how far off it is. detached: host_gone, host_demolished (while the part stays), over_opening, off_slab (the slab was cut back from under it), past_wall_end (beyond a wall's visible face, including its joined outer-corner extension, or off a wall's start/end face width), above_wall_top, below_wall_base or in_wall_opening (a door or opening was cut where it hangs, named in openingId). out_of_place: off_host or sunk_into_host. look: partly_over_opening. linked_not_read: the host is in a linked file, so it is only compared with the position stored when it was mounted. Opening accessories may sit in openings. Devices seated on a wall's start/end face or on a joined outer-corner stretch are sound. Nothing is moved: fix it with equipment.setHost, equipment.hostOnWall, equipment.setPosition or a new wall edit, then run it again. A sound mount isn't a designed fixing. Needs reads: { all: true }.
 
 ```ts
 hostReview(ctx: ScriptContext, spec?: HostReviewSpec): HostReview
@@ -10502,6 +10546,70 @@ export default defineScript({
       csv: "id,easting,northing,elevation\nCP-9,1620.000,455.000,97.400", tolerance: { horizontal: units.mm(10), vertical: units.mm(5) } });
     const fresh = review.points.find((p) => p.status === "new_point");
     if (fresh) building.addSurveyBenchmark(ctx, fresh);
+  },
+});
+```
+
+</details>
+
+## building.compareBenchmarksWithTerrain
+
+Read a terrain surface (such as one from `rendering.importSiteDemGrid`) at each saved site benchmark and report how far apart they are. State the height datum the terrain's source gives: heights in two datums are `not_comparable`, never converted. So is a benchmark with no easting and northing, or one off the terrain. `differenceMm` is terrain minus benchmark. Terrain can include trees and roofs, so a difference isn't proof of an error. Read only.
+
+```ts
+compareBenchmarksWithTerrain(ctx: ScriptContext, spec: BenchmarkTerrainCheckSpec): BenchmarkTerrainReport
+```
+
+Topics: terrain, benchmark, benchmarks, dem, downloaded terrain, survey, vertical datum, navd88, egm2008, ground elevation, site, civil, compareBenchmarksWithTerrain
+
+Search phrases: compare terrain with surveyed benchmarks, is the downloaded terrain right
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Compare terrain with the site's surveyed benchmarks.
+ *
+ * The site, benchmarks and terrain are synthetic. Project zero is at 34.20 m
+ * and the ground rises 0.1 m for each metre east. BM-1 is saved at 30.00 m, so
+ * the terrain reads 4.20 m above it; downloaded terrain often does, over trees
+ * and roofs. BM-2 agrees, BM-3 is off the terrain, and the same surface stated
+ * in EGM2008 isn't compared with NAVD88 benchmarks at all.
+ * Run: npm run example -- terrain-benchmarks
+ */
+import { building, defineScript, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["site", "civil.grading_surface"] },
+  parameters: {},
+  run(ctx) {
+    if (building.siteCrs(ctx)) {
+      ctx.report("Terrain against benchmarks", "This model already has a site. Run this example on a new model.");
+      return;
+    }
+    const m = units.m;
+    const benchmark = (id: string, east: number, elevation: number) => ({ id, name: id, easting: m(east), northing: m(0), elevation: m(elevation), description: "Synthetic" });
+    building.setSiteCrs(ctx, {
+      crsCode: "LOCAL:SYNTHETIC", horizontalDatum: "NAD83", verticalDatum: "NAVD88", linearUnit: "m", projectBaseElevation: m(34.2),
+      benchmarks: [benchmark("BM-1", 0, 30), benchmark("BM-2", 10, 35), benchmark("BM-3", 500, 40)],
+    });
+    const levelId = building.level(ctx, { name: "Site", elevation: m(0) });
+    const surface = ctx.id("terrain");
+    const corner = (x: number, y: number) => ({ xMm: x * 1000, yMm: y * 1000, elevationMm: x * 100 });
+    ctx.edit({
+      type: "civil.build_grading_surface", id: surface, name: "Synthetic terrain", role: "existing", linearUnit: "m", levelId, featureLineIds: [],
+      spotPoints: [corner(-100, -100), corner(100, -100), corner(100, 100), corner(-100, 100)],
+    });
+
+    const check = building.compareBenchmarksWithTerrain(ctx, { surface, terrainDatum: "NAVD88", tolerance: units.mm(500) });
+    const other = building.compareBenchmarksWithTerrain(ctx, { surface, terrainDatum: "EGM2008", tolerance: units.mm(500) });
+    ctx.report("Terrain against benchmarks", {
+      rows: check.rows.map((r) => ({ id: r.benchmarkId, status: r.status, differenceMm: r.differenceMm, reason: r.reason })),
+      basis: check.basis, note: check.note, inAnotherDatum: other.counts,
+    });
+    ctx.label(`Terrain against benchmarks: ${check.counts.differs} differ, ${check.counts.agrees} agree, ${check.counts.not_comparable} not comparable`);
   },
 });
 ```

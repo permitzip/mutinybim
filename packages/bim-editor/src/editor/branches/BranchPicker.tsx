@@ -2,6 +2,7 @@
 
 import type { ReactNode } from 'react'
 import { branchCreator, branchNameMatchesReviewRules, type BranchRef } from '@permitzip/bim-kernel'
+import { branchPatternsText } from './branch-patterns'
 import { useOptionalEditorHost } from '@permitzip/bim-editor/host'
 import { Badge } from '@permitzip/bim-ui'
 import CheckIcon from 'lucide-react/icons/check'
@@ -62,11 +63,14 @@ export interface BranchPickerProps {
   readonly onOpenChange?: (open: boolean) => void
 }
 
-/** Whether agents ask before their edits land. Main always asks; unknown is said as unknown. */
+/** Use the current Main rule, distinguishing direct edits from merges. */
 export function approvalRuleWords(state: BranchListState, onBranch: boolean): string | null {
   if (state.status === 'loading' || state.status === 'unavailable' || (state.status === 'ready' && state.refreshing)) return null
   const rule = state.status === 'ready' ? state.approvals : undefined
   if (!rule) return `Couldn't check whether assistants ask before each change ${onBranch ? 'here' : 'on branches'}.`
+  if (rule === 'none_including_merges') {
+    return 'Assistants can edit development branches and merge eligible changes into Main without asking. Direct edits to Main still ask.'
+  }
   if (onBranch) return rule === 'none' ? "Assistants' changes land here without asking." : 'Assistants ask before each change here.'
   return rule === 'none' ? "Main always asks. On branches, assistants' changes land without asking." : 'Main always asks. On branches, assistants ask before each change.'
 }
@@ -75,15 +79,17 @@ export function approvalRuleWords(state: BranchListState, onBranch: boolean): st
 export function reviewRuleWords(state: BranchListState, current: BranchRef | null): string | null {
   if (state.status !== 'ready' || state.refreshing) return null
   const patterns = state.reviewRules?.autoSubmitBranches
-  if (!patterns || patterns.length === 0) return null
   if (current) {
     return branchNameMatchesReviewRules(current.name, state.reviewRules)
-      ? 'Reviews for this branch submit and update automatically (merge approval stays separate).'
+      ? 'Reviews for this branch submit and update automatically. Merge checks still apply.'
       : null
   }
-  const shown = patterns.slice(0, 3).join(', ')
-  const more = patterns.length > 3 ? ` +${patterns.length - 3} more` : ''
-  return `Auto-submit reviews: ${shown}${more}.`
+  const names = (list: readonly string[]) => branchPatternsText(list.slice(0, 3)) + (list.length > 3 ? ` +${list.length - 3} more` : '')
+  const create = state.reviewRules?.autoCreateBranches
+  return [
+    create && (create.length ? `Automatic creation and reconciliation for ${names(create)}.` : 'Ask before creating a branch.'),
+    patterns?.length ? `Auto-submit reviews for ${names(patterns)}.` : null,
+  ].filter(Boolean).join(' ') || null
 }
 
 /** What a branch's row says beside its name: null for an open branch with nothing waiting. */
@@ -190,7 +196,7 @@ export function BranchPicker({ current, currentActions, creatorNames, state, onO
             <DropdownMenuLabel className="text-xs font-normal text-muted-foreground" data-testid="branch-approval-rule">
               {rule}{' '}
               {reviewRule && <span className="block" data-testid="branch-review-rule">{reviewRule}</span>}
-              {manager === false && <span className="block">Only the model&apos;s owner can change this{current ? ', on Main' : ''}.</span>}
+              {manager === false && <span className="block">Only a model manager can change this{current ? ', on Main' : ''}.</span>}
             </DropdownMenuLabel>
           )}
           {onApprovals && (

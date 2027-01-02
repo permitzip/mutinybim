@@ -71,6 +71,9 @@ export default defineScript({
     ctx.report("3. The same, 1 in. from the loaded edge", show(structural.checkWoodConnection(ctx, { ...LEDGER, layout: { ...LEDGER.layout, loaded_edge_in: 1 } })));
     ctx.report("4. Toe-nailed block", show(structural.checkWoodConnection(ctx, TOE_NAIL)));
 
+    const beam = { ...LEDGER, mark: "Beam between two plies", fastener: { ...LEDGER.fastener, length_in: 8 }, main: lumber(3.5, 0), side: lumber(1.5, 0), shear: "double", layout: { ...LEDGER.layout, end_distance_in: 4, end_loading: "tension", loaded_edge_in: 3 }, lateral_lb: 1500 };
+    ctx.report("8. Bolts in double shear", { "two 1-1/2 in. sides": show(structural.checkWoodConnection(ctx, beam)), "one of them 2-1/2 in.": show(structural.checkWoodConnection(ctx, { ...beam, other_side: lumber(2.5, 0) })) });
+
     const load = { load_lb: 5200, load_source: "SAMPLE post load", net_area_in2: 3.5 * 3.5, length_along_grain_in: 3.5, design_value_source: SAMPLE, service: "dry" };
     ctx.report("5. Post on beam", {
       beam: show(structural.checkWoodBearing(ctx, { mark: "Beam under post", ...load, load_to_grain_deg: 90, end_distance_in: 24, fc_perp_psi: 625 })),

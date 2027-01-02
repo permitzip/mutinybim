@@ -9,6 +9,7 @@ import { storedViewportOverhangs } from "@permitzip/bim-kernel";
 import { withModelStatePacks } from "@permitzip/bim-kernel/packs";
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { createShowcaseDemoModel } from "../src/seed/showcase";
+import { withoutSheetLabels } from "../testing/showcase";
 
 describe("Showcase A-1080: building code check", () => {
   const model = createShowcaseDemoModel();
@@ -27,6 +28,7 @@ describe("Showcase A-1080: building code check", () => {
       "FAIL 1015.2, 1015.3 (Deck P2) slab edge 3: guard only 24 in. high",
       "PASS 406.5.2 (Deck P2) Garage tier Level 2",
       "PASS 1011.5.2 (Stair) Stair flight 1: 11 risers at 6.5 in., treads 11 in.",
+      "PASS (Stair) Stair flight 1: no wall or column of this model in the way, up to 6'-8\" above the nosings.",
       "FAIL 1011.2 (Stair) Stair width 36 in. is under the 44 in. minimum",
     ]) expect(text).toContain(row.replace(/"/g, '\\"'));
   });
@@ -35,7 +37,7 @@ describe("Showcase A-1080: building code check", () => {
     const findings = withModelStatePacks(model, () => {
       const engine = new LintEngine();
       engine.build(model, []);
-      return engine.check({ config: DEFAULT_LINT_CONFIG });
+      return engine.check({ config: withoutSheetLabels(DEFAULT_LINT_CONFIG) });
     }).filter((f) => f.rule.startsWith("architecture.") && f.elementIds.some((id) => String(id).startsWith("a1080-")));
     expect(findings.map((f) => `${f.rule} ${f.severity} ${[...f.elementIds].sort().join(",")}`).sort()).toEqual([
       "architecture.garage_clear_height error a1080-deck-p1,a1080-soffit",

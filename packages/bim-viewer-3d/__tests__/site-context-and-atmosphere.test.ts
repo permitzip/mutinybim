@@ -483,7 +483,7 @@ describe("SiteContextRenderer", () => {
     const noop = () => undefined;
     const controls = { getTarget: noop, dispose: noop, setLookAt: noop, setTarget: noop, mouseButtons: {}, touches: {} };
     Object.assign(view, {
-      mode: "plan", scene, siteContextRenderer: site, controls, makeControls: () => controls,
+      mode: "plan", scene, siteContextRenderer: site, controls, makeControls: () => controls, derived: { root: new THREE.Group() },
       perspective: new THREE.PerspectiveCamera(), ortho: new THREE.OrthographicCamera(),
       last3dTarget: new THREE.Vector3(), planUpDeg: 0, pointerClaims: new Set(), carryControlState: noop,
       palette: { edge: new THREE.LineBasicMaterial() }, references: new Map(), fragments: { update: noop, models: { materials: { list: new Map() } } }, walk: { stop: noop },

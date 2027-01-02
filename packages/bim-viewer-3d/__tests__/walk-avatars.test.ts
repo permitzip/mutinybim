@@ -12,8 +12,11 @@ import { DEFAULT_GAME_WALK_CONFIG, GameWalkController } from "../src/game-walk";
 import { partTypeMeshes, partTypeSkins } from "../src/native-geometry";
 import { WalkAvatars, Wardrobe, type WardrobeHost } from "../src/walk-avatars";
 import { WalkHands } from "../src/walk-hands";
+import { drawnPoints } from "./drawn-points";
 import { madeHands } from "./made-hands";
-import { initialsOf, PersonFigure } from "../src/walk-person";
+import type { FigureStep } from "../src/walk-figure";
+import { LOW_POLY_LOOKS, lowPolyFor } from "../src/walk-low-poly";
+import { PersonFigure } from "../src/walk-person";
 import { WalkCourseRun } from "../src/walk-course";
 import { WalkTogether, type Walker } from "../src/walk-together";
 
@@ -87,7 +90,7 @@ describe("walkers in avatars", () => {
     expect(freed).toHaveBeenCalled();
   });
 
-  it("dresses a course's guide in the part type it names, and in the default person without one", () => {
+  it("dresses a course's guide in the part type it names, and as a low-poly worker without one", () => {
     const guide = (avatar?: string) => {
       const run = new WalkCourseRun(new THREE.Scene(), {
         version: 1, radiusMm: 800, checkpoints: [{ label: "In", x: 0, y: 0, z: 0 }, { label: "Out", x: 4000, y: 0, z: 0 }], guide: { name: "Scout", speedMmPerSec: 1000, avatar },
@@ -126,7 +129,8 @@ describe("walkers in avatars", () => {
       return { definition: seen.definition - start.definition, types: seen.types - start.types, meshes: seen.meshes - start.meshes };
     };
     const small = run({ costume });
-    expect(small).toEqual({ definition: 30, types: 0, meshes: 0 });
+    // Looked up twice: is there one, and what is it.
+    expect(small).toEqual({ definition: 2 * 30, types: 0, meshes: 0 });
     expect(run({ costume, ...Object.fromEntries(Array.from({ length: 500 }, (_, i) => [`other-${i}`, plain])) })).toEqual(small);
   });
 
@@ -152,13 +156,14 @@ describe("walkers in avatars", () => {
     expect(moved({ motions: [{ when: "still", poses: [{ values: { fold_q: 0.8 } }] }] })).toEqual([false, false]);
   });
 
-  it("falls back to the default person for a type this model lacks, and changes clothes when told", () => {
+  it("falls back to a low-poly worker for a type this model lacks, and changes clothes when told", () => {
     const { from } = host({ costume, plain });
     const share = new WalkTogether(new THREE.Scene(), jest.fn(), jest.fn(), undefined, undefined, madeWardrobe(from));
     share.receive("a", walker("a", "someone-elses-dragon"), 0);
-    share.receive("b", walker("b"), 0);
-    share.receive("c", walker("c", "plain"), 0);
+    share.receive("b", walker("a"), 0);
+    share.receive("c", walker("a", "plain"), 0);
     const person = geometries(childOf(share, 1));
+    expect(childOf(share, 1).getObjectByName("Vest")).toBeDefined();
     expect(geometries(childOf(share, 0))).toEqual(person);
     expect(geometries(childOf(share, 2))).toEqual(person);
     share.receive("a", walker("a", "costume"), 100);
@@ -174,15 +179,15 @@ describe("walkers in avatars", () => {
 describe("a type nobody wore yet", () => {
   const controller = new GameWalkController();
   const camera = new THREE.PerspectiveCamera();
-  const looks = (share: WalkTogether) => (childOf(share, 0).getObjectByName("Vest") ? "default" : "costume");
+  const looks = (share: WalkTogether) => (childOf(share, 0).getObjectByName("Vest") ? "low-poly" : meshesOf(childOf(share, 0)).length ? "costume" : "nobody");
 
-  it("is made a step at a time, while its wearer stands there as the default person", () => {
+  it("is made a step at a time, while nobody is seen in place of its wearer", () => {
     const wardrobe = new Wardrobe(host({ costume }).from);
     const share = new WalkTogether(new THREE.Scene(), jest.fn(), jest.fn(), undefined, undefined, wardrobe);
     share.receive("a", walker("a", "costume"), 0);
     let frames = 0;
     while (wardrobe.busy) {
-      expect(looks(share)).toBe("default");
+      expect(looks(share)).toBe("nobody");
       let steps = 1;
       wardrobe.step(() => steps-- > 0);
       share.step(controller, camera, 0.016, ++frames * 16);
@@ -224,7 +229,7 @@ describe("a type nobody wore yet", () => {
     const told = jest.spyOn(console, "error").mockImplementation(() => {});
     const share = new WalkTogether(new THREE.Scene(), jest.fn(), jest.fn(), undefined, undefined, wardrobe);
     const frames = () => {
-      for (let i = 0; i < 100; i++) {
+      for (let i = 0; i < 300; i++) {
         wardrobe.step(() => true);
         share.step(controller, camera, 0.016, 0);
       }
@@ -260,7 +265,7 @@ describe("a type nobody wore yet", () => {
           share.step(controller, camera, 0.016, 0);
         }
       };
-      return { wardrobe, share, made, frames, dressed: () => share.group.children.filter((body) => !body.getObjectByName("Vest")).length };
+      return { wardrobe, share, made, frames, dressed: () => share.group.children.filter((body) => !body.getObjectByName("Vest") && meshesOf(body).length > 0).length };
     };
 
     it.each([["all in one frame", Infinity], ["a step in each", 1]])("is made once, and so are they: %s", (_, stepsEach) => {
@@ -310,14 +315,14 @@ describe("what a walker wears themselves", () => {
     const send = jest.fn();
     const share = new WalkTogether(new THREE.Scene(), send, jest.fn(), undefined, undefined, mine.wardrobe, () => mine.worn());
     share.step(controller, camera, 0.016, 0);
-    expect(send.mock.calls[0]?.[0]).not.toHaveProperty("avatar");
+    expect(send.mock.calls[0]?.[0]).toHaveProperty("avatar", lowPolyFor(""));
     mine.wear("costume");
     share.step(controller, camera, 0.016, 100);
     expect(send).toHaveBeenCalledTimes(2);
     expect(send).toHaveBeenLastCalledWith(expect.objectContaining({ avatar: "costume" }));
     mine.wear("plain");
     share.step(controller, camera, 0.016, 200);
-    expect(send.mock.lastCall?.[0]).not.toHaveProperty("avatar");
+    expect(send.mock.lastCall?.[0]).toHaveProperty("avatar", lowPolyFor(""));
     controller.stop();
   });
 
@@ -340,7 +345,7 @@ describe("what a walker wears themselves", () => {
     figure?.dispose();
   });
 
-  it("sees hands in the avatar's own colours, or in their own as the default person", () => {
+  it("sees hands in the avatar's own colours, or in their own as a low-poly worker", () => {
     madeHands();
     const mine = new WalkAvatars(host({ costume, clawed: { ...costume, behaviors: [{ kind: "avatar", hands: { hand: "#2f9157", sleeve: "#c4453a" } }] } }).from);
     expect(mine.hands()).toBeNull();
@@ -387,11 +392,11 @@ describe("what a walker wears themselves", () => {
   });
 });
 
-describe("the default person", () => {
+describe("a low-poly worker", () => {
   it("shares its shapes between people and frees them with the last", () => {
     const color = new THREE.Color("teal");
     const one = new PersonFigure({ name: "Ann", color });
-    const two = new PersonFigure({ name: "Bo", color });
+    const two = new PersonFigure({ name: "Bo", color, look: lowPolyFor("Ann") });
     expect(geometries(one.root)).toEqual(geometries(two.root));
     const freed = jest.fn();
     for (const geometry of geometries(one.root)) (geometry as THREE.BufferGeometry).addEventListener("dispose", freed);
@@ -401,7 +406,171 @@ describe("the default person", () => {
     expect(freed).toHaveBeenCalled();
   });
 
-  it.each([["Avery Quinn", "AQ"], ["avery", "A"], ["Ana de la Cruz", "AC"], ["  ", "?"], ["Émile Zola", "ÉZ"]])("puts %s's initials on a face with no picture", (name, initials) => {
-    expect(initialsOf(name)).toBe(initials);
+  const STILL: FigureStep = { seconds: 1 / 60, movedM: 0, pitch: 0, eyeHeightM: 1.65, crouched: false, airborne: false, seated: false, reach: 0 };
+  /** Every point that goes with a joint, in the frame of another. */
+  const pointsOf = (figure: PersonFigure, joint: string, within: THREE.Object3D = figure.root) => {
+    const way = (figure.root.getObjectByName(within.name) ?? figure.root).matrixWorld.clone().invert();
+    return drawnPoints(figure.root, joint).map((point) => point.applyMatrix4(way));
+  };
+
+  it.each(Object.keys(LOW_POLY_LOOKS).flatMap((look) => [0, 1.2, 1.6, 2.4, 3.2, 6, 9.6].map((speed) => [look, speed] as const)))("keeps the hands of %s out of their body and a foot on the ground at %s m/s, but for the flight of a run", (look, speed) => {
+    const figure = new PersonFigure({ name: "Ann", color: new THREE.Color("teal"), look });
+    const step = { ...STILL, movedM: speed / 60 };
+    for (let i = 0; i < 60; i++) figure.step(step);
+    const chest = figure.root.getObjectByName("Chest"), heights: number[] = [];
+    for (let i = 0; i < 90; i++) {
+      figure.step(step);
+      figure.root.updateMatrixWorld(true);
+      heights.push(Math.min(...["Left boot", "Right boot"].flatMap((boot) => pointsOf(figure, boot).map(({ y }) => y))));
+      if (i % 3) continue;
+      // The vest is nowhere wider than this oval, and most of the way as deep.
+      for (const glove of ["Left glove", "Right glove"]) for (const { x, y, z } of pointsOf(figure, glove, chest)) {
+        if (y > -0.04 && y < 0.45) expect(Math.hypot(x / 0.165, z / 0.105)).toBeGreaterThan(1);
+      }
+    }
+    expect(Math.min(...heights)).toBeGreaterThan(-0.006);
+    expect(Math.min(...heights)).toBeLessThan(0.002);
+    // Both feet leave the ground in a run, and never in a walk.
+    if (speed < 2) expect(Math.max(...heights)).toBeLessThan(0.006);
+    if (speed > 3) expect(Math.max(...heights)).toBeGreaterThan(0.05);
+    figure.dispose();
+  });
+
+  it.each(Object.keys(LOW_POLY_LOOKS))("keeps %s low who creeps, with a foot planted", (look) => {
+    const figure = new PersonFigure({ name: "Ann", color: new THREE.Color("teal"), look }), speed = 1.7;
+    const tops: number[] = [], lows: number[] = [], slips: number[] = [];
+    let was: THREE.Vector3[][] = [];
+    for (let i = 0; i < 240; i++) {
+      figure.step({ ...STILL, movedM: speed / 60, eyeHeightM: 1.15, crouched: true });
+      if (i < 90) continue;
+      const boots = ["Left boot", "Right boot"].map((boot) => pointsOf(figure, boot));
+      tops.push(Math.max(...pointsOf(figure, "Hat").map(({ y }) => y)));
+      lows.push(Math.min(...boots.flat().map(({ y }) => y)));
+      // What stays on the ground from one moment to the next goes back as fast as they go on.
+      for (const [k, points] of boots.entries()) for (const [n, point] of points.entries()) {
+        const before = was[k]?.[n];
+        if (before && Math.max(before.y, point.y) < 0.004) slips.push(Math.abs((point.z - before.z) * 60 - speed));
+      }
+      was = boots;
+    }
+    expect(Math.max(...tops)).toBeLessThan(1.63);
+    expect(Math.max(...lows.map(Math.abs))).toBeLessThan(0.006);
+    expect(slips.reduce((all, one) => all + one, 0) / slips.length).toBeLessThan(0.45);
+    figure.dispose();
+  });
+
+  it("leans into a start, back into a stop and into a turn, and stands upright again", () => {
+    const figure = new PersonFigure({ name: "Ann", color: new THREE.Color("teal") });
+    let yaw = 0;
+    /** How far the hat is ahead of the feet and to their left, once they have gone on like this. */
+    const hat = (movedM: number, turn: number, frames: number) => {
+      for (let i = 0; i < frames; i++) figure.step({ ...STILL, movedM, yaw: (yaw += turn) });
+      const [whole] = figure.root.children;
+      return { ahead: -(whole?.rotation.x ?? 0), left: whole?.rotation.z ?? 0 };
+    };
+    expect(hat(0, 0, 60)).toEqual({ ahead: 0, left: 0 });
+    expect(hat(3.2 / 60, 0, 8).ahead).toBeGreaterThan(0.05);
+    expect(hat(3.2 / 60, 0.03, 60).left).toBeGreaterThan(0.05);
+    expect(hat(3.2 / 60, -0.03, 60).left).toBeLessThan(-0.05);
+    expect(hat(0, 0, 8).ahead).toBeLessThan(-0.05);
+    const still = hat(0, 0, 180);
+    expect([Math.abs(still.ahead), Math.abs(still.left)]).toEqual([0, 0]);
+    figure.dispose();
+  });
+
+  it.each([1.6, 3.2].flatMap((speed) => [60, 68, 76, 84].map((frames) => [speed, frames] as const)))("stops from %s m/s on a foot that stays where it is, %i frames in", (speed, frames) => {
+    const figure = new PersonFigure({ name: "Ann", color: new THREE.Color("teal") });
+    /** Each boot: how far along it is, and its lowest point. */
+    const boots = (along: number) => ["Left boot", "Right boot"].map((boot) => pointsOf(figure, boot).map(({ y, z }) => ({ y, z: z - along })));
+    let along = 0, slid = 0, going = speed, lowest = 0;
+    for (let i = 0; i < frames; i++) { figure.step({ ...STILL, movedM: speed / 60 }); along += speed / 60; }
+    let was = boots(along);
+    for (let i = 0; i < 90; i++) {
+      going *= Math.exp(-18 / 60);
+      figure.step({ ...STILL, movedM: going / 60 });
+      along += going / 60;
+      const now = boots(along);
+      const slips = now.flatMap((points, k) => points.flatMap(({ y, z }, n) => { const before = was[k]?.[n]; return before && Math.max(y, before.y) < 0.015 ? [Math.abs(z - before.z)] : []; }));
+      if (slips.length > 0) slid += Math.min(...slips);
+      lowest = Math.min(lowest, ...now.flat().map(({ y }) => y));
+      was = now;
+    }
+    expect(slid).toBeLessThan(0.16);
+    expect(lowest).toBeGreaterThan(-0.008);
+    // Both flat on the ground in the end.
+    for (const points of was) expect(Math.min(...points.map(({ y }) => y))).toBeCloseTo(0, 2);
+    figure.dispose();
+  });
+
+  it("turns their body the way they go and keeps their head where they look", () => {
+    const figure = new PersonFigure({ name: "Ann", color: new THREE.Color("teal") });
+    for (let i = 0; i < 90; i++) figure.step({ ...STILL, movedM: 1.6 / 60, headed: Math.PI / 2 });
+    figure.root.updateMatrixWorld(true);
+    const way = (name: string) => { const { x, z } = new THREE.Vector3(0, 0, -1).transformDirection(figure.root.getObjectByName(name)?.matrixWorld ?? new THREE.Matrix4()); return THREE.MathUtils.radToDeg(Math.atan2(-x, -z)); };
+    expect(way("Hat")).toBeCloseTo(0, 0);
+    expect(way("Chest")).toBeGreaterThan(50);
+    figure.dispose();
+  });
+
+  it("bends the knees of who crouches, and draws one whose eyes are low shorter, on straight legs", () => {
+    const shape = (eyeHeightM: number, crouched: boolean) => {
+      const figure = new PersonFigure({ name: "Ann", color: new THREE.Color("teal") });
+      for (let i = 0; i < 120; i++) figure.step({ ...STILL, eyeHeightM, crouched });
+      const top = Math.max(...pointsOf(figure, "Hat").map(({ y }) => y)), knee = figure.root.getObjectByName("Left boot")?.parent?.rotation.x ?? NaN;
+      figure.dispose();
+      return { top, knee };
+    };
+    const [standing, short, child, crouching, old, small] = [shape(1.65, false), shape(1.54, false), shape(1.3, false), shape(1.15, true), shape(1.15, false), shape(1.045, true)];
+    expect([short.knee, child.knee]).toEqual([standing.knee, standing.knee]);
+    expect(short.top / standing.top).toBeCloseTo(1.54 / 1.65, 3);
+    expect(child.top / standing.top).toBeCloseTo(1.3 / 1.65, 3);
+    expect(crouching.knee).toBeLessThan(-1.5);
+    expect(crouching.top).toBeLessThan(standing.top - 0.3);
+    // A walker from an older version says only how low their eyes are.
+    expect(old).toEqual(crouching);
+    expect(small.top / crouching.top).toBeCloseTo(1.045 / 1.15, 3);
+  });
+
+  it("is as tall on the way down into a crouch and up again as before", () => {
+    const figure = new PersonFigure({ name: "Ann", color: new THREE.Color("teal") }), tall = new Set<number>();
+    let eye = 1.65;
+    for (let i = 0; i < 240; i++) {
+      const crouched = i >= 30 && i < 120;
+      eye += ((crouched ? 1.15 : 1.65) - eye) * 0.15;
+      figure.step({ ...STILL, eyeHeightM: eye, crouched });
+      tall.add(Math.round(figure.root.scale.y * 50) / 50);
+    }
+    expect([...tall]).toEqual([1]);
+    figure.dispose();
+  });
+
+  it("is no taller for what holds their head half down, or for a crouch nobody saw the start of", () => {
+    const figure = new PersonFigure({ name: "Ann", color: new THREE.Color("teal") });
+    const on = (seconds: number, eyeHeightM: number, crouched: boolean, frames = 1) => { for (let i = 0; i < frames; i++) figure.step({ ...STILL, seconds, eyeHeightM, crouched }); return figure.root.scale.y; };
+    expect(on(1 / 60, 1.65, false, 60)).toBe(1);
+    // Out of sight, then in view half way down (`walk-together` takes all of it in two steps), and again on the way up.
+    expect([on(3, 1.55, true), on(1.2, 1.55, true), on(1 / 60, 1.15, true, 60)]).toEqual([1, 1, 1]);
+    expect(on(1 / 60, 1.35, true, 120)).toBe(1);
+    expect([on(3, 1.3, false), on(1.2, 1.3, false)]).toEqual([1, 1]);
+    expect(on(1 / 60, 1.65, false, 60)).toBe(1);
+    figure.dispose();
+  });
+
+  it("keeps the face it was drawn with, and shows their picture beside their name", () => {
+    const drew: unknown[] = [];
+    const brush = new Proxy({}, { get: (_, what) => (what === "measureText" ? () => ({ width: 100 }) : (picture: unknown) => void (what === "drawImage" && drew.push(picture))), set: () => true });
+    Object.assign(globalThis, { document: { createElement: () => ({ getContext: () => brush }) } });
+    try {
+      const share = new WalkTogether(new THREE.Scene(), jest.fn(), jest.fn());
+      const picture = {} as CanvasImageSource;
+      share.receive("a", walker("a"), 0);
+      expect(drew).toEqual([]);
+      share.receive("b", { ...walker("b"), picture }, 0);
+      expect(drew).toEqual([picture]);
+      expect(meshesOf(childOf(share, 1))).toHaveLength(2);
+      share.dispose();
+    } finally {
+      Reflect.deleteProperty(globalThis, "document");
+    }
   });
 });

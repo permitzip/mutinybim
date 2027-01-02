@@ -17,9 +17,13 @@ test("solves the heated face interface without claiming qualification", async ()
 });
 test("reverts on missing hooks, inconsistent geometry, timeout or oscillation", async () => {
   assert.equal((await examineExchange(spec,{})).mode,"one-way");
-  assert.equal((await examineExchange({ ...spec, relaxation: 1 },{ trialAir,trialEnvelope })).mode,"one-way");
+  const oscillation = await examineExchange({ ...spec, relaxation: 1 },{ trialAir,trialEnvelope });
+  assert.equal(oscillation.mode,"one-way");
+  assert.equal(oscillation.failureCode,"trial-limit");
   assert.match((await examineExchange({ ...spec, surfaces: [{ ...spec.surfaces[0],areaM2: 3 }] },{ trialAir,trialEnvelope })).reason,/area/);
-  assert.match((await examineExchange({ ...spec, timeoutMs: 10 },{ trialAir: () => new Promise(() => {}),trialEnvelope })).reason,/timed out/);
+  const timeout = await examineExchange({ ...spec, timeoutMs: 10 },{ trialAir: () => new Promise(() => {}),trialEnvelope });
+  assert.match(timeout.reason,/timed out/);
+  assert.equal(timeout.failureCode,"interval-timeout");
 });
 
 test("a missing CFD face cannot disappear from the area check", async () => {
@@ -41,6 +45,7 @@ test("discard an adapter reply after the deadline even before the timer can run"
   const r = await examineExchange({ ...spec, timeoutMs: 5 }, { trialAir: slow, trialEnvelope });
   assert.equal(r.mode, "one-way");
   assert.match(r.reason, /timed out/);
+  assert.equal(r.failureCode,"interval-timeout");
 });
 
 test("never publish nonfinite heat balances", async () => {
@@ -59,4 +64,65 @@ test("never publish nonfinite heat balances", async () => {
   assert.equal(r.mode, "one-way");
   assert.match(r.reason, /balance/);
   assert.equal(r.history, undefined);
+});
+
+test("bounded Aitken relaxation settles a stiff wall without relaxing either test",async ()=>{
+  // q = 2(T - 290), T = 310 - 2q. Fixed point 294 K, 8 W.
+  const wall = async input=>{
+    const result = await trialEnvelope(input);
+    const surface = result.surfaces[0];
+    surface.temperatureK = 310+2*surface.appliedToSolidW;
+    return result;
+  };
+  const request = {...spec,iterations:8,relaxation:0.8};
+  const adapters = {trialAir,trialEnvelope:wall};
+  const fixed = await examineExchange(request,adapters);
+  assert.equal(fixed.mode,"one-way");
+  const solved = await examineExchange({...request,adaptiveRelaxation:true},adapters);
+  assert.equal(solved.mode,"interface-test");
+  assert.ok(Math.abs(solved.surfaces[0].temperatureK-294)<1e-6);
+  assert.ok(Math.abs(solved.surfaces[0].toAirW-8)<1e-6);
+  const last = solved.history.at(-1);
+  assert.ok(last.deltaK<=request.toleranceK && last.deltaW<=request.toleranceW);
+  const blocked = await examineExchange({...request,adaptiveRelaxation:true},{...adapters,converged:()=>false});
+  assert.equal(blocked.mode,"one-way");
+});
+
+test("hold a settled wall during a damper cycle and remeasure both sides",async ()=>{
+  // A millikelvin surface discontinuity is inside the wall tolerance,
+  // but the resulting valve movement is outside its own tolerance.
+  const options = {...spec,iterations:4,adaptiveRelaxation:true,relaxation:0.8,
+    toleranceK:0.005,toleranceW:0.05,surfaces:[{id:"wall",areaM2:2,temperatureK:300}]};
+  async function solve(holdSettledWalls,disturb=false) {
+    let applied = 0, measured = 0;
+    const temperatures = [], heat = [];
+    const run = await examineExchange({...options,holdSettledWalls},{
+      async trialAir({stepId,surfaces}) {
+        applied = measured;
+        const t = surfaces[0].temperatureK;
+        temperatures.push(t);
+        return {stepId,advanced:false,surfaces:[{id:"wall",faces:[{areaM2:2,toAirWm2:5+2.5*(t-300)}]}]};
+      },
+      async trialEnvelope({stepId,replaceConvection}) {
+        const q = -replaceConvection[0].toSolidW;
+        heat.push(q);
+        measured = 0.4+0.02*(q-10);
+        const temperatureK = disturb && heat.length>=3 ? 300.1 : 300+(q>=10 ? -0.001 : 0.001);
+        return {stepId,advanced:false,surfaces:[{id:"wall",temperatureK,replaced:true,appliedToSolidW:-q}]};
+      },
+      converged:()=>Math.abs(measured-applied)<=1e-5,
+    });
+    return {run,temperatures,heat};
+  }
+  assert.equal((await solve(false)).run.failureCode,"trial-limit");
+  const {run,temperatures,heat} = await solve(true);
+  assert.equal(run.mode,"interface-test");
+  assert.equal(run.qualified,false);
+  assert.equal(heat.length,3);
+  assert.equal(temperatures[1],temperatures[2]);
+  assert.equal(run.surfaces[0].toAirW,heat[2]);
+  assert.ok(run.history[2].deltaK>0 && run.history[2].deltaK<options.toleranceK);
+  const changed = await solve(true,true);
+  assert.notEqual(changed.temperatures[2],changed.temperatures[3]);
+  assert.equal(changed.run.failureCode,"trial-limit");
 });

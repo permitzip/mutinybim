@@ -17,6 +17,7 @@ import { hostedReferences } from './ifc-references'
 import { modelPictures } from './model-pictures'
 import { modelMeshFiles, noLinkedModels, walkPeople } from './mesh-files'
 import { uploadFile } from './upload'
+import { editorFiles } from './editor-files'
 import { withoutUnsavedRecords } from './local-ports'
 import { meetingRelay } from './meeting-relay'
 import type { EditorDataHost } from '@permitzip/bim-editor-host'
@@ -32,6 +33,7 @@ import { registerOptInAddOns } from '../../../packages/bim-editor/demo/opt-in-ad
 
 registerOptInAddOns()
 paintPatternsBesidePage()
+import { Reconciliation, UpdateCount } from './Reconciliation'
 import { AskAiOverlay } from './AskAi'
 import { ApprovalNotices } from './ApprovalNotices'
 import { Approvals } from './approvals'
@@ -58,6 +60,7 @@ interface PageData {
   readonly canShareSavedVersions: boolean
   readonly accountReviewMarkers: boolean
   readonly accountBranchReviewMarkers: boolean
+  readonly reconciliation: boolean
   readonly reviewsEnabled?: boolean
   /** owner, edit or view (view: the model server refuses edits). */
   readonly access: 'owner' | 'edit' | 'view'
@@ -93,6 +96,7 @@ function readPageData(): PageData {
     canShareSavedVersions: p.canShareSavedVersions === true,
     accountReviewMarkers: p.accountReviewMarkers === true,
     accountBranchReviewMarkers: p.accountBranchReviewMarkers === true,
+    reconciliation: p.reconciliation === true,
     reviewsEnabled: p.reviewsEnabled === true,
     access,
     mergeReviews: p.mergeReviews === true,
@@ -135,6 +139,7 @@ const uploadPorts: Partial<EditorDataHost> = data.uploads ? {
     await uploadFile(data.modelId, file, signal)
   },
   drawingFiles: {
+    tree: editorFiles(data.modelId, filesBase),
     lookupPdf: (_project, id, signal) => lookupPdf(filesBase, id, signal),
     list: (_project, signal) => listDrawingFiles(filesBase.slice(0, -1), signal),
     uploadPdf: data.access === 'view' ? undefined : (_project, file, signal) => uploadFile(data.modelId, file, signal),
@@ -159,11 +164,18 @@ const uploadPorts: Partial<EditorDataHost> = data.uploads ? {
   },
 } : {}
 const localHost = { ...editor, data: { ...withoutUnsavedRecords(editor.data), ...ifcBackgrounds, ...uploadPorts } }
-const approvals = new Approvals()
+const approvals = new Approvals(data.modelId)
 const host = {
   ...localHost,
   data: {
     ...localHost.data,
+    privateEstimate: data.access === 'view' ? undefined : {
+      read: ({ branch, revision, signal }: { branch: string; revision?: string; signal: AbortSignal }) =>
+        fetch(`/api/models/${encodeURIComponent(data.modelId)}/private-estimate?branch=${encodeURIComponent(branch)}`, {
+          cache: 'no-store', signal,
+          headers: { 'x-estimate-user': data.userId, ...(revision ? { 'x-estimate-revision': revision } : {}) },
+        }),
+    },
     organizationLibrary: (input: object) => fetch('/api/organization-library', {
       method: 'POST', cache: 'no-store',
       headers: { 'content-type': 'application/json', 'x-library-user': data.userId },
@@ -241,7 +253,7 @@ function HostedEditor() {
               : <HostedBar activeCopy={activeCopy ?? null} onComparison={setComparison} />}
             publishedReview={comparison?.review} onClosePublishedReview={comparison?.close} onPublishedReviewDetails={comparison?.details}
             publishedReviewDetailsLabel={comparison?.detailsLabel}
-            onBranchChange={(data.reviewsEnabled || branchReview) ? setActiveCopy : undefined} />
+            onBranchChange={(data.reconciliation || data.reviewsEnabled || branchReview) ? setActiveCopy : undefined} />
           {data.reviewsEnabled && <div className="contents" ref={setDock} />}
         </div>
       </EditorHostProvider>
@@ -250,6 +262,7 @@ function HostedEditor() {
 }
 
 function HostedBar({ activeCopy, onComparison, dock, model }: { readonly dock?: HTMLElement | null; readonly model?: ModelState | null; readonly activeCopy: ActiveCopy; readonly onComparison: (session: ReviewComparisonSession | null) => void }) {
+  const [reconcile, setReconcile] = useState(false)
   const [askOpen, setAskOpen] = useState(false)
   const close = useCallback(() => setAskOpen(false), [])
   return (
@@ -263,6 +276,7 @@ function HostedBar({ activeCopy, onComparison, dock, model }: { readonly dock?: 
           {data.owner && <p className="px-2 pb-2 text-xs text-(--mutiny-muted)">Owned by {data.owner}</p>}
           <DropdownMenuSeparator />
           <DropdownMenuItem asChild><a href="/models">My models</a></DropdownMenuItem>
+          {data.reconciliation && !activeCopy && <DropdownMenuItem onSelect={() => setReconcile(true)}><span>Reconcile another model</span> <UpdateCount destination={data.modelId} /></DropdownMenuItem>}
           <DropdownMenuItem onSelect={() => setAskOpen(true)}>Ask AI</DropdownMenuItem>
           <DropdownMenuItem asChild><a href="/connect">Connect an assistant</a></DropdownMenuItem>
           <DropdownMenuItem asChild><a href={`/models/${encodeURIComponent(data.modelId)}/copy-access`}>Private copies</a></DropdownMenuItem>
@@ -270,6 +284,7 @@ function HostedBar({ activeCopy, onComparison, dock, model }: { readonly dock?: 
         </DropdownMenuContent>
       </DropdownMenu>
       {data.reviewsEnabled ? <Reviews dock={dock} model={model} onComparison={onComparison} activeCopy={activeCopy} router={host.router} modelId={data.modelId} modelName={data.modelName} userId={data.userId} onOpen={close} /> : null}
+      {reconcile && !activeCopy && <Reconciliation destination={data.modelId} onComparison={onComparison} close={() => setReconcile(false)} />}
       {askOpen && <AskAiOverlay model={data} onClose={close} />}
     </div>
   )

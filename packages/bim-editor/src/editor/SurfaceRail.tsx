@@ -28,6 +28,7 @@ import { Spinner } from '../ui/spinner'
 import { cn } from '../ui/cn'
 import { focusedHubItems, type HubItem } from './layout/focused-layout'
 import { useLayoutPrefs } from './layout/LayoutPrefsProvider'
+import { ScanReference } from './ScanReference'
 import { LayoutSection } from './layout/LayoutSection'
 import { ResizableSideRail } from './layout/ResizableSideRail'
 import { openModelPackSet } from './linked-display/open-model-disciplines'
@@ -88,6 +89,8 @@ export interface AddonRailOpen {
 export type NotPlacedRailPanel = Omit<NotPlacedProps, 'model' | 'error' | 'canEdit' | 'blockedReason'>
 
 export interface SurfaceRailProps {
+  readonly scanViewer?: ComponentProps<typeof ScanReference>['viewer']
+  readonly scanScope?: string
   readonly store: ModelStore
   readonly projectId: string
   readonly userId: ViewsSheetsProps['userId']
@@ -95,6 +98,7 @@ export interface SurfaceRailProps {
   readonly canEdit: boolean
   readonly blockedReason: string
   readonly open: ViewsSheetsProps['open']
+  readonly fileTree?: ViewsSheetsProps['fileTree']
   readonly onOpen: ViewsSheetsProps['onOpen']
   readonly playbackForView?: ViewsSheetsProps['playbackForView']
   readonly onOpenPlayback?: ViewsSheetsProps['onOpenPlayback']
@@ -245,11 +249,11 @@ export const SurfaceRail = memo<(props: SurfaceRailProps) => ReactNode>(function
             <LayoutSection
               surface={RAIL_SURFACE}
               id={RAIL_SECTIONS.viewsSheets}
-              title="Views and sheets"
+              title={props.fileTree ? 'Views, sheets and files' : 'Views and sheets'}
               testId="views-sheets-panel"
               action={<NewViewOrSheetMenu onRequest={props.onRequest} canEdit={canEdit} blockedReason={blockedReason} />}
             >
-              <ViewsSheetsPanel headerless playbackForView={props.playbackForView} onOpenPlayback={props.onOpenPlayback} model={documents} canEdit={canEdit} blockedReason={blockedReason} open={props.open} onOpen={props.onOpen} onRequest={props.onRequest} onRenameView={props.onRenameView} userId={props.userId} />
+              <ViewsSheetsPanel headerless fileTree={props.fileTree} playbackForView={props.playbackForView} onOpenPlayback={props.onOpenPlayback} model={documents} canEdit={canEdit} blockedReason={blockedReason} open={props.open} onOpen={props.onOpen} onRequest={props.onRequest} onRenameView={props.onRenameView} userId={props.userId} />
             </LayoutSection>
           </TabsContent>
           <TabsContent value="display" forceMount className="flex min-h-0 flex-1 flex-col gap-3 overflow-y-auto overscroll-contain px-3 pb-4 [scrollbar-width:thin] data-[state=inactive]:hidden">
@@ -268,6 +272,7 @@ export const SurfaceRail = memo<(props: SurfaceRailProps) => ReactNode>(function
                 disciplineSet={() => openModelPackSet(props.store)}
               />
             </LayoutSection>
+            <ScanReference key={props.scanScope ?? props.projectId} surface={RAIL_SURFACE} viewer={props.scanViewer ?? null} />
             {page === 'display' && (
               <>
                 <Separator />

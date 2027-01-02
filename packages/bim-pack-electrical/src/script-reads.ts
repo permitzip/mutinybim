@@ -3,7 +3,7 @@ import { branchWireSettingsCommand, branchWireSettingsSchema, readBranchWireSett
 import { branchWireForVoltageDrop } from "./circuiting/branch-wire";
 import { electricalLinkDesign } from "./catalog/feeder-types";
 import { deviceSupplyLink, SUPPLY_FROM_HOST_KEY } from "./connections/host-supply";
-import { DEMAND_FACT_NAME, DEMAND_PROFILE_LIMITS, DemandProfileError, NEC_EDITIONS, NEC_LIGHTING_OCCUPANCIES, PERMITZIP_DESIGN_CRITERIA, necCite, necDwellingOptionalProfile, necDwellingStandardProfile, necEdition, noTablesForCode, notTheRecordedCode, resolveNecEdition, type LightingOccupancy, type StoredDemandProfile, type NecEdition } from "@permitzip/bim-calc";
+import { DEMAND_FACT_NAME, DEMAND_PROFILE_LIMITS, DemandProfileError, NEC_EDITIONS, demandProfileUnreadFields, NEC_LIGHTING_OCCUPANCIES, PERMITZIP_DESIGN_CRITERIA, necCite, necDwellingOptionalProfile, necDwellingStandardProfile, necEdition, noTablesForCode, notTheRecordedCode, resolveNecEdition, type LightingOccupancy, type StoredDemandProfile, type NecEdition } from "@permitzip/bim-calc";
 import { CONDUIT_TYPES, QUANTITIES, QUANTITY_KEYS, bagSummary, connectionTypeSummary, connectionTypes, elementsOfKind, linkAdapterId, linkServing, serviceLinkName, type ElementId, type ModelState } from "@permitzip/bim-kernel";
 import type { PackReadScope } from "@permitzip/bim-kernel/packs";
 import { circuitTemplateOf, circuitTemplates } from "./catalog/circuit-templates";
@@ -11,11 +11,12 @@ import { demandProfileEntries, demandProfileEntryOf, type DemandProfileEntry } f
 import { electricalNodeDisplayReport, electricalNodeSizingReport, electricalRulesById, hasRegisteredElectricalRules } from "./fields/rules-registry";
 import { feederTypeText, feederTypes } from "./catalog/feeder-types";
 import { loadClasses } from "./catalog/load-classes";
-import { NEC_DEMAND_METHODS, demandChoiceProblem, electricalRulesForProfile, necElectricalRules, necRulesFor, profileElectricalRules, type NecDemandMethod } from "./calc/aggregation-rules";
+import { NEC_DEMAND_METHODS, demandChoiceProblem, electricalRulesForProfile, necElectricalRules, necRulesFor, profileElectricalRules, unreadFieldsText, type NecDemandMethod } from "./calc/aggregation-rules";
 import { proposeFeederType } from "./calc/feeder-type";
 import { transformerCandidates } from "./calc/transformer-candidates";
 import { electricalCheck, nodesBelow } from "./connections/check";
 import { ElectricalLoadEngine, hasIncompleteLoad, missingLoadText, type ElectricalNodeReport, vaPerAmp } from "./connections/engine";
+import { motorsSetAsideNotes } from "./connections/loads";
 import { deviceLoad, distributionEquipment } from "./connections/panel";
 import { connectedLoadFacts } from "./planned-row-facts";
 import { planRebalance } from "./connections/rebalance";
@@ -31,7 +32,7 @@ import { reviewSelectedLuminaireSources } from "./photometrics/parameters";
 import { exportRadianceScene } from "./photometrics/radiance-export";
 import { DaylightStudyError, evaluateDaylightStudy } from "./photometrics/daylight-study";
 import { AnnualDaylightStudyError, evaluateAnnualDaylightStudy } from "./photometrics/annual-daylight";
-import { ELECTRICAL_TOOL_ARGS, type ElectricalPackRead } from "./agent-tools";
+import { ELECTRICAL_TOOL_ARGS, electricalInputIssues as issuesIn, type ElectricalPackRead } from "./agent-tools";
 import { LOAD_SCENARIO_KINDS, loadScenarioScopeProblem, loadScenarios, loadScenariosSchema, scenarioPanelId } from "./load-scenarios";
 import { readRacewayProduct } from "./conduit/manufactured";
 import { CONDUIT_MAX_BENDS_DEG, CONDUIT_PRODUCTS, CONDUIT_TRADE_SIZES, conduitInternalAreas, conduitOutsideDiameterMm, racewayBendCodeCitation, racewayMinBendRadiusMm } from "./conduit/products";
@@ -93,7 +94,17 @@ function rulesForChoice(model: Pick<ModelState, "elements">, nec: NecEdition, ch
       if (typeof id === "string" && hasRegisteredElectricalRules(id)) throw new DemandProfileError(`"${id}" is a registered rule set. Give the profile an id of its own (firm.my-method), or pass the registered method without a profile.`);
       // Typed, not checked: the registry checks a profile when it resolves it, and refuses a bad one in words.
       const inline: object = choice.profile;
-      return electricalRulesForProfile(nec, inline as StoredDemandProfile, { ...given, project: saved.map((e) => e.profile) });
+      const fields = demandProfileUnreadFields(inline);
+      const misspelled = fields.length > 0 ? unreadFieldsText(typeof id === "string" ? id : "given", fields) : null;
+      try {
+        const rules = electricalRulesForProfile(nec, inline as StoredDemandProfile, { ...given, project: saved.map((e) => e.profile) });
+        if (!misspelled) return rules;
+      } catch (error) {
+        // A misspelled name is often why the profile can't be used: say both.
+        if (error instanceof DemandProfileError && misspelled) throw new DemandProfileError(`${error.message} ${misspelled}`);
+        throw error;
+      }
+      throw new DemandProfileError(misspelled);
     }
     const entry = savedProfile(model, choice.profile);
     // Facts given with the read win over the panel's own, which win over the ones saved with the profile.
@@ -228,13 +239,13 @@ function resolveRules(model: Pick<ModelState, "elements">, nec: (typeof NEC_EDIT
 
 const LOADS_INPUT = z.strictObject({ panel: z.string().min(1).max(200), nec_edition: edition, occupancy, method, profile, facts, scenarios: loadScenariosSchema.optional() });
 const CHECK_INPUT = z.strictObject({ panel: z.string().min(1).max(200).optional().describe("Check only this panel (mark, panel name or id) and everything it feeds; absent: the whole model."), nec_edition: edition, occupancy, method, profile, facts });
-const CATALOG_INPUT = z.object({ kind: z.enum(["all", "connection_types", "feeder_types", "templates", "demand_profiles", "load_classes"]).optional() });
-const REBALANCE_INPUT = z.object({ panel: z.string().min(1).max(200), keep_circuits: z.array(z.string().min(1)).max(200).optional(), max_moves: z.number().int().min(1).max(84).optional() });
-const TEMPLATE_INPUT = z.object({
+const CATALOG_INPUT = z.strictObject({ kind: z.enum(["all", "connection_types", "feeder_types", "templates", "demand_profiles", "load_classes"]).optional() });
+const REBALANCE_INPUT = z.strictObject({ panel: z.string().min(1).max(200), keep_circuits: z.array(z.string().min(1)).max(200).optional(), max_moves: z.number().int().min(1).max(84).optional() });
+const TEMPLATE_INPUT = z.strictObject({
   template: z.string().min(1).max(200),
-  units: z.array(z.object({ panel: z.string().min(1).max(200), rooms: z.array(z.string().min(1)).min(1).max(100), label: z.string().max(120).optional() })).min(1).max(200),
+  units: z.array(z.strictObject({ panel: z.string().min(1).max(200), rooms: z.array(z.string().min(1)).min(1).max(100), label: z.string().max(120).optional() })).min(1).max(200),
 });
-const FEEDER_INPUT = z.object({
+const FEEDER_INPUT = z.strictObject({
   panel: z.string().min(1).max(200),
   nec_edition: edition,
   occupancy,
@@ -245,8 +256,6 @@ const FEEDER_INPUT = z.object({
   material: ELECTRICAL_TOOL_ARGS.bim_electrical_catalog.material,
   conduit: ELECTRICAL_TOOL_ARGS.bim_electrical_catalog.conduit,
 });
-
-const issuesIn = (error: z.ZodError) => ({ refused: `Those inputs don't fit: ${error.issues.map((i) => `${i.path.join(".") || "input"} ${i.message}`).join("; ")}` });
 
 /** The connection types, feeder types and room templates the model holds. */
 export function electricalCatalog(model: ModelState, kind: "all" | "connection_types" | "feeder_types" | "templates" | "demand_profiles" | "load_classes" = "all") {
@@ -293,7 +302,8 @@ function feederFromReport(model: ModelState, nec: NecEdition, panelId: string, r
   if (!sized.entry) return { for: info.name, refused: sized.refusal };
   // Report the actual circuit result, without repeating its continuous
   // factor here or treating a rounded device rating as the load.
-  const { demandVa, continuousVa, sizingVa, notes } = report.demand;
+  const { demandVa, continuousVa, sizingVa } = report.demand;
+  const notes = [...report.demand.notes, ...motorsSetAsideNotes(report.links)];
   const loadBasis = { demandVa, continuousVa, sizingVa, feederSizingVa: sized.run.detail.requiredA * per, notes, ...(report.demand.areaBasis ? { areaBasis: report.demand.areaBasis } : {}) };
   const issues = sized.run.issues.map((i) => i.message);
   if (sized.phaseNote) issues.push(sized.phaseNote);
@@ -397,7 +407,7 @@ function panelLoads(model: ModelState, panelId: string, parsed: { readonly data:
   const codeNote = outsideNec
     ? `Advisory comparison for ${report.name} under ${report.rules.label}. ${notTheRecordedCode(outsideNec)}`
     : r.note;
-  const notes = [...(partial ? [partial] : []), ...(own ? [own.says] : []), ...(codeNote ? [codeNote] : [])];
+  const notes = [...(partial ? [partial] : []), ...(own ? [own.says] : []), ...(codeNote ? [codeNote] : []), ...(report.rules.unread ? [report.rules.unread] : []), ...motorsSetAsideNotes(report.links)];
   if (notes.length === 0) return report;
   return {
     ...report,
@@ -406,6 +416,12 @@ function panelLoads(model: ModelState, panelId: string, parsed: { readonly data:
     ...(own ? { override: { profile: own.profile, reason: own.reason, used: own.used } } : {}),
     ...(codeNote ? { codeNote } : {}),
   };
+}
+
+/** What an answer says beside its numbers: the edition it used, and the fields of a saved profile nothing reads. */
+function answerNote(note: string | null, rules: { readonly unread?: string }): { readonly note?: string } {
+  const says = [note, rules.unread].filter(Boolean).join(" ");
+  return says ? { note: says } : {};
 }
 
 /** An explicit method applies throughout. Otherwise each node makes its own choice. */
@@ -434,7 +450,7 @@ function checkRead(model: ModelState, input: unknown) {
     items: items.map((i) => ({ severity: i.severity, says: i.message, elementIds: i.elementIds })),
     ...(scoped ? { scope: { panel: parsed.data.panel, nodes: scoped.map((id) => engine.loads(model, id)?.info.name ?? id) } } : {}),
     rules: { id: r.rules.id, label, placeholder: r.rules.placeholder },
-    ...(r.note ? { note: r.note } : {}),
+    ...answerNote(r.note, r.rules),
   };
 }
 
@@ -495,7 +511,7 @@ function feederRead(model: ModelState, input: unknown) {
     ...out,
     rules: { id: rules.id, label: rules.label, placeholder: rules.placeholder },
     ...(own ? { override: { profile: own.profile, reason: own.reason, used: own.used, says: own.says } } : {}),
-    ...(r.note ? { note: r.note } : {}),
+    ...answerNote(r.note, rules),
   };
 }
 
@@ -528,7 +544,7 @@ export function transformerCandidatesRead(model: ModelState, input: unknown, sco
   if (!report) return { refused: `${data.panel} has no load report.` };
   const out = transformerCandidates(model, panelId, report, { ...(data.type_ids ? { typeIds: data.type_ids } : {}), ...(sourceId ? { sourceId } : {}) });
   if ("refused" in out) return out;
-  return { ...out, rules: { id: report.rules.id, label: report.rules.label, placeholder: report.rules.placeholder }, ...(r.note ? { note: r.note } : {}) };
+  return { ...out, rules: { id: report.rules.id, label: report.rules.label, placeholder: report.rules.placeholder }, ...answerNote(r.note, report.rules) };
 }
 
 const RADIANCE_EXPORT_INPUT = z
@@ -888,7 +904,7 @@ export const ELECTRICAL_SCRIPT_READS: readonly ElectricalPackRead[] = [
   { id: "electrical.branch_wire", label: "Manual branch wire and proportional equipment ground for voltage drop", run: branchWireRead },
   { id: "electrical.disconnect_plan", label: "Plan inserting or removing an inline disconnect", run: disconnectRead },
   { id: "electrical.disconnect_starter", label: "Local disconnect type for the supply voltage and switch rating", run: disconnectStarterRead },
-  { id: "electrical.raceway_product", label: "Build a conduit body or sweep part definition from a drawing", run: (_model, input) => readRacewayProduct(input) },
+  { id: "electrical.raceway_product", label: "Build a conduit body, sweep, coupling or connector part definition from a drawing", run: (_model, input) => readRacewayProduct(input) },
   { id: "electrical.conduit_products", label: "Conduit types, trade sizes, outside diameters, internal areas and bend radii", run: conduitProductsRead },
   { id: "electrical.load_inventory", label: "Recorded panel VA and missing circuit data, without sizing", run: inventoryRead },
   { id: "electrical.loads", label: "A panel's connected and demand loads, per phase, and declared simultaneous-load scenarios", run: loadsRead },

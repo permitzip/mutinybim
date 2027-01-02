@@ -59,11 +59,53 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
     example: `import { defineScript, structural } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: { levels: true, kinds: ["service_catalog", "determination", "slab", "architecture.roof"] },\n  parameters: {},\n  run(ctx) {\n    const criteria = structural.loadCriteria(ctx);\n    ctx.report("Structural load criteria and recorded loading standard", criteria);\n  },\n});\n`,
   },
   {
+    name: "structural.loadCombinationEnvelope",
+    summary: "Evaluate ASCE/SEI 7-22 LRFD (§2.3.1 basic, §2.3.6 seismic) and/or ASD (§2.4.1 basic, §2.4.5 seismic) load combinations and controlling max/min envelopes on unfactored scalar load effects (`D`, `L`, `Lr`, `S`, `R`, `W`, `Eh`, `F`, `H`, each with `{ value, source }`) in any consistent `unit`, via `struct.load_combinations`. Evaluates ±W and ±Eh reversals, vertical seismic `Ev = 0.2·S_DS·D` (§12.4.2.2), redundancy `rho` (§12.3.4), companion live factor `f1` (0.5 or 1.0), ASCE 7-22 strength-level snow factors, fluid `F` and earth `H` factors, and separate §12.4.3 `omega0` overstrength envelopes. Supply sourced `sds` with `Eh`. Companion live load defaults to 1.0. Use 0.5 only when the exception applies. Read only.",
+    topics: ["structural", "load combinations", "load combination envelope", "ASCE 7-22", "ASCE 7", "LRFD", "ASD", "2.3.1", "2.3.6", "2.4.1", "2.4.5", "seismic load combinations", "overstrength", "omega0", "wind uplift", "reversal", "Ev", "redundancy", "rho", "struct.load_combinations"],
+    signature: "loadCombinationEnvelope(ctx: ScriptContext, spec: LoadCombinationEnvelopeSpec): LoadCombinationEnvelopeResult",
+    example: kitExampleSource("asce7-load-combinations"),
+  },
+  {
+    name: "structural.loadCombinationsBlock",
+    summary: "Build a live `struct.load_combinations` calculation sheet block (`{ template, options }`) for `documents.placeCalcBlock`, printing unfactored load cases with sources, controlling LRFD/ASD max/min envelopes (and optional §12.4.3 overstrength envelopes), and the full ASCE 7-22 combination breakdown table. Validates every option upfront.",
+    topics: ["structural", "load combinations", "calc block", "calculation sheet", "ASCE 7-22", "LRFD", "ASD", "envelope", "overstrength", "struct.load_combinations", "placeCalcBlock"],
+    signature: "loadCombinationsBlock(spec: LoadCombinationsBlockSpec): LoadCombinationsBlock",
+    example: kitExampleSource("asce7-load-combinations"),
+  },
+  {
     name: "structural.serviceability",
     summary: "Evaluate structural beam serviceability deflections against the host's shared firm/project policy context (`struct.deflection_limits` lookup table, `design_limit` records, confirmed `code_of_record.structural`, and explicit member criteria such as `struct.serviceability.member_application` and `struct.serviceability.creep_factor`). Never ships copyrighted tables and explicitly distinguishes `unavailable_library`, `missing_table`, and `invalid_table` instead of silently passing. Declare `reads: { levels: true, kinds: [\"beam\", \"column\", \"slab\", \"component\", \"part\", \"part_type\", \"element_type\", \"organization\", \"determination\"] }`.",
     topics: ["structural", "serviceability", "deflection", "deflection limit", "deflection limits", "policy context", "lookup_table", "struct.deflection_limits", "design_limit", "code_of_record.structural", "L/360", "L/240", "creep", "Kcr", "beam deflection", "span ratio", "unavailable_library", "missing_table", "invalid_table"],
     signature: "serviceability(ctx: ScriptContext, spec?: StructuralServiceabilityInput): StructuralServiceabilityReadResult",
     example: kitExampleSource("structural-serviceability-policy"),
+  },
+  {
+    name: "structural.steelShearTabCheck",
+    summary: "Check a conventional AISC 360-22 Chapter J single-plate bolted shear connection (steel shear tab) in LRFD or ASD via `struct.steel_shear_tab`. Uses the instantaneous center bolt coefficient at half the connection eccentricity. Evaluates bolt shear (§J3.7, Eq. J3-1), plate bolt bearing and tearout (§J3.11, Eq. J3-6a/b), plate shear yielding (§J4.2(a), Eq. J4-3), plate shear rupture (§J4.2(b), Eq. J4-4 with §B4.3b dh + 1/16 in), plate block shear rupture (§J4.3, Eq. J4-5), optional double-sided fillet weld shear (§J2.4, Eq. J2-4), and optional beam web bearing/tearout (§J3.11), plus AISC Manual Part 10 ductility (tp <= db/2 + 1/16 in) and eccentricity (a <= 3.5 in) checks. Missing eccentricity returns INCOMPLETE. Exceeding the conventional connection limits prevents a pass. Material and fastener strengths require `{ value, source }` provenance; omitted optional checks return null with explicit Not checked warnings. Read only.",
+    topics: ["structural", "steel shear tab", "shear tab", "single-plate", "single plate", "shear connection", "bolted shear", "bolt shear", "bolt bearing", "tearout", "block shear", "plate shear yielding", "plate shear rupture", "fillet weld", "AISC 360-22", "AISC Chapter J", "AISC Manual Part 10", "LRFD", "ASD", "struct.steel_shear_tab"],
+    signature: "steelShearTabCheck(ctx: ScriptContext, spec: SteelShearTabCheckSpec): SteelShearTabCheckResult",
+    example: `import { defineScript, structural } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: {},\n  parameters: {},\n  run(ctx) {\n    const check = structural.steelShearTabCheck(ctx, {\n      basis: "lrfd",\n      shear_kip: 40,\n      bolt_count: 3,\n      bolt_diameter_in: 0.75,\n      bolt_fnv_ksi: { value: 54, source: "AISC 360-22 Table J3.2 Group A-N (example)" },\n      bolt_spacing_in: 3.0,\n      edge_vertical_in: 1.5,\n      edge_horizontal_in: 1.5,\n      eccentricity_in: 3.0,\n      plate_thickness_in: 0.375,\n      plate_length_in: 9.0,\n      plate_fy_ksi: { value: 36, source: "ASTM A36 (example)" },\n      plate_fu_ksi: { value: 58, source: "ASTM A36 (example)" },\n      weld_size_in: 0.25,\n      weld_fexx_ksi: { value: 70, source: "AWS E70XX (example)" },\n    });\n    ctx.report("Steel shear tab check", { governing: check.governingLimitState, capacityKip: check.governingAvailableKip, utilization: check.utilization, passes: check.passes });\n  },\n});\n`,
+  },
+  {
+    name: "structural.steelShearTabBlock",
+    summary: "Build a validated live calculation sheet block payload (`{ template: \"struct.steel_shear_tab\", options }`) for `documents.placeCalcBlock`. Flattens `{ value, source }` material/fastener inputs into `<key>` and `<key>_source` sheet options, refuses invalid geometry or missing sources upfront, and prints every AISC 360-22 Chapter J shear tab limit state, governing capacity, ductility checks, and explicit Not checked warnings live on the sheet.",
+    topics: ["structural", "steel shear tab", "shear tab", "single-plate", "calc block", "live block", "calculation sheet", "block shear", "bolt shear", "fillet weld", "AISC 360-22", "struct.steel_shear_tab", "placeCalcBlock"],
+    signature: "steelShearTabBlock(spec: SteelShearTabBlockSpec): SteelShearTabBlock",
+    example: `import { defineScript, documents, structural, units } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: {},\n  parameters: {},\n  run(ctx) {\n    const sheet = documents.sheet(ctx, { number: "S-501", name: "STEEL SHEAR TAB CALC", discipline: "structure" });\n    const block = structural.steelShearTabBlock({\n      mark: "ST-1",\n      basis: "lrfd",\n      shear_kip: 40,\n      bolt_count: 3,\n      bolt_diameter_in: 0.75,\n      bolt_fnv_ksi: { value: 54, source: "AISC 360-22 Table J3.2 Group A-N (example)" },\n      bolt_spacing_in: 3.0,\n      edge_vertical_in: 1.5,\n      edge_horizontal_in: 1.5,\n      eccentricity_in: 3.0,\n      plate_thickness_in: 0.375,\n      plate_length_in: 9.0,\n      plate_fy_ksi: { value: 36, source: "ASTM A36 (example)" },\n      plate_fu_ksi: { value: 58, source: "ASTM A36 (example)" },\n      weld_size_in: 0.25,\n      weld_fexx_ksi: { value: 70, source: "AWS E70XX (example)" },\n    });\n    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(30) }, { title: "STEEL SHEAR TAB (AISC 360-22)", options: block.options });\n  },\n});\n`,
+  },
+  {
+    name: "structural.diaphragmCollectorCheck",
+    summary: "Run `struct.asce7_diaphragm_collector` for ASCE/SEI 7-22 §12.10.1 & §12.10.2 diaphragm collector (drag strut) axial force diagrams along a wall or braced-frame line with 1..N non-overlapping resisting segments. Computes uniform diaphragm shear v_d = V_line / L_line, resisting-segment unit shear v_w = V_line / L_w, exact piecewise-linear axial force F(x) at every kink station with end-of-line equilibrium F(L_line) = 0, peak reversible drag force |F_c|_max, optional §12.10.2.1 seismic overstrength force F_c,Omega0 = Omega_0 * |F_c|_max (ASCE 7-22 Table 12.2-1), the governing envelope of line and Fpx collector demands, optional simple-span or cantilever diaphragm moment and chord force T_c = C_c = M_u / d, and optional collector/chord axial utilizations. Every load, Omega_0 and capacity enters as `{ value, source }`; omitted optional inputs return `null` with explicit 'Not checked' warnings. Read only.",
+    topics: ["structural", "diaphragm collector", "collector", "drag strut", "drag force", "collector force", "axial force diagram", "overstrength", "omega0", "Omega_0", "ASCE 7-22", "ASCE 7-22 12.10.2", "ASCE 7-22 12.10.2.1", "ASCE 7-22 12.10.1", "Table 12.2-1", "diaphragm chord", "chord force", "discontinuous shear wall", "braced frame", "struct.asce7_diaphragm_collector", "seismic", "wind"],
+    signature: "diaphragmCollectorCheck(ctx: ScriptContext, spec: DiaphragmCollectorCheckSpec): RunResult",
+    example: `import { defineScript, structural } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: {},\n  parameters: {},\n  run(ctx) {\n    const res = structural.diaphragmCollectorCheck(ctx, {\n      line_length_ft: 80,\n      diaphragm_reaction_kip: { value: 140, source: "Synthetic diaphragm reaction on Grid Line A" },\n      segments: [\n        { id: "SW-1", start_ft: 10, end_ft: 25 },\n        { id: "SW-2", start_ft: 45, end_ft: 65 },\n      ],\n      omega0: { value: 2.5, source: "ASCE 7-22 Table 12.2-1 (synthetic example)" },\n      load_case: "seismic", sdc: "D", load_basis: "LRFD",\n      fpx_collector_kip: { value: 60, source: "Synthetic governing collector effect from Fpx cases" },\n      collector_capacity_kip: { value: 75, source: "Synthetic collector axial capacity" },\n    });\n    if (!res.ok) throw new Error(res.reason);\n    ctx.report("Diaphragm collector", res.run.values.filter((v) => v.key.startsWith("peak_") || v.key === "collector_utilization"));\n  },\n});\n`,
+  },
+  {
+    name: "structural.diaphragmCollectorBlock",
+    summary: "Build a live calculation sheet block descriptor (`{ template, options }`) for `struct.asce7_diaphragm_collector` ready to pass directly to `documents.placeCalcBlock`. Validates every collector segment, sourced load, optional Omega_0, optional chord span and optional capacity up front and chunks `segments_json` automatically when needed. Use with `documents.placeCalcBlock(ctx, sheet, block.template, at, { options: block.options })`.",
+    topics: ["structural", "diaphragm collector", "collector", "drag strut", "overstrength", "ASCE 7-22", "ASCE 7-22 12.10.2", "diaphragm chord", "live block", "calc block", "sheet", "placeCalcBlock", "struct.asce7_diaphragm_collector"],
+    signature: "diaphragmCollectorBlock(spec: DiaphragmCollectorBlockSpec): DiaphragmCollectorBlock",
+    example: `import { defineScript, documents, structural, units } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: { levels: true, kinds: ["sheet"] },\n  parameters: {},\n  run(ctx) {\n    const block = structural.diaphragmCollectorBlock({\n      mark: "Grid Line A",\n      line_length_ft: 60,\n      diaphragm_reaction_kip: { value: 60, source: "Synthetic diaphragm reaction on Grid Line A" },\n      segments: [{ id: "SW-1", start_ft: 20, end_ft: 40 }],\n      omega0: { value: 2.5, source: "ASCE 7-22 Table 12.2-1 (synthetic example)" },\n      load_case: "seismic", sdc: "D", load_basis: "LRFD",\n      fpx_collector_kip: { value: 60, source: "Synthetic governing collector effect from Fpx cases" },\n    });\n    const sheet = documents.sheet(ctx, { number: "S-704", name: "DIAPHRAGM COLLECTOR CHECK" });\n    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(20), y: units.mm(20) }, { options: block.options });\n  },\n});\n`,
   },
   {
     name: "structural.sheetSet",
@@ -115,6 +157,76 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
     example: kitExampleSource("seismic-drift-pdelta"),
   },
   {
+    name: "structural.steelBasePlateCheck",
+    summary: "Check a steel column base plate per AISC 360-22 §J8 (concrete bearing with confinement cap sqrt(A2/A1) <= 2.0) and AISC Design Guide 1 (3rd Ed.) base plate flexural yielding in LRFD (phi_c = 0.65, phi_b = 0.90) or ASD (Omega_c = 2.31, Omega_b = 1.67). Runs `struct.steel_base_plate` across concentric axial compression (m, n, lambda·n'), small-moment eccentricity (e <= e_crit, zero anchor tension), and large-moment eccentricity (e > e_crit, requiring anchor_edge_distance_in to solve bearing length Y, anchor rod tension Tu/Ta, and bearing + tension plate thicknesses). Accepts either a Structural catalog W-shape section or explicit column_d_in and column_bf_in; requires `{ value, source }` provenance on plate_fy_ksi and concrete_fc_ksi; fails closed on invalid geometry or non-equilibrium plate dimensions. Anchor tension requires sourced anchor_group_available_kip covering both steel and anchorage on the same design basis, or status is incomplete. Read only.",
+    topics: ["structural", "steel column base plate", "base plate", "AISC Design Guide 1", "DG1", "AISC 360-22", "J8", "concrete bearing", "plate thickness", "concentric", "eccentric", "small moment", "large moment", "anchor tension", "anchor rods", "LRFD", "ASD", "struct.steel_base_plate", "steelBasePlateCheck", "read only"],
+    signature: "steelBasePlateCheck(ctx: ScriptContext, spec: SteelBasePlateInput): SteelBasePlateCheckResult",
+    example: `import { defineScript, structural } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: {},\n  parameters: {},\n  run(ctx) {\n    const check = structural.steelBasePlateCheck(ctx, {\n      basis: "lrfd",\n      section: "W10X33",\n      plate_n_in: 18,\n      plate_b_in: 16,\n      plate_thickness_in: 1.5,\n      plate_fy_ksi: { value: 36, source: "ASTM A36 structural steel plate" },\n      concrete_fc_ksi: { value: 4.0, source: "Project structural notes: 4,000 psi concrete" },\n      support_area_a2_in2: 1152,\n      axial_kip: 350,\n      moment_kip_ft: 80,\n    });\n    ctx.report("Steel base plate check", { status: check.status, regime: check.regime, tReqIn: check.detail.requiredThicknessIn, anchorTensionKip: check.detail.anchorTensionKip });\n  },\n});\n`,
+  },
+  {
+    name: "structural.steelBasePlateBlock",
+    summary: "Build a validated live calculation sheet block payload (`{ template: \"struct.steel_base_plate\", options }`) for `documents.placeCalcBlock`. Serializes sourced plate Fy and concrete f'c into flat `<key>_source` sheet options, validates column/plate geometry and large-moment equilibrium up front, and prints AISC 360-22 §J8 concrete bearing, Design Guide 1 plate flexure utilization, and large-moment anchor tension notes on the sheet.",
+    topics: ["structural", "steel column base plate", "base plate", "AISC Design Guide 1", "J8", "calc block", "calculation sheet", "placeCalcBlock", "struct.steel_base_plate", "steelBasePlateBlock", "anchor tension", "bearing"],
+    signature: "steelBasePlateBlock(spec: SteelBasePlateBlockSpec): SteelBasePlateBlock",
+    example: `import { defineScript, documents, structural, units } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: { levels: true, kinds: ["sheet", "drawing_item"] },\n  parameters: {},\n  run(ctx) {\n    const sheet = documents.sheet(ctx, { number: "S-501", name: "Base Plate Calculations" });\n    const block = structural.steelBasePlateBlock({\n      basis: "lrfd",\n      section: "W10X33",\n      plate_n_in: 18,\n      plate_b_in: 16,\n      plate_thickness_in: 1.5,\n      plate_fy_ksi: { value: 36, source: "ASTM A36 structural steel plate" },\n      concrete_fc_ksi: { value: 4.0, source: "Project structural notes: 4,000 psi concrete" },\n      support_area_a2_in2: 1152,\n      axial_kip: 350,\n      mark: "BP-1",\n    });\n    const blockId = documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(40), y: units.mm(40) }, { options: block.options });\n    ctx.report("Placed base plate block", { sheet, blockId });\n  },\n});\n`,
+  },
+  {
+    name: "structural.aciPunchingShearCheck",
+    summary: "Run the ACI 318-19 Chapter 22 two-way (punching) shear and eccentric unbalanced moment transfer check (`struct.aci_punching_shear`) for an interior (4-sided, αs=40), edge (3-sided, αs=30, optional edge_offset_in <= d/2), or corner (2-sided, αs=20) slab-column connection without shear reinforcement. Computes critical section b1, b2, b0 at d/2, size-effect factor λs = min(1, √(2/(1+d/10))), three-equation concrete shear strength vc (Table 22.6.5.2 with √f'c <= 100 psi cap), φvc (φ=0.75), eccentric moment-transfer properties γv, Jc, c_AB, c_CD, factored stresses vu_direct, vu_moment, vu_max, vu_min and utilization. For an edge or corner, enter mu_kip_ft about the critical section centroid, including explicit zero, or the result is NOT CHECKED. Requires explicit `{ value, source }` for `fc_psi`. Read only.",
+    topics: ["structural", "ACI 318", "ACI 318-19", "punching shear", "two-way shear", "slab-column", "flat slab", "flat plate", "unbalanced moment", "moment transfer", "gamma_v", "Jc", "critical section", "b0", "lambda_s", "size effect", "Table 22.6.5.2", "interior column", "edge column", "corner column", "struct.aci_punching_shear", "read only"],
+    signature: "aciPunchingShearCheck(ctx: ScriptContext, spec: AciPunchingShearCheckSpec): AciPunchingShearCheckResult",
+    example: `import { defineScript, documents, structural, units } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: { levels: true, kinds: ["sheet", "drawing_item"] },\n  parameters: {},\n  run(ctx) {\n    const spec = {\n      mark: "C-1 (Interior)",\n      column_location: "interior" as const,\n      c1_in: 20,\n      c2_in: 20,\n      d_in: 8,\n      fc_psi: { value: 4000, source: "Project structural notes, normalweight concrete" },\n      vu_kip: 140,\n      mu_kip_ft: 45,\n    };\n    const res = structural.aciPunchingShearCheck(ctx, spec);\n    ctx.report("ACI 318-19 punching shear check", { status: res.status, utilization: res.utilization, governingEq: res.detail.governingVcEquation, vuMaxPsi: res.detail.vuMaxPsi, phiVcPsi: res.detail.phiVcPsi });\n    const sheet = documents.sheet(ctx, { number: "S-PS1", name: "TWO-WAY PUNCHING SHEAR" });\n    const block = structural.aciPunchingShearBlock(spec);\n    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { title: "C-1 PUNCHING SHEAR", options: block.options });\n  },\n});\n`,
+  },
+  {
+    name: "structural.aciPunchingShearBlock",
+    summary: "Build validated `{ template: \"struct.aci_punching_shear\", options }` for `documents.placeCalcBlock` to place a live ACI 318-19 two-way punching shear and unbalanced moment transfer calculation table on a drawing sheet. Refuses unknown options, missing `fc_psi.source`, or invalid edge overhang before writing anything.",
+    topics: ["structural", "ACI 318", "ACI 318-19", "punching shear", "two-way shear", "calc sheet", "calc block", "documents.placeCalcBlock", "unbalanced moment", "Table 22.6.5.2", "struct.aci_punching_shear"],
+    signature: "aciPunchingShearBlock(spec: AciPunchingShearCheckSpec): AciPunchingShearBlock",
+    example: `import { defineScript, documents, structural, units } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "layout",\n  reads: { levels: true, kinds: ["sheet", "drawing_item"] },\n  parameters: {},\n  run(ctx) {\n    const sheet = documents.sheet(ctx, { number: "S-PS1", name: "TWO-WAY PUNCHING SHEAR" });\n    const block = structural.aciPunchingShearBlock({\n      mark: "E-1 (Edge)",\n      column_location: "edge",\n      c1_in: 18,\n      c2_in: 18,\n      d_in: 7.5,\n      fc_psi: { value: 4000, source: "Project structural notes" },\n      vu_kip: 55,\n      mu_kip_ft: 60,\n    });\n    documents.placeCalcBlock(ctx, sheet, block.template, { x: units.mm(25), y: units.mm(25) }, { title: "E-1 PUNCHING SHEAR", options: block.options });\n  },\n});\n`,
+  },
+  {
+    name: "structural.steelTensionGussetCheck",
+    summary: "Run AISC 360-22 Chapters D, E & J and AISC Manual Part 9 LRFD design checks for bolted or welded steel tension braces and gusset plates via `struct.steel_tension_gusset`: optional §D1 slenderness (L/r <= 300), brace tensile yielding (§D2(a)), tensile rupture with shear lag U and §B4.3b net area (§D2(b), Table D3.1), brace block shear (§J4.3), bolt shear & bearing/tearout (§J3.6, §J3.10) or fillet weld & base-metal shear (§J2.4, §J4.2), gusset Whitmore section yielding/rupture & block shear (§J4.1, §J4.3), and optional Thornton gusset compression buckling (§J4.4, §E3) when `pu_comp_kip > 0`. Compression requires sourced nominal brace strength `brace_pn_kip`. Fasteners take the larger demand. Refuses invalid geometry, net area <= 0, and unknown options. Read only.",
+    topics: ["structural", "steel", "tension brace", "gusset plate", "gusset", "whitmore", "thornton", "shear lag", "block shear", "bolt shear", "bolt bearing", "fillet weld", "AISC 360-22", "AISC 360", "Chapter D", "Chapter J", "D2", "J4", "J3", "J2", "struct.steel_tension_gusset", "read only"],
+    signature: "steelTensionGussetCheck(ctx: ScriptContext, spec: SteelTensionGussetCheckSpec): SteelTensionGussetCheckResult",
+    example: kitExampleSource("steel-tension-gusset"),
+  },
+  {
+    name: "structural.steelTensionGussetBlock",
+    summary: "Validate AISC 360-22 steel tension brace & gusset plate inputs and build flat sheet block options (`template: \"struct.steel_tension_gusset\"`, `title`, `options`) ready to pass to `documents.placeCalcBlock`.",
+    topics: ["structural", "steel", "tension brace", "gusset plate", "gusset", "whitmore", "thornton", "calc block", "sheet block", "AISC 360-22", "struct.steel_tension_gusset", "documents.placeCalcBlock"],
+    signature: "steelTensionGussetBlock(spec: SteelTensionGussetBlockSpec): SteelTensionGussetBlockOptions",
+    example: kitExampleSource("steel-tension-gusset"),
+  },
+  {
+    name: "structural.aciAnchorBoltCheck",
+    summary: "Run ACI 318-19 Chapter 17 cast-in-place headed concrete anchor bolt/rod group tension, shear and combined interaction checks (`struct.anchor_bolt_aci318`) via `ctx.calc`. Evaluates tension steel (§17.6.1), concrete tension breakout (§17.6.2 with §17.6.2.1.2 narrow-section h'_ef and §17.6.2.2.3 deep-embedment N_b), concrete pullout (§17.6.3), side-face blowout (§17.6.4), shear steel (§17.7.1 with 0.80 grout pad option), concrete shear breakout (§17.7.2 with ψ_c,V edge reinforcement options), concrete pryout (§17.7.3), seismic 0.75 concrete capacity reduction (§17.10.5.4), f'c > 10,000 psi cap (§17.3.1), and §17.8 trilinear + 5/3 power-law interaction. Supports ASTM F1554 Gr. 36/55/105, A307, A193-B7 presets or explicit steel properties and ASME B1.1 UNC / heavy hex defaults. Check status for incomplete seismic or partial-contact cases. Read only.",
+    topics: ["structural", "anchor bolt", "anchor rod", "concrete anchor", "ACI 318", "ACI 318-19", "Chapter 17", "17.6", "17.7", "17.8", "17.10.5.4", "concrete breakout", "tension breakout", "shear breakout", "pullout", "side-face blowout", "pryout", "tension-shear interaction", "F1554", "A307", "A193", "grout pad", "struct.anchor_bolt_aci318", "base plate", "read only"],
+    signature: "aciAnchorBoltCheck(ctx: ScriptContext, spec: AciAnchorBoltCheckSpec): AciAnchorBoltCheckResult",
+    example: kitExampleSource("aci-anchor-bolt"),
+  },
+  {
+    name: "structural.aciAnchorBoltBlock",
+    summary: "Validate ACI 318-19 Chapter 17 cast-in-place headed concrete anchor bolt inputs and build flat sheet block options (`template: \"struct.anchor_bolt_aci318\"`, `title`, `options`) ready to pass directly to `documents.placeCalcBlock`.",
+    topics: ["structural", "anchor bolt", "anchor rod", "concrete anchor", "ACI 318-19", "Chapter 17", "calc block", "sheet block", "struct.anchor_bolt_aci318", "documents.placeCalcBlock"],
+    signature: "aciAnchorBoltBlock(spec: AciAnchorBoltBlockSpec): AciAnchorBoltBlockOptions",
+    example: kitExampleSource("aci-anchor-bolt"),
+  },
+  {
+    name: "structural.woodShearWallCheck",
+    summary: "Run ANSI/AWC SDPWS-2021 Chapter 4 wood structural panel shear wall design (`struct.wood_shear_wall`): §4.1.4 ASD (wind / 2.0, seismic / 2.8) and LRFD (wind x 0.80, seismic x 0.50) conversion of sourced Table 4.3A nominal unit shear v_n, framing specific gravity factor C_G = min(1, 1 - (0.50 - G)), double-sided identical sheathing (§4.3.5.4.1), unblocked factor C_ub (Table 4.3.5.3), Table 4.3.3 fail-closed aspect ratio limits (3.5:1 blocked, 2.0:1 unblocked), §4.3.3.2 (1.25 - 0.125 h/b) and §4.3.5.5.1 Exception 1 (2b/h) aspect ratio factors, overturning/hold-down tension, compression chord, sill anchor bolt spacing/count, and §4.3.2 Eq. 4.3-1 three-term deflection (`8vh^3/(EAb) + vh/(1000Ga) + h*Delta_a/b`). Supply sourced `sds` for seismic dead load and strength-level `drift_shear_kip` with ASD seismic drift amplification. Sourced Table 4.3A values required; omitted optional capacities/deflection inputs return null with explicit Not checked warnings. Read only.",
+    topics: ["structural", "wood shear wall", "shear wall", "SDPWS", "SDPWS-2021", "AWC SDPWS", "Table 4.3A", "Table 4.3.3", "Table 4.3.5.3", "Eq. 4.3-1", "wood structural panel", "hold-down", "sill anchor bolt", "aspect ratio", "deflection", "struct.wood_shear_wall", "lateral", "read only"],
+    signature: "woodShearWallCheck(ctx: ScriptContext, spec: WoodShearWallCheckSpec): WoodShearWallCheckResult",
+    example: kitExampleSource("wood-shear-wall"),
+  },
+  {
+    name: "structural.woodShearWallBlock",
+    summary: "Validate ANSI/AWC SDPWS-2021 Chapter 4 wood shear wall inputs and build flat sheet block options (`template: \"struct.wood_shear_wall\"`, `title`, `options`, chunking `segments_json` when over 400 chars) ready to pass to `documents.placeCalcBlock`.",
+    topics: ["structural", "wood shear wall", "shear wall", "SDPWS", "SDPWS-2021", "calc block", "sheet block", "struct.wood_shear_wall", "documents.placeCalcBlock"],
+    signature: "woodShearWallBlock(spec: WoodShearWallBlockSpec): WoodShearWallBlockOptions",
+    example: kitExampleSource("wood-shear-wall"),
+  },
+  {
     name: "structural.padFootingAssembly",
     summary: "Design or check an isolated pad, base plate and four cast-in rods under a centred steel W or rectangular/square HSS column (round HSS and pipe are UNSUPPORTED). Supply service and strength reactions, soil, materials and imperial or SI units. Runs struct.pad_footing_assembly for bearing, stability, shear, flexure, reinforcement, plate, weld and anchor checks. Auto mode sizes unlocked inputs. Check mode uses supplied sizes. Review detail for limits, failures and missing data. The erection check covers the plate and rods only. The weld and foundation still need review, so the result remains UNVERIFIED even if individual checks pass. Read only.",
     topics: ["structural", "foundation", "pad footing", "spread footing", "isolated footing", "base plate", "anchor rods", "anchor bolts", "ACI 318", "ACI 318-19 chapter 17", "AISC 360", "AISC Design Guide 1", "DG1", "J8", "bearing", "punching", "one-way shear", "flexure", "reinforcement", "sliding", "uplift", "overturning", "surcharge", "auto design", "check", "recheck", "override", "Tekla", "SI", "imperial"],
@@ -141,6 +253,20 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
     topics: ["structural", "pad footing", "stale", "recheck", "fingerprint", "revision", "manual edit"],
     signature: "padFootingAssemblyStale(ctx: ScriptContext, spec: { readonly footing: string; readonly column?: string; readonly input?: PadFootingAssemblyInputSpec }): PadFootingStaleResult",
     example: kitExampleSource("pad-footing-assembly"),
+  },
+  {
+    name: "structural.windVertical",
+    summary: "Distribute ASCE 7-22 Ch. 27 MWFRS directional wind pressures vertically to horizontal diaphragms (`struct.wind_vertical`). Evaluates Kz(z) (Table 26.10-1 Note 1), qz/qh (Eq. 26.10-1), net lateral wall pressure p_net = Kd·G·(qz·Cp_w - qh·Cp_l) (Eq. 27.3-1, internal +/-GCpi cancels), optional roof parapet pressure p_p = Kd·qp·GCpn (§27.3.4 Eq. 27.3-4 with centroid arm h_roof + h_p/2), per-diaphragm tributary band line load w_i (plf) and story force F_i (kip), cumulative story shear V_i, story and base overturning moments M_i and M_base, stepped per-level tributary width overrides, and the ASCE 7-22 §27.1.5 16 psf minimum wall-load check (`minimumWallShearKip`, `governsMinimum`). Diaphragm maxima may govern under different cases. Use simultaneous loads for reactions. Every wind speed, exposure category and code coefficient requires `{ value, source }`. Read only.",
+    topics: ["structural", "wind", "wind vertical distribution", "wind vertical distribution to diaphragms", "vertical distribution of wind pressures", "wind diaphragm distribution", "diaphragm wind load", "mwfrs", "mwfrs story shear", "wind story shear", "wind overturning moment", "parapet wind load", "parapet", "GCpn", "16 psf minimum", "ASCE 7-22 Ch. 27", "ASCE 7-22 27.1.5", "ASCE 7-22 27.3.4", "struct.wind_vertical", "windVertical"],
+    signature: "windVertical(ctx: ScriptContext, spec: WindVerticalSpec): WindVerticalScriptResult",
+    example: kitExampleSource("wind-vertical-distribution"),
+  },
+  {
+    name: "structural.windVerticalBlock",
+    summary: "Build a validated live calculation sheet block payload (`{ template: \"struct.wind_vertical\", options }`) for `documents.placeCalcBlock`, encoding sourced ASCE 7-22 Ch. 27 MWFRS wind vertical diaphragm distribution inputs and chunking `levels_json` when needed. Refuses unknown option keys or incomplete sources before placing anything on a sheet.",
+    topics: ["structural", "wind vertical block", "calc block", "sheet block", "live calc sheet", "placeCalcBlock", "struct.wind_vertical", "windVerticalBlock"],
+    signature: "windVerticalBlock(spec: WindVerticalBlockSpec): WindVerticalBlock",
+    example: kitExampleSource("wind-vertical-distribution"),
   },
   {
     name: "structural.frameWall",
@@ -204,7 +330,8 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
     topics: ["structural", "wood", "floor framing", "joist", "header", "trimmer", "girder", "design", "check", "NDS", "bending", "shear", "bearing", "deflection", "struct.wood_floor_member"],
     signature: "designFloorMember(ctx: ScriptContext, spec: FloorMemberDesignSpec): FloorMemberDesignInfo",
     example: kitExampleSource("wood-floor-framing"),
-  },  {
+  },
+  {
     name: "structural.frameRoof",
     summary: "Frame a roof in wood, or change its framing: one framing set per roof, updated in place. Stores only the engineer's inputs: rafterSize (sawn), spacing, layoutFrom, the walls or beams the rafters bear on (supports, never inferred, with ids distinct from framing keys such as RG1 or R1), the ridge (kind board or beam, size, and for a beam its posts along the ridge with postSize and postBase), hipSize, headerPlies and trimmerPlies for a shed or flat roof's holes, per-hole plies, blocking at supports and per-rafter double or skip; or system \"trusses\" with the placed truss parts, which are checked for fit (bearing width and seat height on a listed wall or beam, span with the slope, peak at the roof's underside, spacing) and never designed. Common rafters, jack rafters, hips, the ridge, its posts, trimmers, headers and tail rafters are derived from the roof's planes on every read, with stable keys. Roofs that cross are framed together: joined gives the other roofs and how they meet, \"rafters\" (a valley rafter up each valley carries the jacks of both roofs) or \"overbuilt\" (the joined roof built over this one on plates laid along the valleys); postsByRidge gives each ridge its posts. rafterTies (above the plate) hold the thrust of a ridge board, collarTies (below the ridge) do not, and purlins run level under one plane on posts. Where a roof changes pitch (a gambrel, a mansard, the end planes of a Dutch hip: building.roof's shape) both sets of rafters bear on a break beam: breaks gives its size and posts, postsByBreak one break's own; flatDirectionDeg runs the joists of a flat top. roof may also be a sloped floor (a slab with a slope), framed as one plane; its loads are then the floor's. Refused or reported, never guessed: a non-convex roof drawn as one (draw one roof per ridge and join them), valleys whose top meets no ridge, a plane with no eave, an angled edge, a rafter end over no support, a support that leaves no seat, a ridge beam with an end on nothing, a hip with no stock, an opening that is not a rectangle square to the rafters. Nothing is sized. Read architecture.roof, wall, beam, component and part.",
     topics: ["structural", "wood", "roof framing", "beam support", "rafter", "rafters", "common rafter", "jack rafter", "hip rafter", "ridge board", "ridge beam", "post", "birdsmouth", "seat cut", "heel", "skylight", "roof opening", "header", "trimmer", "tail rafter", "blocking", "valley", "valley rafter", "intersecting roofs", "cross gable", "dormer", "overbuilt", "rafter tie", "collar tie", "purlin", "gambrel", "mansard", "dutch hip", "dutch gable", "roof break", "curb", "flat top", "sloped floor", "ramp", "trusses", "truss fit", "residential", "derived", "regenerate"],
@@ -220,7 +347,7 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.designRafterTies",
-    summary: "Check the rafter ties of a roof on a ridge board with struct.rafter_ties: statics of one rafter pair, a tie across it and, under net uplift, the pull at the ridge. The framing gives the runs, rise, tie height and spacing (leave them out); give down_psf for each side ([low, high] of the pair, on plan), net_uplift_psf where wind lifts, load_source, and the capacities you have with their sources: tie_capacity_lb, heel_connection_capacity_lb, collar_connection_capacity_lb. A capacity left out leaves the result incomplete, never passing. Reports the tie force, the ridge pull, the bending the raised tie puts in the rafter below it and the notes. Refused in words: a ridge beam (its rafters do not push), no ties, a rafter that bears between its ends. The thrust leaves out the eave overhang's relief, so it is on the high side. Nothing is saved; no capacity is looked up.",
+    summary: "Check the rafter ties of a roof on a ridge board with struct.rafter_ties: statics of one rafter pair, a tie across it and, under net uplift, the pull at the ridge. The framing gives the runs, rise, tie height and spacing (leave them out); give down_psf for each side ([low, high] of the pair, on plan), net_uplift_psf where wind lifts, load_source, and the capacities you have with their sources: tie_capacity_lb, heel_connection_capacity_lb, collar_connection_capacity_lb. The collar tie pulls at its own height, read from the framing. A capacity left out leaves the result incomplete, never passing. Reports the tie force, the ridge pull, the bending the raised tie puts in the rafter below it and the notes. Refused in words: a ridge beam (its rafters do not push), no ties, a rafter that bears between its ends. The thrust leaves out the eave overhang's relief, so it is on the high side. Nothing is saved; no capacity is looked up.",
     topics: ["structural", "wood", "roof framing", "rafter tie", "ceiling joist", "collar tie", "thrust", "ridge board", "uplift", "heel joint", "design", "check", "struct.rafter_ties"],
     signature: "designRafterTies(ctx: ScriptContext, spec: RafterTieDesignSpec): RafterTieDesignInfo",
     example: kitExampleSource("residential-cross-gable-roof"),
@@ -263,14 +390,14 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
 
   {
     name: "structural.gravityTransfer",
-    summary: "Carry the gravity loads of a house's wood framing down to its foundations. List the floor and roof framing sets (framing; each set in one transfer only, refused if another transfer carries it) and state each area load with its source: floorLoads.dead and .live, roofLoads.dead, .roofLive, .snow, .windDown and .windUp (negative), as { psf, source } on the horizontal projection. Trusses bring their supplier's reactions by case (building.woodTruss, bearings[].cases), never an area load. addedLoads puts a line or point load straight on a wall (a wall's own weight, a rim), or a point load on a framing set at a point on plan (a chimney): the member under it takes it, or the two either side share it where there is deck between them. Over an opening nothing carries it, and the read says so. A wall standing on a roof, such as a dormer's face or cheek, bears on the rafters under it at the roof's height there. Nothing is taken from the project's load criteria or assumed: a load left out is carried as nothing and reported. On every read the path is worked out from the model: joist and rafter loads over their net tributary areas (to half way to the next member, less the holes drawn in the floor and the roof's openings; an opening hosted on the floor, not drawn as a hole in it, is not taken out), reactions by statics on what each member bears on, girders, headers and ridge beams onto their posts and walls, walls and posts down to the wall, floor member or footing under them, a wall's load over an opening onto the jambs by the lever rule, a continuous member over all its supports, a concentrated load into the stud pack under it (structural.setStudPacks), and reactions handed off to modeled beams or columns. Changing a set (give id) makes its review stale. Read component, wall, opening, slab, architecture.roof, beam, column and part.",
-    topics: ["structural", "wood", "gravity", "load path", "load transfer", "tributary area", "reactions", "bearing wall", "header", "opening", "girder", "post", "point load", "concentrated load", "dormer", "chimney", "foundation", "footing", "multi-story", "discontinuous wall", "missing support", "duplicate load", "residential"],
+    summary: "Carry the gravity loads of wood or cold-formed steel floors and roofs down to the foundations. List the floor and roof framing sets, wood or steel (framing; each set in one transfer only, refused if another transfer carries it) and state each area load with its source: floorLoads.dead and .live, roofLoads.dead, .roofLive, .snow, .windDown and .windUp (negative), as { psf, source } on the horizontal projection. Trusses bring their supplier's reactions by case (building.woodTruss, bearings[].cases), never an area load. addedLoads puts a line or point load straight on a wall (a wall's own weight, a rim), or a point load on a framing set at a point on plan (a chimney): the member under it takes it, or the two either side share it where there is deck between them. Over an opening nothing carries it, and the read says so. A wall standing on a roof, such as a dormer's face or cheek, bears on the rafters under it at the roof's height there. A hip or valley on a ridge board puts all its load on its low end unless hipBraces names a support below its peak. Name the framing set if the key repeats. Check each brace, its ends, lateral thrust and uplift separately. Nothing is taken from the project's load criteria or assumed: a load left out is carried as nothing and reported. On every read the path is worked out from the model: joist and rafter loads over their net tributary areas (to half way to the next member, less the holes drawn in the floor and the roof's openings; an opening hosted on the floor, not drawn as a hole in it, is not taken out), reactions by statics on what each member bears on, girders, headers and ridge beams onto their posts and walls, walls and posts down to the wall, floor member or footing under them, a wall's load over an opening onto the jambs by the lever rule, a continuous member over all its supports, a concentrated load into the stud pack under it (structural.setStudPacks), and modeled wood or plain rectangular beams through timber posts, wall plates, stud packs, beam pockets and supporting beams to footings. Other beams and columns without a stated timber material are handed off. Changing a set (give id) makes its review stale. Read levels, component, wall, opening, slab, architecture.roof, beam, column, part, part_type, element_type, organization and service_catalog.",
+    topics: ["structural", "wood", "gravity", "load path", "load transfer", "carrying beam", "beam pocket", "timber post", "tributary area", "reactions", "bearing wall", "header", "opening", "girder", "post", "point load", "concentrated load", "dormer", "chimney", "foundation", "footing", "multi-story", "discontinuous wall", "missing support", "duplicate load", "residential"],
     signature: "gravityTransfer(ctx: ScriptContext, spec: GravityTransferSpec): string",
     example: kitExampleSource("residential-gravity-transfer"),
   },
   {
     name: "structural.gravityTransferOf",
-    summary: "Read a gravity transfer set as the model is now: the stated loads and sources; each loaded member's span, what each end bears on and its reactions by case (dead, floor live, roof live, snow, wind down, wind up, in newtons, never combined, and never wind down with wind up); each truss's reactions; what each bearing wall carries, with each header's jamb reactions and each stud pack's load; post loads; foundation reactions with what reaches each; loads handed off to modeled beams or columns; loads reaching no support and why; every bearing with its basis (geometric, or verified by a current review); the equilibrium check (applied = foundations + handed off + no support, residual about zero); the framing the path needs (posts, headers, supports) as proposals, never applied; findings; the review state (none, current, stale and what changed). Read only. structural.gravityTransfers lists every set.",
+    summary: "Read a gravity transfer set as the model is now: the stated loads and sources; each loaded member's span, what each end bears on and its reactions by case (dead, floor live, roof live, snow, wind down, wind up, in newtons, never combined, and never wind down with wind up); each truss's reactions; what each bearing wall carries, with each header's jamb reactions and each stud pack's load; post loads; foundation reactions with what reaches each; each support that carries more with live load left off another span of a continuous or cantilevered member; loads handed off to nonwood beams or columns without a stated timber material; loads reaching no support and why; every bearing with its basis (geometric, or verified by a current review); the equilibrium check (applied = foundations + handed off + no support, residual about zero); the framing the path needs (posts, headers, supports) as proposals, never applied; findings; the review state (none, current, stale and what changed). Read only. structural.gravityTransfers lists every set.",
     topics: ["structural", "gravity", "load path", "reactions", "foundation reactions", "equilibrium", "schedule", "findings", "proposals", "verified", "geometric", "stale"],
     signature: "gravityTransferOf(ctx: ScriptContext, id: string): GravityTransferInfo",
     example: kitExampleSource("residential-gravity-transfer"),
@@ -299,7 +426,7 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.lateralSystemOf",
-    summary: "Read a lateral system as the model is now: its cases (x-wind, y-seismic, and +e / -e with accidental torsion; /f and /r where a semi-rigid diaphragm is taken as flexible and as rigid); each line's force by case, what it supports and stands on; each segment's length, height, aspect and whether it counts; each segment's demand by case (shear, unit shear, hold-down tension, chord compression, in newtons); hold-downs; chord paths and where each goes; collector forces; diaphragm chord forces; rigid torsion (centre of rigidity); footing reactions (base shear in x and y, uplift, compression); every vertical force both ways at once (asStated, reversed, compression positive) with the factored dead load in it (dead); equilibrium by case (applied = at footings + reaching nothing, residual about zero, net across about zero), and vertically (the segments' dead load found again at the footings); the capacity checks against stated allowables (ok, over, not_stated, refused); findings; and the review state. Read only. structural.lateralSystems lists every system. storyDrifts adds the walls' and the diaphragm's deflection for each story, and capacity then also has story_drift, cantilever_aspect and cantilever_length (open fronts over 6 ft, SDPWS 4.2.6), torsional_aspect (4.2.5.1), story_strength (4.1.8, SDC D to F), toe_nail (4.1.10), plate_uplift, opening_strap, diaphragm_opening (the unit shear beside a floor opening) and opening_tie. With an sdpws assembly, sdpws says whether the SDPWS record stands, each unit shear capacity gives how (the factors from vn), and deflections lists bending, shear and slip terms. A diaphragm's deflection (Eq. 4.2-1) is given only for a flexible one that is a solid rectangle square to x and y, on one simple span with no line above; a finding says why any other has none.",
+    summary: "Read a lateral system as the model is now: its cases (x-wind, y-seismic, and +e / -e with accidental torsion; /f and /r where a semi-rigid diaphragm is taken as flexible and as rigid); each line's force by case, what it supports and stands on; each segment's length, height, aspect and whether it counts; each segment's demand by case (shear, unit shear, hold-down tension, chord compression, in newtons); hold-downs; chord paths and where each goes; collector forces; diaphragm chord forces; sections (where each diaphragm's shear over its depth is greatest, which a neck, two lines on one gridline or a load from above can put away from the lines); rigid torsion (centre of rigidity); footing reactions (base shear in x and y, uplift, compression); every vertical force both ways at once (asStated, reversed, compression positive) with the factored dead load in it (dead); equilibrium by case (applied = at footings + reaching nothing, residual about zero, net across about zero), and vertically (the segments' dead load found again at the footings); the capacity checks against stated allowables (ok, over, not_stated, refused); findings; and the review state. Read only. structural.lateralSystems lists every system. storyDrifts adds the walls' and the diaphragm's deflection for each story, and capacity then also has story_drift, cantilever_aspect and cantilever_length (open fronts over 6 ft, SDPWS 4.2.6), torsional_aspect (4.2.5.1), story_strength (4.1.8, SDC D to F), toe_nail (4.1.10), plate_uplift, opening_strap, diaphragm_opening (the unit shear beside a floor opening) and opening_tie. With an sdpws assembly, sdpws says whether the SDPWS record stands, each unit shear capacity gives how (the factors from vn), and deflections lists bending, shear and slip terms. A diaphragm's deflection (Eq. 4.2-1) is given only for a flexible one that is a solid rectangle square to x and y, on one simple span with no line above; a finding says why any other has none.",
     topics: ["structural", "lateral", "shear wall schedule", "hold-down schedule", "demand", "capacity", "equilibrium", "torsion", "collector", "chord", "footing reactions", "findings", "stale"],
     signature: "lateralSystemOf(ctx: ScriptContext, id: string): LateralSystemInfo",
     example: kitExampleSource("residential-lateral-system"),
@@ -440,14 +567,14 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.steelWall",
-    summary: "Frame a straight wall in cold-formed steel. layout states the stud and track (600S162-54, 600T125-54), spacingMm, bearing (bearing or non_bearing: never assumed), and optionally layoutFrom, slipGapMm (a non-bearing top slip track), header (a C-section, used in pairs), jacks, kings, coating, punchouts, bridging (channel through the punchouts, or strap on both faces, at maxSpacingMm or by rule: height) and openings by id. design states the method, material, axial load on each stud, transverse psf and header plf, each with its source; without it nothing is checked. directStrength: {} in design checks studs, kings, jacks and headers by the Direct Strength Method. seat states the gap between stud and track; bracing states what the bridging and its anchors are good for, and drawn bridging without it braces nothing; members gives one member its own loads; separately names where connections, anchorage, track, uplift and the lateral system are worked out. products (selected: true makes the wall drawn, checked and weighed as that product) and rollFormer record makers' own data, verified or unverified. fasteners states screws and sheets to count. The members come from the wall and its openings on every read. A wall framed in wood is refused, and a wood wall may meet a steel one. Calling it again for a framed wall rewrites that set. Read wall, opening, component and determination. The block struct.cfs_wall_schedule prints the wall's schedule and checks, or with the option part: \"headers\" its assembled headers alone, with how each splits its load and what its web holds by ASD and LRFD.",
+    summary: "Frame a straight wall in cold-formed steel. layout states the stud and track (600S162-54, 600T125-54), spacingMm, bearing (bearing or non_bearing: never assumed), and optionally layoutFrom, slipGapMm (a non-bearing top slip track), header (a C-section, used in pairs), jacks, kings, coating, punchouts, bridging (channel through the punchouts, or strap on both faces, at maxSpacingMm or by rule: height) and openings by id. design states the method, material, axial load on each stud, transverse psf and header plf, each with its source; without it nothing is checked. takedown takes the vertical loads from a gravity path instead, story over story, by the combinations of the ASCE 7 edition named: the wall's own weight (ownWeight, a psf that isn't tied to the sizes chosen) is counted once, floor and roof dead loads are taken to have their framing's weight in them already, and against uplift only the share stated in leastDead counts. directStrength: {} in design checks studs, kings, jacks and headers by the Direct Strength Method. seat states the gap between stud and track; bracing states what the bridging and its anchors are good for, and drawn bridging without it braces nothing; members gives one member its own loads; separately names where connections, anchorage, track, uplift and the lateral system are worked out. products (selected: true makes the wall drawn, checked and weighed as that product) and rollFormer record makers' own data, verified or unverified. fasteners states screws and sheets to count. The members come from the wall and its openings on every read. A wall framed in wood is refused, and a wood wall may meet a steel one. Calling it again for a framed wall rewrites that set. Read wall, opening, component and determination. The block struct.cfs_wall_schedule prints the wall's schedule and checks, or with the option part: \"headers\" its assembled headers alone, with how each splits its load and what its web holds by ASD and LRFD.",
     topics: ["direct strength method", "DSM", "structural", "cold-formed steel", "light gauge", "steel stud", "metal stud", "track", "CFS", "AISI S100", "AISI S240", "framing", "header", "jack stud", "king stud", "cripple", "bridging", "strap", "punchout", "service penetration", "cut list", "takeoff", "roll former", "commercial", "residential"],
     signature: "steelWall(ctx: ScriptContext, spec: SteelWallSpec): string",
     example: kitExampleSource("steel-stud-framing"),
   },
   {
     name: "structural.steelWallOf",
-    summary: "Read a steel wall as the model is now. complete says the framing could be laid out; engineering says how far its design is settled (none, open, over, complete), and unresolved lists what is open. Also: members with stable ids and the check that speaks for each, cut list, takeoff with weight, screws, each member check (common, end, corner and tee studs, headers, jacks, kings, cripples, bridging) with its unbraced length, demand, available strength, ratio and clause under confirmed AISI S100-16 and S240 (2015 or 2020) Codes of Record, the acceptance and its reason, clear punchout heights for services, what the recorded roll former can make, and findings.",
+    summary: "Read a steel wall as the model is now. complete says the framing could be laid out; engineering says how far its design is settled (none, open, over, complete), and unresolved lists what is open. fromPath gives what a gravity path brings each member and where from. Also: members with stable ids and the check that speaks for each, cut list, takeoff with weight, screws, each member check (common, end, corner and tee studs, headers, jacks, kings, cripples, bridging) with its unbraced length, demand, available strength, ratio and clause under confirmed AISI S100-16 and S240 (2015 or 2020) Codes of Record, the acceptance and its reason, clear punchout heights for services, what the recorded roll former can make, and findings.",
     topics: ["structural", "cold-formed steel", "light gauge", "steel stud", "metal stud", "track", "CFS", "AISI S100", "AISI S240", "framing", "header", "jack stud", "king stud", "cripple", "bridging", "strap", "punchout", "service penetration", "cut list", "takeoff", "roll former", "commercial", "residential"],
     signature: "steelWallOf(ctx: ScriptContext, id: string): SteelWallInfo",
     example: kitExampleSource("steel-stud-framing"),
@@ -461,7 +588,7 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.acceptSteelWall",
-    summary: "Record that a steel wall's sizes are accepted for its loads, products and geometry as they are now. A later change to any of them makes the acceptance stale (finding choice-stale). An acceptance from before 2026-12-30 is stale too where a cripple stands within 1.5 webs of a jack, since that header's strength was corrected (finding choice-corrected): check the headers and accept the wall again. Refused while the framing is incomplete, a member is over or not fully checked, or connections, anchorage, track, uplift or the lateral system have no stated answer in design.separately. despite gives the engineer's reason to accept it anyway: the reason is kept and printed with what was open.",
+    summary: "Record that a steel wall's sizes are accepted for its loads, products and geometry as they are now. A later change to any of them makes the acceptance stale (finding choice-stale). An older acceptance is stale too where a check was corrected since (finding choice-corrected, which names the openings): before 2026-12-30, where a cripple stands within 1.5 webs of a jack; before 2026-12-31, where a jack with a load stated by hand presses on systems.anchors.bearingLb harder than the wall's studs do, or a stud with loads of its own (design.members) changes what is checked there. Check those and accept the wall again. Refused while the framing is incomplete, a member is over or not fully checked, or connections, anchorage, track, uplift or the lateral system have no stated answer in design.separately. despite gives the engineer's reason to accept it anyway: the reason is kept and printed with what was open.",
     topics: ["structural", "cold-formed steel", "light gauge", "steel stud", "metal stud", "track", "CFS", "AISI S100", "AISI S240", "framing", "header", "jack stud", "king stud", "cripple", "bridging", "strap", "punchout", "service penetration", "cut list", "takeoff", "roll former", "commercial", "residential"],
     signature: "acceptSteelWall(ctx: ScriptContext, id: string, options?: { readonly despite?: string }): void",
     example: kitExampleSource("steel-stud-framing"),
@@ -587,10 +714,73 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.steelWallOptions",
-    summary: "Try other studs, tracks, headers, jacks, kings, spacings or products on a steel wall, each framed and checked in full from the wall's own openings and loads: what fits, lightest first, then why each other doesn't, with weight and the governing check. rollFormer limits it to what a machine makes, and verifiedOnly to verified products. It changes and chooses nothing.",
+    summary: "Try other studs, tracks, headers, jacks, kings, spacings or products on a steel wall, each framed and checked in full from the wall's own openings and loads: what fits, lightest first, then why each other doesn't, with weight and the governing check. rollFormer limits it to what a machine makes, and verifiedOnly to verified products. The load on each stud goes with the spacing, up or down, and the wall's uplift and header details are kept. Anything not shown to hold for an option leaves it open. It takes no evidence and chooses nothing: structural.optimizeSteelFraming does both.",
     topics: ["structural", "cold-formed steel", "light gauge", "steel stud", "metal stud", "track", "CFS", "AISI S100", "AISI S240", "framing", "header", "jack stud", "king stud", "cripple", "bridging", "strap", "punchout", "service penetration", "cut list", "takeoff", "roll former", "commercial", "residential"],
     signature: "steelWallOptions(ctx: ScriptContext, id: string, options: SteelWallOptionInput[], limits?: { readonly verifiedOnly?: boolean; readonly rollFormer?: SteelRollFormer }): SteelWallOption[]",
     example: kitExampleSource("steel-stud-framing"),
+  },
+  {
+    name: "structural.optimizeSteelFraming",
+    summary: "Find the lightest steel framing for one wall, floor or roof among the choices listed. search gives sections (studs, tracks, joists, rims, rafters, ties, headers, trimmers, girders by id, ridge, hip, valley) as a list, or from: generic or products narrowed by depthsIn, flangesIn and mils; spacingsMm; steels; bridgings, each with the bracing it is claimed to give; jacks, kings, plies, headerAssemblies, continuous; and for a floor the directionsDeg the engineer allows. Each combination is laid out in full and all its steel weighed. They are then checked from the lightest up by the framing's own checks. Each comes back feasible, failed, incomplete or unsupported, with the governing check and reasons. outcome is change, keep or none, and only one that passes is ever recommended. close lists others within closePercent of it, and searched says whether everything was looked at. most limits how many are made and checked. Loads go with the geometry: a floor's by its spacing and spans, a stud's by the spacing, so the building's load stays what it was. Connection strengths, bracing, load sharing, anchors and calculations done elsewhere were stated for the framing as it is, and don't go with it by themselves, not even to heavier steel. carries.evidence says which of them hold for which choices and why ({ of: ['joist_beam'], for: { joist: ['1000S162-54'] }, why }), carries.studLoad that a stud's load is spread along the wall, and carries.steel that one thin section can be bought in one grade ({ section: '600S162-43', fyKsi: 50, fuKsi: 65, source }). Generic sections thinner than 54 mil are usually stocked at 33 ksi, so in stronger steel they stay incomplete without it: a matter of supply, not of strength. A verified product goes by its own document. Whatever isn't said leaves that choice incomplete, with the names to use. require asks for verifiedProducts or a rollFormer. stockLengthsMm estimates what is cut off. It changes nothing, prices nothing, and looks at one set at a time.",
+    topics: ["structural", "cold-formed steel", "light gauge", "CFS", "AISI S100", "AISI S240", "optimize", "optimization", "lightest", "least weight", "steel weight", "alternatives", "options", "spacing", "wall framing", "floor framing", "roof framing", "stud", "joist", "rafter", "ridge", "header", "girder", "bridging", "stock waste", "roll former", "commercial", "residential"],
+    signature: "optimizeSteelFraming(ctx: ScriptContext, idOrHost: string, search?: SteelFramingSearch): SteelFramingComparison",
+    example: kitExampleSource("steel-framing-options"),
+  },
+  {
+    name: "structural.previewSteelFraming",
+    summary: "What putting one combination from structural.optimizeSteelFraming on the framing would change: settings, members added, removed and changed, weight, the loads its supports get, the governing check before and after, and what is left to settle. Nothing changes.",
+    topics: ["structural", "cold-formed steel", "light gauge", "CFS", "AISI S100", "AISI S240", "optimize", "optimization", "lightest", "least weight", "steel weight", "alternatives", "options", "spacing", "wall framing", "floor framing", "roof framing", "stud", "joist", "rafter", "ridge", "header", "girder", "bridging", "stock waste", "roll former", "preview", "compare"],
+    signature: "previewSteelFraming(ctx: ScriptContext, idOrHost: string, id: string, search?: SteelFramingSearch): SteelFramingPreview",
+    example: kitExampleSource("steel-framing-options"),
+  },
+  {
+    name: "structural.applySteelFraming",
+    summary: "Put one combination on the framing, by the id and basis structural.optimizeSteelFraming gave. Refused unless it passes, and when the wall, loads, products, edition or search have changed since. It accepts nothing, and an acceptance already recorded goes stale. keep stores the choices with what the framing had first, for the schedule struct.cfs_options. They are stored anyway where the choice stands on carries, so that the reason stays with the framing, and where another search is kept there, keep has to say that this one replaces it.",
+    topics: ["structural", "cold-formed steel", "light gauge", "CFS", "AISI S100", "AISI S240", "optimize", "optimization", "lightest", "least weight", "steel weight", "alternatives", "options", "spacing", "wall framing", "floor framing", "roof framing", "stud", "joist", "rafter", "ridge", "header", "girder", "bridging", "stock waste", "roll former", "apply", "stale"],
+    signature: "applySteelFraming(ctx: ScriptContext, idOrHost: string, options: { readonly id: string; readonly basis: string; readonly search?: SteelFramingSearch; readonly keep?: boolean }): string",
+    example: kitExampleSource("steel-framing-options"),
+  },
+  {
+    name: "structural.keepSteelFramingSearch",
+    summary: "Keep the choices compared on the framing, or null to drop them. The schedule struct.cfs_options then compares them again from the model each time it prints, and structural.optimizeSteelFraming uses them when given none. It changes no framing.",
+    topics: ["structural", "cold-formed steel", "light gauge", "CFS", "AISI S100", "AISI S240", "optimize", "optimization", "lightest", "least weight", "steel weight", "alternatives", "options", "spacing", "wall framing", "floor framing", "roof framing", "stud", "joist", "rafter", "ridge", "header", "girder", "bridging", "stock waste", "roll former", "schedule", "sheet"],
+    signature: "keepSteelFramingSearch(ctx: ScriptContext, idOrHost: string, search: SteelFramingSearch | null): void",
+    example: kitExampleSource("steel-framing-options"),
+  },
+  {
+    name: "structural.steelSetsOnPath",
+    summary: "The steel framing one gravity path passes, from the top down: each set, the wall, floor or roof it frames, the sets over it that it takes load from, and whether its loads come from the path (linked). A wall that isn't linked has its loads stated by hand, and nothing over it reaches it: design.takedown in structural.steelWall links it.",
+    topics: ["structural", "cold-formed steel", "light gauge", "CFS", "AISI S100", "AISI S240", "optimize", "optimization", "lightest", "least weight", "steel weight", "building", "whole building", "multi-story", "stacked walls", "gravity path", "load path", "roof framing", "floor framing", "wall framing", "standard stud", "common stud", "stud"],
+    signature: "steelSetsOnPath(ctx: ScriptContext, path: string): readonly SteelSetOnPath[]",
+    example: kitExampleSource("steel-building-options"),
+  },
+  {
+    name: "structural.optimizeSteelBuilding",
+    summary: "Find the lightest steel framing of several sets chosen together along one gravity path: a roof, floors and the walls stacked under them. search.sets gives each set the same choices structural.optimizeSteelFraming takes, by the set's id. Every wall is checked in full under what is chosen over it, with the loads of the stories above, and every steel set that carries a searched one is weighed and checked too. groups names walls that have to take the same stud (same: [\"stud\"], or other choices such as track, spacing and header): it reports what each shared size weighs, which wall stops one, and what agreeing adds. most limits the sets checked and combinations looked at, and searched says whether every lighter one was ruled out. reactions gives what reaches footings, wood, concrete and structural steel, by load case, and what is left to check there. open and notWorkedOut say what the comparison leaves out: lateral distribution, foundations, and loads that reach nothing. Nothing passes on missing evidence, and nothing in the model changes.",
+    topics: ["structural", "cold-formed steel", "light gauge", "CFS", "AISI S100", "AISI S240", "optimize", "optimization", "lightest", "least weight", "steel weight", "building", "whole building", "multi-story", "stacked walls", "gravity path", "load path", "roof framing", "floor framing", "wall framing", "standard stud", "common stud", "stud", "roof reaction", "floor reaction", "evidence"],
+    signature: "optimizeSteelBuilding(ctx: ScriptContext, path: string, search?: SteelBuildingSearch): SteelBuildingComparison",
+    example: kitExampleSource("steel-building-options"),
+  },
+  {
+    name: "structural.previewSteelBuilding",
+    summary: "What putting one configuration from structural.optimizeSteelBuilding on would change: settings and members of each set, the load on each wall's worst stud before and after, what reaches the supports, weight, and what is left to settle, with the acceptances and the path review it puts out of date. Nothing changes.",
+    topics: ["structural", "cold-formed steel", "light gauge", "CFS", "AISI S100", "AISI S240", "optimize", "optimization", "lightest", "least weight", "steel weight", "building", "whole building", "multi-story", "stacked walls", "gravity path", "load path", "roof framing", "floor framing", "wall framing", "standard stud", "common stud", "stud", "preview", "compare"],
+    signature: "previewSteelBuilding(ctx: ScriptContext, path: string, id: string, search?: SteelBuildingSearch): SteelBuildingPreview",
+    example: kitExampleSource("steel-building-options"),
+  },
+  {
+    name: "structural.applySteelBuilding",
+    summary: "Put one configuration on every set it changes, in one edit, by the id and basis structural.optimizeSteelBuilding gave. Refused unless every set in it passes, and when the path, any set on it, a load, the geometry or the search has changed since. It accepts nothing, and acceptances already recorded go stale. keep stores the choices on the path with what each set had first, for the schedule struct.cfs_building. Returns the sets changed.",
+    topics: ["structural", "cold-formed steel", "light gauge", "CFS", "AISI S100", "AISI S240", "optimize", "optimization", "lightest", "least weight", "steel weight", "building", "whole building", "multi-story", "stacked walls", "gravity path", "load path", "roof framing", "floor framing", "wall framing", "standard stud", "common stud", "stud", "apply", "stale"],
+    signature: "applySteelBuilding(ctx: ScriptContext, path: string, options: { readonly id: string; readonly basis: string; readonly search?: SteelBuildingSearch; readonly keep?: boolean }): readonly string[]",
+    example: kitExampleSource("steel-building-options"),
+  },
+  {
+    name: "structural.keepSteelBuildingSearch",
+    summary: "Keep the choices compared on the gravity path, or null to drop them. The schedule struct.cfs_building then compares them again from the model each time it prints, and structural.optimizeSteelBuilding uses them when given none. It changes no framing.",
+    topics: ["structural", "cold-formed steel", "light gauge", "CFS", "AISI S100", "AISI S240", "optimize", "optimization", "lightest", "least weight", "steel weight", "building", "whole building", "multi-story", "stacked walls", "gravity path", "load path", "roof framing", "floor framing", "wall framing", "standard stud", "common stud", "stud", "schedule", "sheet"],
+    signature: "keepSteelBuildingSearch(ctx: ScriptContext, path: string, search: SteelBuildingSearch | null): void",
+    example: kitExampleSource("steel-building-options"),
   },
   {
     name: "structural.steelStrapWall",
@@ -888,14 +1078,14 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.woodPiecesOf",
-    summary: "Read a piece list: each mark with its size, count, the square-ended stick it is cut from, both end cuts (angle marked on the face, saw tilt, long side), seats, hip backing, wood, hardware, nailing joints, services through it, saved design, and whether it is what was last issued. gone lists issued marks no longer used. trusses are their supplier's to cut.",
+    summary: "Read a piece list: each mark with its size, count, the square-ended stick it is cut from, both end cuts (angle marked on the face, saw tilt, long side), seats, hip backing, wood, hardware, nailing joints, each hole or notch for a service with its size and place, saved design, and whether it is what was last issued. gone lists issued marks no longer used. trusses are their supplier's to cut.",
     topics: ["structural", "wood", "fabrication", "shop drawing", "piece mark", "cut list", "cut angle", "bevel", "birdsmouth", "plumb cut", "cheek cut", "seat cut", "hip", "valley", "jack rafter", "rafter", "schedule", "revision", "residential"],
     signature: "woodPiecesOf(ctx: ScriptContext, id: string): WoodPiecesInfo",
     example: kitExampleSource("wood-pieces"),
   },
   {
     name: "structural.issueWoodPieces",
-    summary: "Record a piece list as issued to a shop: its revision, date, and every mark with its cuts and count. Later changes to the framing then show as new marks, other counts and marks no longer used, and an issued mark is never given to another piece. Refused while the list has an error.",
+    summary: "Record a piece list as issued to a shop: its revision, date, and every mark with its cuts, holes and count. Later changes to the framing or a service then show as new marks, other counts, changed holes and marks no longer used, and an issued mark is never given to another piece. Refused while the list has an error.",
     topics: ["structural", "wood", "fabrication", "shop drawing", "piece mark", "cut list", "cut angle", "bevel", "birdsmouth", "plumb cut", "cheek cut", "seat cut", "hip", "valley", "jack rafter", "rafter", "schedule", "revision", "residential"],
     signature: "issueWoodPieces(ctx: ScriptContext, id: string, as: { readonly revision: string; readonly date: string; readonly note?: string }): void",
     example: kitExampleSource("wood-pieces"),
@@ -944,14 +1134,14 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.holeRules",
-    summary: "State the holes the maker of an engineered member allows, on a wood wall, floor or roof framing set, copied from its hole chart: the member labels each row covers, round or rectangular, the largest size, the least distance from the support, the clear wood to another hole, the flange depth of an I-joist, the zone the hole must lie in, and the document with its revision. Replaces any rows it has; an empty list clears them. No maker's rule is built in. A guest's copy leaves the rows out.",
+    summary: "State the holes the maker of an engineered member allows, on a wood wall, floor or roof framing set, copied from its hole chart: the member labels each row covers, round or rectangular, the largest size, the least distance from the support, the clear wood to another hole, the longest span the row holds for (maxSpan), the flange depth of an I-joist, the zone the hole must lie in, and the document with its revision. Replaces any rows it has; an empty list clears them. No maker's rule is built in. A guest's copy leaves the rows out.",
     topics: ["structural", "wood", "framing", "coordination", "clash", "penetration", "hole", "stud", "joist", "I-joist", "engineered wood", "truss", "open web", "clearance", "pipe", "duct", "conduit", "box", "flexible duct", "IRC", "R502.8", "hole chart", "LVL", "PSL", "LSL", "glulam", "flange", "manufacturer"],
     signature: "holeRules(ctx: ScriptContext, framing: string, rules: readonly HoleRuleSpec[]): void",
     example: kitExampleSource("wood-service-coordination"),
   },
   {
     name: "structural.catalogHoleRules",
-    summary: "The hole table of a wood product catalog's record, as the rows structural.holeRules and structural.serviceContacts take. Give the values copied by structural.woodProductValues, the labels the framing gives the member, its depth and span, and an I-joist's flange depth. Distances the maker measures from the center of a support, or to the center of a hole, are kept from the face and to the edge, on the safe side. A row limited to a place in words is left out, and notes says so. Refused when the record has no table or is stale.",
+    summary: "The hole table of a wood product catalog's record, as the rows structural.holeRules and structural.serviceContacts take. Give the values copied by structural.woodProductValues, the labels the framing gives the member, its depth and span, and an I-joist's flange depth. Distances the maker measures from the center of a support, or to the center of a hole, are kept from the face and to the edge, on the safe side. A row's span limit goes with it, and so does the record it is from: once that record changes, no hole passes on the row until it is copied again. A row limited to a place in words is left out, and notes says so. Refused when the record has no table or is stale.",
     topics: ["structural", "wood", "hole", "I-joist", "LVL", "web hole", "hole table", "hole chart", "manufacturer", "catalog", "services", "penetration", "coordination"],
     signature: "catalogHoleRules(ctx: ScriptContext, values: unknown, member: CatalogHoleRulesSpec): { readonly rules: readonly HoleRuleSpec[]; readonly notes: readonly string[] }",
     example: kitExampleSource("wood-product-catalog"),
@@ -993,7 +1183,7 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.wallBracing",
-    summary: "Check a house's prescriptive wall bracing by IRC 2021 R602.10, under a confirmed IRC 2021 Code of Record. State basis { dwelling: { kind: detached | townhouse }, wind: { mph, exposure }, seismic: { sdc }, veneer: { kind }, dead? { wallPsf, roofPsf }, upliftPath? }, each with its source; stories [{ level, supports: roof | roof_1_floor | roof_2_floors, heightFt, eaveToRidgeFt, source }]; and lines [{ id, direction, walls: [{ wall, method, sides?, panels?, alternate?, construction?, connection? }], wind: { ft, spacingFt, source }, seismic?: { ft, lineLengthFt, source }, minPanelIn?, gypsumInside, blocked, holdDown800?, gypsumAt4In?, ends? }]. wind.ft and seismic.ft are the lengths you read from Tables R602.10.3(1) and (3) before adjustment, with the spacing or line length you read them for: the tables are not bundled, and a length is refused once the walls pass what it was read for. The walls give the panels between openings, least lengths and partial credit, spacing, ends, gaps and the factors of Tables R602.10.3(2) and (4). Every method of Table R602.10.4. Portal frames and narrow panels beside openings (ABW, PFH, PFG, CS-G, CS-PF, R602.10.6) take alternate { headerFt?, garageDoor?, holdDown?, strap? }: where each is allowed, its least length and what it counts for are checked, and a stated force is refused once the wall or opening passes what it was read for. constructions [{ id, source, sheathing, fasteners, header, posts, bolts, foundation, smallHoldDownLb?, details? }], named by a wall's construction, say how a panel is built, and details { header, studs, strap, holdDowns, bolts, support } the rest its figure asks: jack and king studs and what they were read for, the strap's face and lengths, each hold-down's post and anchor, bolt embedment, and what the panel stands on. Each item is compared with Table R602.10.4 or the method's figure. Header, posts, jacks and kings are read from a wall framing set, and the footing and its bars from the footing drawn, where the model has them: a stated item that says otherwise is not met. An anchor needs its own calculation, or a connection of a connector set. A portal frame or alternate panel with any item missing, short or contradicted does not count. Panel connections (R602.10.8) and support (R602.10.9) are not checked here. Example: residential-portal-frames. connection { bottom, top, support, lapNails16d, source } says how a wall's panels join the floor or roof (R602.10.8) and what is under them (R602.10.9): each stated item is checked, a panel with one short does not count, and a wall without it says those are not verified. Veneer above the first story follows R602.10.6.5 (veneer.limited, BV-WSP), cripple walls R602.9 and R602.10.10 (a story's cripple), and walls at an angle R602.10.1.4 (direction angled over 8 ft). A line with designed { lateral?, source } is engineered instead, and no wall length counts both ways unless basis.alsoDesigned { lateral, source } says that system carries the whole load by itself. SDC E and 140 mph or more are refused by name. Returns its id.",
+    summary: "Check a house's prescriptive wall bracing by IRC 2021 R602.10, under a confirmed IRC 2021 Code of Record. State basis { dwelling: { kind: detached | townhouse }, wind: { mph, exposure }, seismic: { sdc }, veneer: { kind }, dead? { wallPsf, roofPsf }, upliftPath?, wideRooms? [{ lines, areaSqFt }] }, each with its source (in SDC D0 to D2 lines may be 25 to 35 ft apart only for a single room of 900 sq ft at most, stated in wideRooms); stories [{ level, supports: roof | roof_1_floor | roof_2_floors, heightFt, eaveToRidgeFt, source }]; and lines [{ id, direction, walls: [{ wall, method, sides?, panels?, alternate?, construction?, connection? }], wind: { ft, spacingFt, source }, seismic?: { ft, lineLengthFt, source }, minPanelIn?, gypsumInside, blocked, holdDown800?, gypsumAt4In?, ends? }]. wind.ft and seismic.ft are the lengths you read from Tables R602.10.3(1) and (3) before adjustment, with the spacing or line length you read them for: the tables are not bundled, and a length is refused once the walls pass what it was read for. The walls give the panels between openings, least lengths and partial credit, spacing, ends, gaps and the factors of Tables R602.10.3(2) and (4). Every method of Table R602.10.4. Portal frames and narrow panels beside openings (ABW, PFH, PFG, CS-G, CS-PF, R602.10.6) take alternate { headerFt?, garageDoor?, holdDown?, strap? }: where each is allowed, its least length and what it counts for are checked, and a stated force is refused once the wall or opening passes what it was read for. constructions [{ id, source, sheathing, fasteners, header, posts, bolts, foundation, smallHoldDownLb?, details? }], named by a wall's construction, say how a panel is built, and details { header, studs, strap, holdDowns, bolts, support } the rest its figure asks: jack and king studs and what they were read for, the strap's face and lengths, each hold-down's post and anchor, bolt embedment, and what the panel stands on. Each item is compared with Table R602.10.4 or the method's figure. Header, posts, jacks and kings are read from a wall framing set, and the footing and its bars from the footing drawn, where the model has them: a stated item that says otherwise is not met. An anchor needs its own calculation, or a connection of a connector set. A portal frame or alternate panel with any item missing, short or contradicted does not count. Panel connections (R602.10.8) and support (R602.10.9) are not checked here. Example: residential-portal-frames. connection { bottom, top, support, lapNails16d, source } says how a wall's panels join the floor or roof (R602.10.8) and what is under them (R602.10.9): each stated item is checked, a panel with one short does not count, and a wall without it says those are not verified. Veneer above the first story follows R602.10.6.5 (veneer.limited, BV-WSP), cripple walls R602.9 and R602.10.10 (a story's cripple), and walls at an angle R602.10.1.4 (direction angled over 8 ft). A line with designed { lateral?, source } is engineered instead, and no wall length counts both ways unless basis.alsoDesigned { lateral, source } says that system carries the whole load by itself. SDC E and 140 mph or more are refused by name. Returns its id.",
     topics: ["structural", "wood", "wall bracing", "braced wall line", "braced wall panel", "prescriptive", "WSP", "CS-WSP", "let-in bracing", "gypsum board", "wind", "seismic design category", "IRC", "IRC 2021", "R602.10", "residential"],
     signature: "wallBracing(ctx: ScriptContext, spec: WallBracingSpec): string",
     example: kitExampleSource("residential-wall-bracing"),
@@ -1028,7 +1218,7 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.checkWoodConnection",
-    summary: "Check one wood connection with struct.wood_connection (NDS Chapters 11 and 12, ASD): nail, wood_screw, lag_screw or bolt; single or double shear; face, end_grain or toe_nail. Give fastener (diameter_in, length_in, bending_yield_psi, and root, head and thread sizes where they apply, with source), main and side (material, thickness_in, specific_gravity or dowel_bearing_psi, load_to_grain_deg, property_source), rows, per_row, layout (end, edge and row distances) for 1/4 in. fasteners and larger, lateral_lb, withdrawal_lb, load_source, load_duration_factor (at most 1.6) and service. Works out the six yield limits, the group action, geometry, end grain, toe-nail and penetration effects, withdrawal, head pull-through and the two together. A spacing, distance or penetration under the least the NDS allows is refused, not reduced past it. The wood's own net section and splitting (Appendix E) and any rated hardware are not in it. Needs the project's NDS Code of Record, 2018 or 2024. Changes nothing.",
+    summary: "Check one wood connection with struct.wood_connection (NDS Chapters 11 and 12, ASD): nail, wood_screw, lag_screw or bolt; single or double shear; face, end_grain or toe_nail. Give fastener (diameter_in, length_in, bending_yield_psi, and root, head and thread sizes where they apply, with source), main, side and, for bolts in double shear whose two sides aren't alike, other_side (material, thickness_in, specific_gravity or dowel_bearing_psi, load_to_grain_deg, property_source), rows, per_row, layout (end, edge and row distances) for 1/4 in. fasteners and larger, lateral_lb, withdrawal_lb, load_source, load_duration_factor (at most 1.6) and service. Works out the six yield limits, the group action, geometry, end grain, toe-nail and penetration effects, withdrawal, head pull-through and the two together. A spacing, distance or penetration under the least the NDS allows is refused, not reduced past it. The wood's own net section and splitting (Appendix E) and any rated hardware are not in it. Needs the project's NDS Code of Record, 2018 or 2024. Changes nothing.",
     topics: ["structural", "wood", "connection", "nail", "screw", "lag screw", "bolt", "toe-nail", "ledger", "withdrawal", "shear", "yield limit", "group action", "edge distance", "end distance", "NDS", "struct.wood_connection"],
     signature: "checkWoodConnection(ctx: ScriptContext, spec: Readonly<Record<string, unknown>>): WoodCheckInfo",
     example: kitExampleSource("wood-connections"),
@@ -1042,8 +1232,8 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.checkWoodEngineering",
-    summary: "Run one wood engineering check and save nothing. kind cut_section is a sawn member at the holes and notches in it (struct.wood_cut_section, NDS 3.1.2, 3.2.3, 3.4.3.2 and 4.4.3, ASD or LRFD): name member as { framing, key } and the size, length and the services' cuts are read from the framing; state method, asce7, values, supports_in, loads, load_source and compression_edge, and cuts for any the model doesn't have. An I-joist or other product is refused: its holes are by its maker's rules. fastener_group is a group loaded off its centre (struct.wood_fastener_group): fasteners at x_in, y_in, loads with their point, statics to the worst fastener, Hankinson for a load at an angle, signed loads and uneven rows; a pull across the grain is never given a strength. truss_analysis is a plane truss (struct.wood_truss_analysis): joints, members, lumber, supports, load_sets and plates; forces and bending in every member, reactions by load case; with no stated plate values it is incomplete, never a pass. Leave out nds: the project's NDS Code of Record, 2018 or 2024, gives it.",
-    topics: ["structural", "wood", "hole", "notch", "net section", "joist", "strength", "bolt group", "eccentric", "off centre", "fastener group", "Hankinson", "across the grain", "truss", "truss analysis", "reactions", "plates", "NDS", "ASD", "LRFD", "struct.wood_cut_section", "struct.wood_fastener_group", "struct.wood_truss_analysis", "residential"],
+    summary: "Run one wood engineering check and save nothing. kind cut_section is a sawn member at the holes and notches in it (struct.wood_cut_section, NDS 3.1.2, 3.2.3, 3.4.3.2 and 4.4.3, ASD or LRFD): name member as { framing, key } and the size, length and the services' cuts are read from the framing; state method, asce7, values, supports_in, loads, load_source and compression_edge, and cuts for any the model doesn't have. An I-joist or other product is refused: its holes are by its maker's rules. fastener_group is a group loaded off its centre (struct.wood_fastener_group): fasteners at x_in, y_in, loads with their point, statics to the worst fastener, Hankinson for a load at an angle, signed loads and uneven rows; a pull across the grain is never given a strength. member_splice is a joint in a member (struct.wood_member_splice): splice kind lap_tension with lap_tension { tension_lb, piece } for a tie, plate or chord, or ply_joint with ply_joint { plies, moment_lbft, shear_lb, through } for one ply of a built-up beam; fastener, main, side and the fasteners on one side of the joint as in fastener_group, both members along x; a lap with no fasteners has no strength. multiple_shear is bolts through four to nine members along one line (struct.wood_multiple_shear, NDS 2018 only): bolt, members in order with load_lb each (signed, adding to zero), rows, per_row and layout; the lowest single shear value serves every plane, each plane takes the force the members' loads put in it, and an inner member is held to crushing at both its planes. truss_analysis is a plane truss (struct.wood_truss_analysis): joints, members, lumber, supports, load_sets and plates; forces and bending in every member, reactions by load case; with no stated plate values it is incomplete, never a pass; a plate capacity is for the whole force on the member there, along and across it; lateral_brace { percent, source } gives the force on each row of bracing the webs count on, and deflection [{ cases, limit_over, source }] compares the joints' sag. Leave out nds: the project's NDS Code of Record, 2018 or 2024, gives it.",
+    topics: ["structural", "wood", "hole", "notch", "net section", "joist", "strength", "bolt group", "eccentric", "off centre", "fastener group", "splice", "lap", "built-up beam", "ply joint", "Hankinson", "across the grain", "truss", "truss analysis", "reactions", "plates", "NDS", "ASD", "LRFD", "struct.wood_cut_section", "struct.wood_fastener_group", "struct.wood_member_splice", "struct.wood_multiple_shear", "multiple shear", "knife plate", "struct.wood_truss_analysis", "residential"],
     signature: "checkWoodEngineering(ctx: ScriptContext, spec: WoodEngineeringSpec): WoodCheckInfo",
     example: kitExampleSource("wood-engineering-checks"),
   },
@@ -1056,9 +1246,9 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.trussFabricationSchedule",
-    summary: "Export cut and plate CSV schedules and a planar SVG layout of a saved truss_fabrication wood engineering handoff. The current analysis and layout must match the external design records, all checks must be within their limits, and the saved handoff must be current. The layout uses stated cuts and plate placement. Metal plate design and production approval remain with the external designer.",
-    topics: ["structural", "wood", "truss", "fabrication", "cut list", "plate schedule", "CSV", "shop drawing", "struct.wood_truss_fabrication"],
-    signature: "trussFabricationSchedule(ctx: ScriptContext, id: string): { readonly cuts: string; readonly plates: string; readonly drawingSvg: string } | { readonly refused: string }",
+    summary: "Export cut, plate and bracing CSV schedules and a planar SVG layout of a saved truss_fabrication wood engineering handoff. The bracing schedule lists the rows the lumber check counts on, with where they go and the force on each where the analysis states lateral_brace. State stock ({ longest_in, source }) in the input to be told which cuts are longer than any stick you can get. The current analysis and layout must match the external design records, all checks must be within their limits, and the saved handoff must be current. The layout uses stated cuts and plate placement. Metal plate design and production approval remain with the external designer.",
+    topics: ["structural", "wood", "truss", "fabrication", "cut list", "plate schedule", "bracing schedule", "lateral brace", "stock length", "CSV", "shop drawing", "struct.wood_truss_fabrication"],
+    signature: "trussFabricationSchedule(ctx: ScriptContext, id: string): { readonly cuts: string; readonly plates: string; readonly bracing: string; readonly drawingSvg: string } | { readonly refused: string }",
     example: kitExampleSource("wood-engineering-checks"),
   },
   {
@@ -1120,7 +1310,7 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   {
     name: "structural.checkWoodMember",
     summary: "Design one wood beam with struct.wood_member (NDS 2018 or 2024, ASD or LRFD) over any number of supports, with overhangs: line and point loads by case (D, L, Lr, S, R, W, Wu, Eh, Ev; down positive), ASCE 7-16 or 7-22 combinations, live load on alternate spans, elastic supports by stiffness_lb_in. Moment both ways with beam stability, shear, bearing at each support, deflection of spans and overhangs, notches, and net uplift that nothing holds. Give length_ft, supports with at_ft and bearing_length_in, values (sawn_lumber, lvl, psl, lsl, glulam or i_joist, each with its source), size, plies, loads with load_source, self_weight, top_edge, bottom_edge and the deflection limits. The editions are the project's confirmed Codes of Record. Something missing leaves it incomplete with no utilisation. Changes nothing.",
-    topics: ["structural", "wood", "beam", "girder", "continuous", "multi-span", "cantilever", "overhang", "pattern loading", "uplift", "moment", "shear", "deflection", "LVL", "PSL", "glulam", "I-joist", "NDS 2024", "NDS 2018", "ASD", "LRFD", "struct.wood_member"],
+    topics: ["structural", "wood", "beam", "girder", "continuous", "multi-span", "cantilever", "overhang", "pattern loading", "uplift", "moment", "shear", "deflection", "creep", "sustained_live_fraction", "LVL", "PSL", "glulam", "I-joist", "NDS 2024", "NDS 2018", "ASD", "LRFD", "struct.wood_member"],
     signature: "checkWoodMember(ctx: ScriptContext, spec: Readonly<Record<string, unknown>>): WoodMemberCheckInfo",
     example: kitExampleSource("residential-wood-load-path"),
   },
@@ -1353,18 +1543,34 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
     example: `import { defineScript, thermal } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "route",\n  reads: { all: true },\n  parameters: {},\n  run(ctx) {\n    const compiled = thermal.compileEpJson(ctx, { hvacMode: "auto", annual: { weatherRef: "4A" }, includeEpJson: false });\n    ctx.report("epJSON summary", { digest: compiled.summary.digest, valid: compiled.summary.valid, hvacTopology: compiled.summary.hvacTopology, annualRunPeriod: compiled.summary.annualRunPeriod, openingFits: compiled.summary.openingFits, zones: compiled.summary.counts.zones, splitRooms: compiled.summary.splitRooms });\n  },\n});\n`,
   },
   {
+    name: "thermal.planInterzoneExchange",
+    summary: "Plan multi-zone CFD for two to four separated rooms. Each return feeds the next supply in a closed loop. The host checks weather, flow and export identity before one human review of the full route.",
+    topics: ["multi-zone CFD", "multizone coupling", "interzone airflow", "coupled rooms", "room to room airflow", "duct recirculation", "interzone heat transfer", "multi room OpenFOAM"],
+    searchPhrases: ["multi-zone CFD", "multizone coupling", "interzone airflow", "coupled rooms", "room to room airflow", "duct recirculation", "interzone heat transfer", "multi room OpenFOAM"],
+    signature: "planInterzoneExchange(ctx: ScriptContext, spec: InterzoneSpec): InterzonePlan",
+    example: kitExampleSource("interzone-exchange"),
+  },
+  {
+    name: "thermal.proposeRoomStudy",
+    summary: "Propose an in-app CFD run for one saved BIM room. Choose start and intervals for 1–48 consecutive minutes. Request withTurbulence, withHumidity or withSolar for detailed HVAC. Review zone humidity, glazing assumptions and estimated turbulence separately from spatial temperature and velocity. Share editorFragment on the current model link. Opening the link selects the room in Thermal and Loads. The operator checks the selected zone and air step limits before execution. Review measured Courant numbers, mesh and time sensitivity and mean air differences before deciding whether to publish. Numerical qualification alone does not establish design accuracy.",
+    topics: ["turbulent room airflow", "RANS CFD", "longer CFD simulation", "room study duration", "CFD humidity", "room dew point", "solar heat gain CFD", "solar room study", "midday airflow", "48 minute CFD", "run CFD in Mutiny", "in-app CFD", "start room simulation", "launch room CFD", "review a CFD run", "approve room simulation", "room CFD approval", "run EnergyPlus in editor", "room study link", "publish CFD results", "fine mesh CFD", "room solver checks", "CFD qualification", "CFD convergence", "review mesh sensitivity", "check CFD stability"],
+    searchPhrases: ["turbulent room airflow", "RANS CFD", "longer CFD simulation", "room study duration", "CFD humidity", "room dew point", "solar heat gain CFD", "solar room study", "midday airflow", "48 minute CFD", "run CFD in Mutiny", "in-app CFD", "start room simulation", "launch room CFD", "review a CFD run", "approve room simulation", "room CFD approval", "run EnergyPlus in editor", "room study link", "publish CFD results", "fine mesh CFD", "room solver checks", "CFD qualification", "CFD convergence", "review mesh sensitivity", "check CFD stability"],
+    signature: "proposeRoomStudy(ctx: ScriptContext, spec: RoomStudySpec): RoomStudyProposal",
+    example: kitExampleSource("room-study"),
+  },
+  {
     name: "thermal.planRoomExchange",
-    summary: "Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Set withTerminals to request balanced supply, return or exhaust in the host case. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run.",
-    topics: ["two-way coupling", "EnergyPlus OpenFOAM", "surface heat exchange", "coupled room simulation", "wall heat flux", "CFD heat transfer", "convection replacement", "transient room CFD", "room coupling", "supply return exhaust", "active air terminals", "ventilated room CFD", "occupied zone samples", "seat temperature and velocity", "live HVAC coupling", "turbulent diffuser jets"],
-    searchPhrases: ["two-way coupling", "EnergyPlus OpenFOAM", "surface heat exchange", "coupled room simulation", "wall heat flux", "CFD heat transfer", "convection replacement", "transient room CFD", "room coupling", "supply return exhaust", "active air terminals", "ventilated room CFD", "occupied zone samples", "seat temperature and velocity", "live HVAC coupling", "turbulent diffuser jets"],
+    summary: "Prepare a read-only EnergyPlus and OpenFOAM two-way coupling request. Combine withOpenings and withAirLoops under model HVAC for simultaneous doors, windows and native VAV operation. The operator reviews travel, pressure and free area on the shared clock. For angled or obstructed rooms, check both jambs, the clear width along each wall and the connected air volume. Set adaptiveTimeStep to allow bounded Courant-based air step refinement while preserving the zone clock. It defaults on for BIM HVAC. Set withAirLoops with model HVAC for live air handlers and VAV reheat. Multi-terminal systems with equipment links and VAV paths select this automatically. Set withModelHVAC to derive the case from the active model and review mapped HVAC values. Use withTerminals for a separately prepared host case. Add withModelTerminals to derive the ports from placed terminals. Review occupied-zone air temperature and velocity sample locations with the operator before approving the mesh and solver run. Set withRadiation for reviewed mean radiant and operative temperatures. Use withLiveJets with terminals for variable-flow diffuser studies. Request playbackFrames per interval for a reviewed 3D CFD overlay in Thermal and Loads or a project-specific temperature and velocity section. After operator release, open Room CFD in 3D for the temperature cloud on transparent geometry. Set withOpenings to study pressure-driven windows and doors with passive, prescribed or live mixed-air ventilation. With playbackFrames, review modeled opening motion and gaps. The temperature cloud animates doors and windows from operator-approved travel. Set withOutdoorAir with terminals for a live outdoor-air system.",
+    topics: ["two-way coupling", "EnergyPlus OpenFOAM", "surface heat exchange", "coupled room simulation", "wall heat flux", "CFD heat transfer", "convection replacement", "transient room CFD", "room coupling", "adaptive time step", "adaptive CFD", "Courant number", "CFL limit", "OpenFOAM timestep", "solver stability", "automatic substeps", "BIM HVAC extraction", "model driven HVAC", "automatic HVAC simulation", "supply return exhaust", "active air terminals", "ventilated room CFD", "occupied zone samples", "seat temperature and velocity", "live HVAC coupling", "turbulent diffuser jets", "mean radiant temperature", "operative temperature", "radiant exposure", "longwave room radiation", "variable flow diffuser", "live turbulent jets", "dynamic HVAC jets", "diffuser operating points", "3D CFD", "CFD in the model", "3D airflow overlay", "room CFD in 3D", "3D CFD results", "show solved velocity", "view room field", "temperature arrows", "temperature cloud", "temperature distribution", "transparent room CFD", "dynamic CFD rendering", "CFD animation", "room airflow playback", "temperature contours", "airflow particles", "CFD playback", "project specific CFD", "thermal section", "airflow animation", "dynamic openings", "animate doors", "animate windows", "opening motion", "window travel", "window opening schedule", "door opening schedule", "cross ventilation", "wind driven ventilation", "buoyancy driven airflow", "window and door CFD", "natural ventilation CFD", "outdoor air coupling", "OA inlet", "mixed supply air", "outdoor air fraction", "relief airflow", "OA coupling", "fresh air intake", "outdoor air CFD", "mixed mode CFD", "VAV with open windows", "door and window airflow", "simultaneous openings", "air handler and windows", "operable doors HVAC", "natural and mechanical ventilation", "window pressure schedule", "VAV opening loads", "mixed ventilation study", "angled window airflow", "diagonal wall openings", "irregular room ventilation", "door across a recess", "fitted opening study", "VAV in angled room", "diagonal window CFD", "window in sloping plan", "obstructed room airflow", "polygonal room with doors"],
+    searchPhrases: ["two-way coupling", "EnergyPlus OpenFOAM", "surface heat exchange", "coupled room simulation", "wall heat flux", "CFD heat transfer", "convection replacement", "transient room CFD", "room coupling", "adaptive time step", "adaptive CFD", "Courant number", "CFL limit", "OpenFOAM timestep", "solver stability", "automatic substeps", "BIM HVAC extraction", "model driven HVAC", "automatic HVAC simulation", "supply return exhaust", "active air terminals", "ventilated room CFD", "occupied zone samples", "seat temperature and velocity", "live HVAC coupling", "turbulent diffuser jets", "mean radiant temperature", "operative temperature", "radiant exposure", "longwave room radiation", "variable flow diffuser", "live turbulent jets", "dynamic HVAC jets", "diffuser operating points", "3D CFD", "CFD in the model", "3D airflow overlay", "room CFD in 3D", "3D CFD results", "show solved velocity", "view room field", "temperature arrows", "temperature cloud", "temperature distribution", "transparent room CFD", "dynamic CFD rendering", "CFD animation", "room airflow playback", "temperature contours", "airflow particles", "CFD playback", "project specific CFD", "thermal section", "airflow animation", "dynamic openings", "animate doors", "animate windows", "opening motion", "window travel", "window opening schedule", "door opening schedule", "cross ventilation", "wind driven ventilation", "buoyancy driven airflow", "window and door CFD", "natural ventilation CFD", "outdoor air coupling", "OA inlet", "mixed supply air", "outdoor air fraction", "relief airflow", "OA coupling", "fresh air intake", "outdoor air CFD", "mixed mode CFD", "VAV with open windows", "door and window airflow", "simultaneous openings", "air handler and windows", "operable doors HVAC", "natural and mechanical ventilation", "window pressure schedule", "VAV opening loads", "mixed ventilation study", "angled window airflow", "diagonal wall openings", "irregular room ventilation", "door across a recess", "fitted opening study", "VAV in angled room", "diagonal window CFD", "window in sloping plan", "obstructed room airflow", "polygonal room with doors"],
     signature: "planRoomExchange(ctx: ScriptContext, spec: RoomExchangeSpec): RoomExchangePlan",
     example: kitExampleSource("room-exchange"),
   },
   {
     name: "thermal.roomMesh",
-    summary: "Build a bounded OpenFOAM blockMeshDict for a closed axis-aligned rectangular space from its analytical shell. Use whole-face patches for a benchmark only. Refuse unsupported geometry and excessive cell counts.",
-    topics: ["room mesh", "blockMesh", "CFD domain"],
-    searchPhrases: ["room mesh", "blockMesh", "CFD domain"],
+    summary: "Inspect a room CFD mesh with angled walls, L-shaped footprints, furniture and internal obstructions. Review local metre coordinates and element IDs. Only unobstructed boxes provide a benchmark blockMeshDict.",
+    topics: ["room mesh", "blockMesh", "CFD domain", "irregular room", "L-shaped room", "furniture CFD", "internal obstructions", "air volume", "room solids", "obstructed airflow", "concave room CFD", "room footprint", "angled room", "diagonal walls", "trapezoid CFD", "skewed room", "non orthogonal room", "angled wall heat", "clipped CFD cells", "polygonal room", "diagonal footprint", "oblique room mesh"],
+    searchPhrases: ["room mesh", "blockMesh", "CFD domain", "irregular room", "L-shaped room", "furniture CFD", "internal obstructions", "air volume", "room solids", "obstructed airflow", "concave room CFD", "room footprint", "angled room", "diagonal walls", "trapezoid CFD", "skewed room", "non orthogonal room", "angled wall heat", "clipped CFD cells", "polygonal room", "diagonal footprint", "oblique room mesh"],
     signature: "roomMesh(ctx: ScriptContext, spec: RoomMeshSpec): RoomMeshResult",
     example: kitExampleSource("room-mesh"),
   },
@@ -1416,6 +1622,14 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
     example: `import { defineScript, thermal } from "@permitzip/bim-script";\nexport default defineScript({\n  kind: "route",\n  reads: { all: true },\n  parameters: {},\n  run(ctx) {\n    thermal.exportEpJson(ctx, { fileName: "building-model.epjson" });\n  },\n});\n`,
   },
   {
+    name: "thermal.roomTerminals",
+    summary: "Map placed diffusers, grilles and supported imported terminals to ceiling, wall and floor CFD boundaries. Trace AHU and VAV links to each outlet and return. Check nominal plate bounds in local metres and neck airflow in m³/s. Resolve all issues before requesting withTerminals and withModelTerminals in planRoomExchange. Read hvac for the equipment, flow and temperature sources. Resolve missing inputs before requesting withModelHVAC. A person reviews the derived case before dispatch.",
+    topics: ["multi-terminal CFD", "live air loops", "VAV box CFD", "air handler connections", "return paths", "multiple diffusers", "sidewall diffuser", "floor register CFD", "imported terminal", "AHU mapping", "BIM terminal mapping", "automatic HVAC inputs", "air handler data", "HVAC input sources", "terminal free area", "room terminals", "map air terminals", "terminal boundary conditions", "diffuser location", "CFD terminal mapping", "return grille airflow", "exhaust grille location", "supply diffuser CFD", "terminal faces", "ceiling terminal mapping", "automatic terminal mapping"],
+    searchPhrases: ["multi-terminal CFD", "live air loops", "VAV box CFD", "air handler connections", "return paths", "multiple diffusers", "sidewall diffuser", "floor register CFD", "imported terminal", "AHU mapping", "BIM terminal mapping", "automatic HVAC inputs", "air handler data", "HVAC input sources", "terminal free area", "room terminals", "map air terminals", "terminal boundary conditions", "diffuser location", "CFD terminal mapping", "return grille airflow", "exhaust grille location", "supply diffuser CFD", "terminal faces", "ceiling terminal mapping", "automatic terminal mapping"],
+    signature: "roomTerminals(ctx: ScriptContext, spec: RoomTerminalsSpec): RoomTerminalsResult",
+    example: kitExampleSource("room-terminals"),
+  },
+  {
     name: "thermal.diffuserJets",
     summary: "Resolve a live supply connector and split its flow into local jet vectors from a documented manufacturer profile. Refuse conflicting schedules, mismatched types and extrapolation. Review local axes before use.",
     topics: ["diffuser discharge", "manufacturer diffuser", "diffuser jets"],
@@ -1433,9 +1647,9 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "thermal.unitOperatingModel",
-    summary: "Read how a packaged unit runs, worked out once from the unit's data, its sequence of operation and the run. `modes` has fan only, each cooling stage, subcooling and hot gas reheat, and each heating stage, with supply airflow, least outdoor airflow and capacity (the published table's curves, one rating, or missing). `controls` has the thermostat differentials, stage delays, compressor minimum run and off times, humidity on and off, economizer limits and night setpoints that apply to the unit. Each value says its `source`: unit, sequence, run or assumed. A value nobody states is null and is in `gaps` with how to set it; nothing is guessed. `conflicts` lists settings the unit and its sequence disagree on; the unit's data is used. `cautions` names settings that together let the unit do something worth knowing, such as free cooling on damp air when the economizer has a dry bulb limit alone. The EnergyPlus export reads the same model, and adds the heating a unit gets only through its connections, such as an outdoor unit or hot water piping. A view with the diagram kind `mechanical.unit_operation` and the unit as its root prints it on a sheet. Use `reads: { all: true }`.",
+    summary: "Read how a packaged unit runs, worked out once from the unit's data, its sequence of operation and the run. `modes` has fan only, each cooling stage, subcooling and hot gas reheat, and each heating stage, with supply airflow, least outdoor airflow and capacity (the published table's curves, one rating, or missing). Heating modes use `heating_supply_cfm` when stated, otherwise rated supply. `heating_outdoor_cfm` sets the outdoor portion separately. `controls` has the thermostat differentials, stage delays, compressor minimum run and off times, humidity on and off, economizer limits and night setpoints that apply to the unit. Each value says its `source`: unit, sequence, run or assumed. A value nobody states is null and is in `gaps` with how to set it; nothing is guessed. `conflicts` lists settings the unit and its sequence disagree on; the unit's data is used. `cautions` names settings that together let the unit do something worth knowing, such as free cooling on damp air when the economizer has a dry bulb limit alone. The EnergyPlus export reads the same model, and adds the heating a unit gets only through its connections, such as an outdoor unit or hot water piping. A view with the diagram kind `mechanical.unit_operation` and the unit as its root prints it on a sheet. Use `reads: { all: true }`.",
     topics: ["thermal", "energyplus", "operating model", "operating modes", "control settings", "rooftop unit", "packaged unit", "two-stage", "stages", "stage-up delay", "minimum run time", "minimum off time", "thermostat differential", "dead band", "humidity setpoint", "dehumidification", "hot gas reheat", "subcooling", "economizer high limit", "night setback", "fan only", "sequence of operation", "missing settings", "BA-206"],
-    searchPhrases: ["what modes does the rooftop unit have", "what is missing from the unit's controls", "economizer opens on humid outdoor air", "compressor minimum on and off time", "does the unit agree with its sequence", "stage 2 delay", "which settings does the energy model use"],
+    searchPhrases: ["heating supply cfm", "how much air does the fan supply in heating", "what modes does the rooftop unit have", "what is missing from the unit's controls", "economizer opens on humid outdoor air", "compressor minimum on and off time", "does the unit agree with its sequence", "stage 2 delay", "which settings does the energy model use"],
     signature: "unitOperatingModel(ctx: ScriptContext, unit: string | { id: string }, run?: { indoorRelativeHumidity?: number }): UnitOperatingModel",
     example: kitExampleSource("unit-operating-model"),
   },
@@ -1505,9 +1719,9 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "thermal.stagedRunResult",
-    summary: "Read how a packaged unit ran in whole stages, from an EnergyPlus run with `hvacMode: \"auto\"`, `stagedUnits: [mark or id]` and `writeback: true`. The run follows the unit's operating model (`thermal.unitOperatingModel`): each compressor stage is on or off at its own airflow, with minimum run and off times and the stage-up delay; free cooling comes before compressors; a humid room gets subcooling on a cooling call and hot gas reheat without one, and a unit whose subcooling table starts at stage 2 runs both stages for it; outdoor air stays at its stated minimum. Capacity is read from the published tables, so sensible can be below zero. Each design day has `values` (hours in each mode as `hours_<mode>`, starts per hour, the shortest run and off time, supply air, outdoor air against the need, hours held at a table's edge), `rooms` (least and most temperature and humidity, hours above the humidity setpoint, unmet hours) and `hours` (minutes in each mode). Room values are over the whole day, with the hours the unit is off. The same names with `occupied_` in front, such as `occupied_hours_above_humidity_setpoint`, are over the hours the unit's own operating schedule runs it, and `values.hours_occupied` counts those hours. A unit with no schedule is occupied all day, so both match. `summary.stagedUnits` has the same: `rooms[].occupied` beside each whole-day value. A missing differential, minimum time, stage delay, humidity release or economizer limit refuses the run and is named; other gaps and what the simulation leaves out are in `notes`. A room's furniture and finishes slow its swings, and compressor starts depend on them most: `roomCapacitance` states how much heat and moisture a room holds, as multiples of its air's. Left out, a staged run assumes 3 for heat and 10 for moisture, the least published for furnished rooms, and `notes` say so with the source. Compare two values before relying on starts. Takes a unit with published tables and electric or gas heat, on design days. In one-minute steps a small building takes under a second a day, a large one a few seconds, and the results grow about 0.4 MB a day, so a longer run is refused. Not with `ventilation`. A screening check: compare it with the manufacturer's selection or the unit's trend data.",
+    summary: "Read how a packaged unit ran in whole stages, from an EnergyPlus run with `hvacMode: \"auto\"`, `stagedUnits: [mark or id]` and `writeback: true`. The run follows the unit's operating model (`thermal.unitOperatingModel`): each compressor stage is on or off at its own airflow, with minimum run and off times and the stage-up delay; free cooling has priority by default. For staged runs set the unit parameter `dehumidification_priority` to `humidity` to hold minimum outdoor air during eligible drying calls, or `economizer` for the default. Off schedule the damper closes. Drying stays off unless `urhsp` sets a night RH target, with the occupied setpoint-to-release difference. `dryoatmin` independently sets the outdoor temperature in °F below which drying stops at all hours. Supply these optional values via `sequence.addStarter` or use unit parameters `unoccupied_dehumidification_setpoint_rh_pct` and `dehumidification_outdoor_low_limit_f`. Read `summary.stagedUnits.units[].dehumidificationPriority` for units with both subcooling and free cooling. A humid room gets subcooling on a cooling call and hot gas reheat without one, and a unit whose subcooling table starts at stage 2 runs both stages for it; outdoor air stays at its stated minimum. Capacity is read from the published tables, so sensible can be below zero. Each design day has `values` (hours in each mode as `hours_<mode>`, starts per hour, the shortest run and off time, supply air, outdoor air against the need, hours held at a table's edge), `rooms` (least and most temperature and humidity, hours above the humidity setpoint, unmet hours) and `hours` (minutes in each mode). Room values are over the whole day, with the hours the unit is off. The same names with `occupied_` in front, such as `occupied_hours_above_humidity_setpoint`, are over the hours the unit's own operating schedule runs it, and `values.hours_occupied` counts those hours. A unit with no schedule is occupied all day, so both match. `summary.stagedUnits` has the same: `rooms[].occupied` beside each whole-day value. A missing differential, minimum time, stage delay, humidity release or economizer limit refuses the run and is named; other gaps and what the simulation leaves out are in `notes`. A room's furniture and finishes slow its swings, and compressor starts depend on them most: `roomCapacitance` states how much heat and moisture a room holds, as multiples of its air's. Left out, a staged run assumes 3 for heat and 10 for moisture, the least published for furnished rooms, and `notes` say so with the source. Compare two values before relying on starts. Takes a unit with published tables and electric or gas heat, on design days. In one-minute steps a small building takes under a second a day, a large one a few seconds, and the results grow about 0.4 MB a day, so a longer run is refused. Not with `ventilation`. A screening check: compare it with the manufacturer's selection or the unit's trend data.",
     topics: ["thermal", "energyplus", "staged run", "compressor stages", "minimum run time", "minimum off time", "short cycling", "starts per hour", "hot gas reheat", "subcooling", "dehumidification", "economizer", "part load", "unmet hours", "stagedUnits", "roomCapacitance", "zone capacitance multiplier", "occupied hours", "operating schedule", "hours above humidity setpoint", "runEnergyPlus"],
-    searchPhrases: ["does the unit hold humidity while people are there", "room humidity in occupied hours", "run a rooftop unit in whole stages", "does the compressor short cycle", "hours in reheat", "simulate the unit's controls", "part load humidity with a two stage unit", "room heat and moisture capacity", "furniture in the energy model"],
+    searchPhrases: ["overnight dehumidification", "unoccupied humidity", "urhsp", "dryoatmin", "dehumidification_priority", "humidity priority", "economizer priority", "drying before free cooling", "does the unit hold humidity while people are there", "room humidity in occupied hours", "run a rooftop unit in whole stages", "does the compressor short cycle", "hours in reheat", "simulate the unit's controls", "part load humidity with a two stage unit", "room heat and moisture capacity", "furniture in the energy model"],
     signature: "stagedRunResult(ctx: ScriptContext, unit: string | { id: string }): SavedStagedRun",
     example: kitExampleSource("staged-unit-run"),
   },
@@ -1851,7 +2065,8 @@ export function scriptAddOnReadTopic(name: string) {
     const read = readEntry(packId, pack.version, row);
     const example = pack.firstParty || isFirstPartyPackId(packId)
       ? KIT_EXAMPLES.find((x) => x.topics.includes(row.id))?.source
-      : OPT_IN_EXAMPLE_SOURCES[row.id.replace(/[._]/g, "-")] ?? (row.id === `${packId}.showcase_commands` ? OPT_IN_EXAMPLE_SOURCES["showcase"] : undefined);
+      : OPT_IN_EXAMPLE_SOURCES[row.id.replace(/[._]/g, "-")]
+        ?? (row.id === `${packId}.showcase_commands` ? OPT_IN_EXAMPLE_SOURCES[`${packId}-live-sheets`] ?? OPT_IN_EXAMPLE_SOURCES["showcase"] : undefined);
     return example ? { ...read, example } : read;
   }
   return undefined;
@@ -2968,6 +3183,14 @@ function tiedHitOrder(a: ReferenceHit, b: ReferenceHit): number {
 /** Most functions a bare namespace word ("branch") lists in full by default; bigger families keep the short default. */
 const SMALL_NAMESPACE_FAMILY = 12;
 
+/** Put the common workflow first for a bare namespace. Descriptions and
+ * option names change as the kit grows, so word counts alone cannot keep
+ * these actions reachable in the short list. Exact and trade queries still
+ * use the usual ranking. */
+const NAMESPACE_OVERVIEWS: ReadonlyMap<string, readonly string[]> = new Map([
+  ["branches.", ["branches.current", "branches.list", "branches.status", "branches.create", "branches.checkout", "branches.rebase", "branches.proposeMerge", "branches.approvals"]],
+]);
+
 /** What the reference has on a topic ("how do I make a rooftop unit"), best first: recipes, kit functions and commands. */
 export function searchReference(query: string, requestedLimit?: number): readonly ReferenceHit[] {
   const limit = requestedLimit ?? 8;
@@ -2978,7 +3201,7 @@ export function searchReference(query: string, requestedLimit?: number): readonl
   // like "branches.*" may expand the caller's result limit.
   const nsPrefix = explicitPrefix ?? KIT_NAMESPACE_SEARCH_PREFIXES.get(phrase) ?? null;
   if (q.length === 0 && !nsPrefix) return [];
-  const hits: { hit: ReferenceHit; score: number }[] = [];
+  const hits: { hit: ReferenceHit; score: number; priority?: number }[] = [];
   const recipes = allKitRecipes();
   // When the query names a recipe, prefer the helpers that recipe uses
   // over equally tagged functions that only mention the same subject.
@@ -3007,6 +3230,7 @@ export function searchReference(query: string, requestedLimit?: number): readonl
       : score(q, phrase, [{ text: x.topics.join(" "), weight: 2 }, { text: x.title, weight: 2 }]);
     if (s > 0) hits.push({ hit: { kind: "example", name: x.name, title: x.title, builds: x.builds, read: `bim_script_reference({ example: "${x.name}" })` }, score: s });
   }
+  const overview = nsPrefix && !explicitPrefix ? NAMESPACE_OVERVIEWS.get(nsPrefix) : undefined;
   let nsMatches = 0;
   for (const e of KIT_ENTRIES) {
     const inNs = nsPrefix !== null && e.name.toLowerCase().startsWith(nsPrefix);
@@ -3017,7 +3241,8 @@ export function searchReference(query: string, requestedLimit?: number): readonl
       : baseScore + (inNs ? 25 : 0) + (directTopic ? 4 : 0);
     if (inNs) nsMatches += 1;
     const matched = matchedOptions(q, options);
-    if (s > 0) hits.push({ hit: { kind: "function", name: e.name, summary: e.summary, signature: e.signature, example: e.example, ...(matched.length > 0 ? { options: matched } : {}) }, score: s });
+    const position = inNs && overview ? overview.indexOf(e.name) : -1;
+    if (s > 0) hits.push({ hit: { kind: "function", name: e.name, summary: e.summary, signature: e.signature, example: e.example, ...(matched.length > 0 ? { options: matched } : {}) }, score: s, priority: position < 0 ? Number.MAX_SAFE_INTEGER : position });
   }
   for (const read of scriptAddOnReads()) {
     const inNs = nsPrefix !== null && read.name.toLowerCase().startsWith(nsPrefix);
@@ -3045,7 +3270,7 @@ export function searchReference(query: string, requestedLimit?: number): readonl
   // An explicit "branches.*" lists the whole family; a bare namespace word with no limit asked does too while the family is small.
   const effectiveLimit = nsPrefix && nsMatches > limit && (explicitPrefix || (requestedLimit === undefined && nsMatches <= SMALL_NAMESPACE_FAMILY)) ? nsMatches : limit;
   return hits
-    .sort((a, b) => b.score - a.score || tiedHitOrder(a.hit, b.hit))
+    .sort((a, b) => (a.priority ?? Number.MAX_SAFE_INTEGER) - (b.priority ?? Number.MAX_SAFE_INTEGER) || b.score - a.score || tiedHitOrder(a.hit, b.hit))
     .slice(0, effectiveLimit)
     .map((h) => h.hit);
 }
@@ -3095,7 +3320,7 @@ export interface UnitAirStatesSummary {
 /** A unit's manufacturer ratings for the energy model; capacities are AHRI net. \`heating\` is required. */
 export interface HvacRatings {
   readonly heating: "heat_pump" | "electric_resistance" | "gas" | "hot_water" | "none";
-  readonly coolingBtuh?: number; readonly heatingBtuh?: number; readonly supplementalHeatKw?: number; readonly airflowCfm?: number; readonly outdoorAirCfm?: number; readonly heatingOutdoorAirCfm?: number;
+  readonly coolingBtuh?: number; readonly heatingBtuh?: number; readonly supplementalHeatKw?: number; readonly airflowCfm?: number; readonly heatingAirflowCfm?: number; readonly outdoorAirCfm?: number; readonly heatingOutdoorAirCfm?: number; readonly lowFanOutdoorAirCfm?: number;
   readonly seer2?: number; readonly eer2?: number; readonly hspf2?: number; readonly eer?: number; readonly cop47?: number; readonly afue?: number;
   readonly economizer?: boolean; readonly economizerHighLimitF?: number; readonly economizerHighLimitBtuLb?: number;
 }
@@ -3257,7 +3482,15 @@ export interface PlanVisibilityReport {
   readonly findings: readonly PlanVisibilityFinding[];
 }
 
-export type SheetProofKind = "collision" | "tight" | "label_off_host" | "value_mismatch" | "part_mark_omitted" | "unit_leak" | "title_block_overflow" | "viewport_overhang" | "viewport_overlap" | "schedule_overflow" | "note_overhang" | "faces_unordered";
+/** which: the code counting from the run's start. nudged: the nearest clear spot that fits the view. outside_crop: it or its whole run is outside the crop, so it doesn't print. not_printed: the view prints no such label. */
+export interface MovedRunLabel {
+  readonly runId: string;
+  readonly label: "code" | "size";
+  readonly which?: number;
+  readonly result: "placed" | "nudged" | "outside_crop" | "not_printed";
+}
+
+export type SheetProofKind = "collision" | "tight" | "label_off_host" | "value_mismatch" | "part_mark_omitted" | "unit_leak" | "title_block_overflow" | "viewport_overhang" | "viewport_overlap" | "schedule_overflow" | "note_overhang" | "faces_unordered" | "moved_label_off_view";
 export interface SheetProofFinding {
   readonly kind: SheetProofKind; readonly ids: readonly string[]; readonly at: { readonly x: number; readonly y: number }; readonly message: string;
   readonly source?: "generated" | "typed" | "nominal"; readonly viewId?: string; readonly dense?: boolean;
@@ -3308,6 +3541,15 @@ export interface ProofSetReport {
   readonly findings: readonly SetProofFinding[];
   readonly totalFindings: number;
 }
+export type ScheduleReviewKind = "not_printed" | "differs_from_type" | "not_stored" | "empty_column";
+export interface ReviewSchedulesReport {
+  /** Cells per schedule: checked against a stored value, agreeing with it, unchecked (nothing to hold them against), and blank with nothing stored. */
+  readonly schedules: readonly { readonly scheduleId: string; readonly scheduleName: string; readonly rows: number; readonly checked: number; readonly agree: number; readonly unchecked: number; readonly blank: number }[];
+  readonly counts: Readonly<Record<ScheduleReviewKind, number>>;
+  /** printed and stored are "" for a blank cell and for nothing stored. */
+  readonly findings: readonly { readonly kind: ScheduleReviewKind; readonly scheduleId: string; readonly scheduleName: string; readonly column: string; readonly path: string; readonly elementIds: readonly string[]; readonly printed: string; readonly stored: string; readonly message: string }[];
+  readonly totalFindings: number;
+}
 /** One line of a drawing index. A line with no title or revision is not compared on it. */
 export interface SheetIndexEntry { readonly number: string; readonly title?: string; readonly revision?: string }
 export type SheetIndexFindingKind = "not_in_set" | "not_in_index" | "title_differs" | "revision_differs" | "number_format";
@@ -3340,6 +3582,8 @@ export interface SiteSummaryCarbonRead {
   readonly totalKgCO2e: number; readonly factoredLineCount: number; readonly totalLineCount: number;
   readonly factoredAreaM2: number; readonly totalAreaM2: number;
   readonly notMeasuredElementCount?: number; readonly thicknessMismatchCount?: number;
+  /** Layered elements there before the job: they add no carbon and are in no other count here. */
+  readonly existingElementCount?: number;
   readonly unfactoredMaterials?: readonly string[];
 }
 export type SiteSummaryCarbonSpec =
@@ -3359,6 +3603,24 @@ export interface SiteSummaryOptionsRead {
   readonly baseline: SiteSummaryOptionRow; readonly rows: readonly SiteSummaryOptionRow[]; readonly warnings: readonly string[];
 }
 export type SiteSummaryOptionsSpec = DesignOptionComparison | CompareOptionsSpec;
+export interface SiteSummaryRiskBucket {
+  readonly key: string; readonly levelId: string; readonly levelName: string;
+  readonly roomId?: string; readonly roomName?: string; readonly roomNumber?: string;
+  readonly area: number | null; readonly counts: Readonly<Record<string, number>>;
+  readonly total: number; readonly density: Readonly<Record<string, number>> | null;
+  readonly changed?: number;
+}
+export interface SiteSummaryRiskRead {
+  readonly orderBy?: "count" | "density";
+  readonly bucket: "room" | "level"; readonly units: SiteSummaryUnits;
+  readonly areaUnit: "sf" | "m²"; readonly densityPer: "1,000 sf" | "100 m²";
+  readonly sources: readonly string[]; readonly totals: Readonly<Record<string, number>>;
+  readonly buckets: readonly SiteSummaryRiskBucket[]; readonly omittedBuckets: number;
+  readonly unlocated: { readonly total: number; readonly counts: Readonly<Record<string, number>> };
+  readonly outside: number; readonly repeated: number; readonly notChecked: number;
+  readonly changes?: { readonly label: string; readonly located: number; readonly unlocated: number };
+}
+export type SiteSummaryRiskSpec = boolean | RiskReportSpec | RiskReport;
 /** Where a control's limit comes from. Only verified: true prints as checked. */
 export interface SiteSummarySource { readonly source: string; readonly verified?: boolean }
 /** computed: worked from the model and stated inputs. not_set: an input is missing, so no figure. unverified: a figure whose source is not checked. withheld: worked but not printed. not_estimated: no read exists. */
@@ -3374,7 +3636,7 @@ export interface SiteSummaryRow {
   readonly result: "meets" | "does_not_meet" | null; readonly source: string; readonly state: SiteSummaryState;
 }
 export interface SiteSummaryBlock {
-  readonly name: "zoning" | "yield" | "cost" | "carbon" | "options"; readonly title: string;
+  readonly name: "zoning" | "yield" | "cost" | "carbon" | "options" | "risk"; readonly title: string;
   readonly columns?: readonly string[];
   /** not_set if any row is not set, else unverified, not_estimated or withheld if any row is, else computed. */
   readonly state: SiteSummaryState; readonly rows: readonly SiteSummaryRow[]; readonly notes: readonly string[];
@@ -3384,7 +3646,7 @@ export interface SiteSummary {
   readonly units: SiteSummaryUnits;
   readonly basis: { readonly modelId: string; readonly revision: number };
   readonly parcel: { readonly id: string; readonly name: string; readonly district: string } | null;
-  /** Zoning, yield, cost, carbon, and optional side-by-side options, in that order. */
+  /** Zoning, yield, cost, carbon, optional side-by-side options, and optional design risk, in that order. */
   readonly blocks: readonly SiteSummaryBlock[];
   /** No verdict, the model revision the figures were read at, and where the print hash comes from. */
   readonly footer: readonly string[];
@@ -3406,6 +3668,8 @@ export interface SiteSummarySheetSpec {
   readonly carbon?: SiteSummaryCarbonSpec;
   /** Optional side-by-side design option comparison (1 to 3 options beside baseline), either a checks.compareOptions result or its inputs. */
   readonly options?: SiteSummaryOptionsSpec;
+  /** Optional design risk block from checks.riskReport (true, options, or pre-computed RiskReport). Counts and densities side by side; no composite score. */
+  readonly risk?: SiteSummaryRiskSpec;
   /** Display unit system ("imperial" default, or "metric"). */
   readonly units?: SiteSummaryUnits;
   /** When true, update an existing sheet with this id or number in place without duplicating the sheet or leaving orphaned notes. */
@@ -3563,6 +3827,37 @@ export interface StructuralLoadCriteriaReadResult {
 export interface StructuralServiceabilityInput {
   readonly beamId?: string;
 }
+export interface DiaphragmCollectorSourcedValue {
+  readonly value: number;
+  readonly source: string;
+}
+export interface DiaphragmCollectorSegmentSpec {
+  readonly id: string;
+  readonly start_ft: number;
+  readonly end_ft: number;
+}
+export interface DiaphragmCollectorCheckSpec {
+  readonly line_length_ft: number;
+  readonly diaphragm_reaction_kip: DiaphragmCollectorSourcedValue;
+  readonly segments: readonly DiaphragmCollectorSegmentSpec[];
+  readonly sdc?: "A" | "B" | "C" | "D" | "E" | "F";
+  readonly fpx_collector_kip?: DiaphragmCollectorSourcedValue;
+  readonly chord_support?: "simple_span" | "cantilever";
+  readonly omega0?: DiaphragmCollectorSourcedValue;
+  readonly load_case?: "seismic" | "wind";
+  readonly collector_capacity_kip?: DiaphragmCollectorSourcedValue;
+  readonly chord_span_ft?: number;
+  readonly diaphragm_depth_ft?: number;
+  readonly chord_capacity_kip?: DiaphragmCollectorSourcedValue;
+  readonly load_basis?: "ASD" | "LRFD";
+}
+export interface DiaphragmCollectorBlockSpec extends DiaphragmCollectorCheckSpec {
+  readonly mark?: string;
+}
+export interface DiaphragmCollectorBlock {
+  readonly template: string;
+  readonly options: Readonly<Record<string, string | number>>;
+}
 export type ServiceabilityLoadCase = "live" | "total" | "dead_plus_live";
 export type ServiceabilityMissingDataState =
   | "unavailable_library"
@@ -3615,6 +3910,100 @@ export interface StructuralServiceabilityReadResult {
   readonly codeOfRecord: { readonly key: string; readonly instrument: string; readonly edition: string; readonly sourceReference?: string; readonly adoptedAs?: string } | null;
   readonly beams: readonly BeamServiceabilityEvaluation[];
 }
+export type SteelShearTabBasis = "lrfd" | "asd";
+export type SteelShearTabLimitState =
+  | "bolt_shear"
+  | "plate_bearing"
+  | "plate_shear_yielding"
+  | "plate_shear_rupture"
+  | "plate_block_shear"
+  | "weld_shear"
+  | "beam_web_bearing";
+export interface SteelShearTabSourcedValue {
+  readonly value: number;
+  readonly source: string;
+}
+export interface SteelShearTabLimitCheck {
+  readonly limitState: SteelShearTabLimitState;
+  readonly label: string;
+  readonly clause: string;
+  readonly nominalKip: number;
+  readonly phi: number;
+  readonly omega: number;
+  readonly availableKip: number;
+  readonly utilization: number;
+  readonly passes: boolean;
+}
+export interface SteelShearTabWeldResult extends SteelShearTabLimitCheck {
+  readonly limitState: "weld_shear";
+  readonly weldSizeIn: number;
+  readonly effectiveThroatIn: number;
+  readonly fexxKsi: number;
+  readonly baseMetalShearRuptureNominalKip: number;
+  readonly baseMetalShearRuptureAvailableKip: number;
+  readonly minPlateThicknessForWeldIn: number;
+  readonly plateThicknessMeetsWeldBaseMetal: boolean;
+  readonly weldExceedsPlateShearYield: boolean;
+}
+export interface SteelShearTabBeamWebResult extends SteelShearTabLimitCheck {
+  readonly limitState: "beam_web_bearing";
+  readonly webThicknessIn: number;
+  readonly fuKsi: number;
+  readonly edgeBoltNominalKip: number;
+  readonly interiorBoltNominalKip: number;
+  readonly copedEdgeChecked: boolean;
+}
+export interface SteelShearTabCheckSpec {
+  readonly basis?: SteelShearTabBasis;
+  readonly shear_kip: number;
+  readonly bolt_count: number;
+  readonly bolt_diameter_in: number;
+  readonly bolt_fnv_ksi: SteelShearTabSourcedValue;
+  readonly hole_diameter_in?: number;
+  readonly bolt_spacing_in: number;
+  readonly edge_vertical_in: number;
+  readonly edge_horizontal_in: number;
+  readonly eccentricity_in?: number;
+  readonly plate_thickness_in: number;
+  readonly plate_length_in: number;
+  readonly plate_fy_ksi: SteelShearTabSourcedValue;
+  readonly plate_fu_ksi: SteelShearTabSourcedValue;
+  readonly deformation_considered?: boolean;
+  readonly weld_size_in?: number;
+  readonly weld_fexx_ksi?: SteelShearTabSourcedValue;
+  readonly beam_web_thickness_in?: number;
+  readonly beam_fy_ksi?: SteelShearTabSourcedValue;
+  readonly beam_fu_ksi?: SteelShearTabSourcedValue;
+  readonly beam_edge_vertical_in?: number;
+}
+export interface SteelShearTabCheckResult {
+  readonly calc: "struct.steel_shear_tab";
+  readonly boltCoefficient: number | null;
+  readonly status: "PASS" | "FAIL" | "INCOMPLETE" | "OUTSIDE LIMITS";
+  readonly basis: SteelShearTabBasis;
+  readonly demandKip: number;
+  readonly governingLimitState: SteelShearTabLimitState;
+  readonly governingLimitStateLabel: string;
+  readonly governingAvailableKip: number;
+  readonly utilization: number;
+  readonly passes: boolean;
+  readonly holeDiameterIn: number;
+  readonly plateDuctilityLimitIn: number;
+  readonly plateDuctilityOk: boolean;
+  readonly conventionalEccentricityOk: boolean | null;
+  readonly checks: readonly SteelShearTabLimitCheck[];
+  readonly weldShear: SteelShearTabWeldResult | null;
+  readonly beamWebBearing: SteelShearTabBeamWebResult | null;
+  readonly warnings: readonly string[];
+  readonly calculation: RunResult;
+}
+export interface SteelShearTabBlockSpec extends SteelShearTabCheckSpec {
+  readonly mark?: string;
+}
+export interface SteelShearTabBlock {
+  readonly template: "struct.steel_shear_tab";
+  readonly options: Readonly<Record<string, string | number | boolean>>;
+}
 export interface EquipmentWeightInput {
   /** Operating mass. Exclude items counted below. */
   readonly base: Measure | null;
@@ -3639,6 +4028,63 @@ export interface EquipmentWeightResult {
   readonly fillMass: Measure | null;
   readonly totalMass: Measure | null;
   readonly gravityForce: Measure | null;
+}
+
+export type LoadCombinationMethod = "LRFD" | "ASD";
+export type LoadCombinationMethodInput = "LRFD" | "ASD" | "both";
+export type LoadCombinationCategory = "basic" | "seismic" | "overstrength";
+export type LoadEffectCaseKey = "D" | "L" | "Lr" | "S" | "R" | "W" | "Eh" | "F" | "H";
+export interface LoadCombinationSourced { readonly value: number; readonly source: string }
+export interface EarthFactorOption { readonly max: number; readonly min: number }
+export interface LoadCombinationLoadsSpec {
+  readonly D?: LoadCombinationSourced; readonly L?: LoadCombinationSourced; readonly Lr?: LoadCombinationSourced;
+  readonly S?: LoadCombinationSourced; readonly R?: LoadCombinationSourced; readonly W?: LoadCombinationSourced;
+  readonly Eh?: LoadCombinationSourced; readonly F?: LoadCombinationSourced; readonly H?: LoadCombinationSourced;
+}
+export interface LoadCombinationEnvelopeSpec {
+  readonly method?: LoadCombinationMethodInput;
+  readonly unit: string;
+  readonly loads: LoadCombinationLoadsSpec;
+  readonly reversibleWind?: boolean;
+  readonly liveFactorInCompanion?: 0.5 | 1;
+  readonly snowFactorInSeismic?: 0.15 | 0.2 | 0.5 | 0.7;
+  readonly sds?: LoadCombinationSourced;
+  readonly rho?: LoadCombinationSourced;
+  readonly omega0?: LoadCombinationSourced;
+  readonly earthFactor?: EarthFactorOption;
+}
+export interface LoadCombinationTerm {
+  readonly loadCase: LoadEffectCaseKey; readonly factor: number; readonly unfactored: number; readonly contribution: number;
+}
+export interface EvaluatedLoadCombination {
+  readonly id: string; readonly clause: string; readonly method: LoadCombinationMethod;
+  readonly category: LoadCombinationCategory; readonly label: string; readonly equation: string;
+  readonly value: number; readonly terms: readonly LoadCombinationTerm[];
+}
+export interface LoadCombinationEnvelopeExtreme {
+  readonly id: string; readonly clause: string; readonly label: string; readonly equation: string; readonly value: number;
+}
+export interface LoadCombinationEnvelope {
+  readonly governingMax: LoadCombinationEnvelopeExtreme; readonly governingMin: LoadCombinationEnvelopeExtreme;
+  readonly hasReversal: boolean; readonly governingAbsMax: number;
+}
+export interface LoadCombinationMethodResult {
+  readonly method: LoadCombinationMethod; readonly combinations: readonly EvaluatedLoadCombination[];
+  readonly envelope: LoadCombinationEnvelope; readonly overstrengthEnvelope: LoadCombinationEnvelope | null;
+}
+export interface LoadCombinationEnvelopeResult {
+  readonly calc: "struct.load_combinations"; readonly unit: string; readonly method: LoadCombinationMethodInput;
+  readonly activeCases: readonly LoadEffectCaseKey[]; readonly reversibleWind: boolean;
+  readonly liveFactorInCompanion: 0.5 | 1; readonly snowFactorInSeismicLrfd: 0.15 | 0.2 | 0.5 | 0.7;
+  readonly snowFactorInSeismicAsd: number; readonly sds: number | null; readonly evIncluded: boolean;
+  readonly rho: number | null; readonly rhoDefaulted: boolean; readonly omega0: number | null;
+  readonly lrfd: LoadCombinationMethodResult | null; readonly asd: LoadCombinationMethodResult | null;
+  readonly combinations: readonly EvaluatedLoadCombination[]; readonly warnings: readonly string[];
+}
+export interface LoadCombinationsBlockSpec extends LoadCombinationEnvelopeSpec { readonly mark?: string }
+export interface LoadCombinationsBlock {
+  readonly template: "struct.load_combinations";
+  readonly options: Readonly<Record<string, string | number | boolean>>;
 }
 
 export interface StructuralSimpleBeamFromCriteriaResult {
@@ -3777,6 +4223,451 @@ export interface SeismicDriftBlockOptions {
   readonly title: string;
   readonly options: Readonly<Record<string, string | number>>;
 }
+export type BoltGrade = "A325-N" | "A325-X" | "A490-N" | "A490-X";
+export type LimitStateCheckStatus = "checked" | "not_checked" | "not_applicable";
+export type ShearLagBasis = "override" | "table_d3_1_case_1" | "table_d3_1_case_2" | "table_d3_1_case_4";
+export type GussetBucklingRegime = "not_checked" | "yielding_j4_4a" | "inelastic_buckling_e3_2" | "elastic_buckling_e3_3";
+export interface SteelTensionGussetSourcedInput {
+  readonly value: number;
+  readonly source: string;
+}
+export interface SteelTensionGussetCheckSpec {
+  readonly connection_type: "bolted" | "welded";
+  readonly tu_kip: number;
+  readonly pu_comp_kip?: number;
+  readonly brace_pn_kip?: SteelTensionGussetSourcedInput;
+  readonly ag_in2: number;
+  readonly t_brace_in: number;
+  readonly x_bar_in: number;
+  readonly fy_brace_ksi: number;
+  readonly fu_brace_ksi: number;
+  readonly length_ft?: number;
+  readonly r_min_in?: number;
+  readonly u_override?: SteelTensionGussetSourcedInput;
+  readonly u_bs?: 1 | 0.5;
+  readonly brace_block_shear_mode?: "symmetric_two_plane" | "single_edge_plane";
+  readonly t_gusset_in: number;
+  readonly fy_gusset_ksi: number;
+  readonly fu_gusset_ksi: number;
+  readonly gusset_max_width_in?: number;
+  readonly gusset_le_in?: number;
+  readonly gusset_lv_in?: number;
+  readonly whitmore_buckling_length_in?: number;
+  readonly thornton_l1_in?: number;
+  readonly thornton_l2_in?: number;
+  readonly thornton_l3_in?: number;
+  readonly k_gusset?: number;
+  readonly d_bolt_in?: number;
+  readonly d_hole_in?: number;
+  readonly bolt_grade?: BoltGrade;
+  readonly fnv_ksi?: number;
+  readonly n_shear_planes?: 1 | 2;
+  readonly n_rows?: number;
+  readonly n_lines?: number;
+  readonly s_in?: number;
+  readonly g_in?: number;
+  readonly le_in?: number;
+  readonly lv_in?: number;
+  readonly weld_size_in?: number;
+  readonly fexx_ksi?: number;
+  readonly weld_length_in?: number;
+  readonly n_weld_lines?: number;
+  readonly weld_width_in?: number;
+  readonly weld_sides?: 1 | 2;
+}
+export interface TensionGussetCheckRow {
+  readonly id: string;
+  readonly label: string;
+  readonly clause: string;
+  readonly phi: number | null;
+  readonly rnKip: number | null;
+  readonly phiRnKip: number | null;
+  readonly demandKip: number | null;
+  readonly dcr: number | null;
+  readonly status: LimitStateCheckStatus;
+  readonly passes: boolean | null;
+}
+export interface SteelTensionGussetResult {
+  readonly connectionType: "bolted" | "welded";
+  readonly tuKip: number;
+  readonly puCompKip: number;
+  readonly connectionLengthIn: number;
+  readonly slendernessRatio: number | null;
+  readonly slendernessOk: boolean | null;
+  readonly braceAgIn2: number;
+  readonly braceAnIn2: number;
+  readonly shearLagU: number;
+  readonly shearLagBasis: ShearLagBasis;
+  readonly braceAeIn2: number;
+  readonly dHoleIn: number | null;
+  readonly dHoleEffIn: number | null;
+  readonly fnvKsi: number | null;
+  readonly totalBolts: number | null;
+  readonly totalWeldLengthIn: number | null;
+  readonly gussetWeldShearPlanes: number | null;
+  readonly whitmoreOuterWidthIn: number;
+  readonly whitmoreWidthRawIn: number;
+  readonly whitmoreWidthIn: number;
+  readonly whitmoreTruncated: boolean;
+  readonly gussetAgwIn2: number;
+  readonly gussetAnwIn2: number;
+  readonly thorntonLengthIn: number | null;
+  readonly kGusset: number | null;
+  readonly gussetRgIn: number | null;
+  readonly gussetKlOverR: number | null;
+  readonly gussetFeKsi: number | null;
+  readonly gussetFcrKsi: number | null;
+  readonly gussetBucklingRegime: GussetBucklingRegime;
+  readonly braceYieldPhiPnKip: number;
+  readonly braceRupturePhiPnKip: number;
+  readonly braceBlockShearPhiRnKip: number;
+  readonly fastenerGoverningPhiRnKip: number;
+  readonly boltShearPhiRnKip: number | null;
+  readonly braceBearingPhiRnKip: number | null;
+  readonly gussetBearingPhiRnKip: number | null;
+  readonly boltGroupCombinedPhiRnKip: number | null;
+  readonly filletWeldPhiRnKip: number | null;
+  readonly braceBaseMetalPhiRnKip: number | null;
+  readonly gussetBaseMetalPhiRnKip: number | null;
+  readonly gussetWhitmoreYieldPhiRnKip: number;
+  readonly gussetWhitmoreRupturePhiRnKip: number;
+  readonly gussetBlockShearPhiRnKip: number | null;
+  readonly gussetCompPhiPnKip: number | null;
+  readonly governingCheckId: string;
+  readonly governingCheckLabel: string;
+  readonly governingPhiRnKip: number;
+  readonly governingDcr: number;
+  readonly passes: boolean;
+  readonly checks: readonly TensionGussetCheckRow[];
+}
+export interface SteelTensionGussetCheckResult {
+  readonly calc: "struct.steel_tension_gusset";
+  readonly passes: boolean;
+  readonly governingLimitState: string;
+  readonly governingDcr: number;
+  readonly detail: SteelTensionGussetResult;
+  readonly calculation: RunResult;
+}
+export interface SteelTensionGussetBlockSpec extends SteelTensionGussetCheckSpec {
+  readonly mark?: string;
+  readonly title?: string;
+}
+export interface SteelTensionGussetBlockOptions {
+  readonly template: "struct.steel_tension_gusset";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number>>;
+}
+export type AnchorSteelGrade = "F1554-36" | "F1554-55" | "F1554-105" | "A307" | "A193-B7";
+export type SupplementaryReinforcementCondition = "A" | "B";
+export type EdgeReinforcementType = "none" | "bar4_plus" | "bar4_stirrups_4in";
+export type TensionLimitState = "steel_tension" | "concrete_breakout_tension" | "concrete_pullout" | "side_face_blowout";
+export type ShearLimitState = "steel_shear" | "concrete_breakout_shear" | "concrete_pryout";
+export type SideFaceBlowoutStatus = "applicable" | "not_applicable";
+export interface AciAnchorBoltCheckSpec {
+  readonly steel_grade?: AnchorSteelGrade;
+  readonly d_a_in: number;
+  readonly a_se_n_in2?: number;
+  readonly a_se_v_in2?: number;
+  readonly a_brg_in2?: number;
+  readonly f_uta_ksi?: number;
+  readonly f_ya_ksi?: number;
+  readonly ductile?: boolean;
+  readonly fc_psi: number;
+  readonly lambda_a?: number;
+  readonly cracked?: boolean;
+  readonly condition?: SupplementaryReinforcementCondition;
+  readonly edge_reinforcement?: EdgeReinforcementType;
+  readonly nx?: number;
+  readonly ny?: number;
+  readonly sx_in?: number;
+  readonly sy_in?: number;
+  readonly n_shear?: number;
+  readonly h_ef_in: number;
+  readonly h_a_in: number;
+  readonly c_a1_in: number;
+  readonly c_a2_in: number;
+  readonly c_a1_neg_in?: number;
+  readonly c_a2_neg_in?: number;
+  readonly e_nx_in?: number;
+  readonly e_ny_in?: number;
+  readonly e_vy_in?: number;
+  readonly grout_pad?: boolean;
+  readonly seismic?: boolean;
+  readonly n_ua_kip?: number;
+  readonly v_ua_kip?: number;
+}
+export interface AciAnchorBoltResult {
+  readonly status: "PASS" | "FAIL" | "INCOMPLETE";
+  readonly peakTensionKip: number;
+  readonly peakFactor: number;
+  readonly partialContact: boolean;
+  readonly anchorCount: number;
+  readonly nx: number;
+  readonly ny: number;
+  readonly nShear: number;
+  readonly daIn: number;
+  readonly steelGrade: AnchorSteelGrade | null;
+  readonly ductile: boolean;
+  readonly fYaKsi: number;
+  readonly fUtaInputKsi: number;
+  readonly fUtaEffKsi: number;
+  readonly fUtaCapped: boolean;
+  readonly aSeNIn2: number;
+  readonly aSeNSource: "explicit" | "asme_unc_default";
+  readonly aSeVIn2: number;
+  readonly aBrgIn2: number;
+  readonly aBrgSource: "explicit" | "asme_heavy_hex_default";
+  readonly fcPsi: number;
+  readonly fcEffPsi: number;
+  readonly sqrtFcEffPsi: number;
+  readonly fcCapped: boolean;
+  readonly lambdaA: number;
+  readonly cracked: boolean;
+  readonly condition: SupplementaryReinforcementCondition;
+  readonly seismic: boolean;
+  readonly seismicConcreteFactor: number;
+  readonly groutPad: boolean;
+  readonly hEfIn: number;
+  readonly hEfEffIn: number;
+  readonly narrowHefReduced: boolean;
+  readonly hAIn: number;
+  readonly cA1In: number;
+  readonly cA2In: number;
+  readonly cA1NegIn: number | null;
+  readonly cA2NegIn: number | null;
+  readonly cA1ShearEffIn: number;
+  readonly narrowShearReduced: boolean;
+  readonly nSaSingleKip: number;
+  readonly nSaGroupKip: number;
+  readonly phiSteelTension: number;
+  readonly phiNSaKip: number;
+  readonly aNcoIn2: number;
+  readonly aNcIn2: number;
+  readonly nBKip: number;
+  readonly deepEmbedmentEqUsed: boolean;
+  readonly psiEcN: number;
+  readonly psiEdN: number;
+  readonly psiCN: number;
+  readonly psiCpN: number;
+  readonly nCbgKip: number;
+  readonly phiBreakoutTension: number;
+  readonly phiNCbgKip: number;
+  readonly nPSingleKip: number;
+  readonly psiCP: number;
+  readonly nPnGroupKip: number;
+  readonly phiPullout: number;
+  readonly phiNPnKip: number;
+  readonly sideFaceBlowoutStatus: SideFaceBlowoutStatus;
+  readonly nSbgKip: number | null;
+  readonly phiSideFace: number;
+  readonly phiNSbgKip: number | null;
+  readonly phiNNKip: number;
+  readonly governingTensionMode: TensionLimitState;
+  readonly nUaKip: number;
+  readonly tensionUtilization: number;
+  readonly vSaSingleKip: number;
+  readonly vSaGroupKip: number;
+  readonly phiSteelShear: number;
+  readonly phiVSaKip: number;
+  readonly lEIn: number;
+  readonly aVcoIn2: number;
+  readonly aVcIn2: number;
+  readonly vBKip: number;
+  readonly psiEcV: number;
+  readonly psiEdV: number;
+  readonly psiCV: number;
+  readonly psiHV: number;
+  readonly vCbgKip: number;
+  readonly phiBreakoutShear: number;
+  readonly phiVCbgKip: number;
+  readonly kCp: number;
+  readonly nCpgKip: number;
+  readonly vCpgKip: number;
+  readonly phiPryout: number;
+  readonly phiVCpgKip: number;
+  readonly phiVNKip: number;
+  readonly governingShearMode: ShearLimitState;
+  readonly vUaKip: number;
+  readonly shearUtilization: number;
+  readonly interactionApplies: boolean;
+  readonly trilinearSum: number;
+  readonly trilinearUtilization: number;
+  readonly power53Value: number;
+  readonly power53Pass: boolean;
+  readonly overallUtilization: number;
+  readonly passes: boolean;
+}
+export interface AciAnchorBoltCheckResult {
+  readonly status: AciAnchorBoltResult["status"];
+  readonly calc: "struct.anchor_bolt_aci318";
+  readonly passes: boolean;
+  readonly overallUtilization: number;
+  readonly governingTensionMode: TensionLimitState;
+  readonly governingShearMode: ShearLimitState;
+  readonly detail: AciAnchorBoltResult;
+  readonly calculation: RunResult;
+}
+export interface AciAnchorBoltBlockSpec extends AciAnchorBoltCheckSpec {
+  readonly mark?: string;
+  readonly title?: string;
+}
+export interface AciAnchorBoltBlockOptions {
+  readonly template: "struct.anchor_bolt_aci318";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number | boolean>>;
+}
+export type WoodShearWallBasis = "ASD" | "LRFD";
+export type WoodShearWallLoadType = "seismic" | "wind";
+export type WoodShearWallPanelGrade = "structural_i" | "sheathing";
+export type WoodShearWallNailSize = "6d_common" | "8d_common" | "10d_common";
+export type WoodShearWallHoldDownFace = "inside" | "outside" | "centered";
+export type WoodShearWallAspectMethod = "sdpws_4_3_3_2" | "two_b_over_h";
+export interface WoodShearWallSourcedInput {
+  readonly value: number;
+  readonly source: string;
+}
+export interface WoodShearWallSegmentSpec {
+  readonly id: string;
+  readonly length_ft: number;
+  readonly height_ft: number;
+  readonly hold_down_arm_ft?: number;
+  readonly dead_load_plf?: number;
+  readonly m_top_kip_ft?: number;
+  readonly chord_area_in2?: number;
+  readonly chord_e_psi?: number;
+  readonly delta_a_in?: number;
+  readonly hold_down_capacity_kip?: WoodShearWallSourcedInput;
+}
+export interface WoodShearWallCheckSpec {
+  readonly basis: WoodShearWallBasis;
+  readonly load_type: WoodShearWallLoadType;
+  readonly panel_grade: WoodShearWallPanelGrade;
+  readonly panel_thickness_in: number;
+  readonly nail_size: WoodShearWallNailSize;
+  readonly edge_nail_spacing_in: number;
+  readonly field_nail_spacing_in?: number;
+  readonly stud_spacing_in?: number;
+  readonly blocked?: boolean;
+  readonly sheathing_sides?: 1 | 2;
+  readonly hold_down_face?: WoodShearWallHoldDownFace;
+  readonly specific_gravity: WoodShearWallSourcedInput;
+  readonly nominal_unit_shear_plf: WoodShearWallSourcedInput;
+  readonly apparent_shear_stiffness_kips_in?: WoodShearWallSourcedInput;
+  readonly v_demand_kip: number;
+  readonly sds?: WoodShearWallSourcedInput;
+  readonly drift_shear_kip?: WoodShearWallSourcedInput;
+  readonly dead_load_factor?: WoodShearWallSourcedInput;
+  readonly hold_down_capacity_kip?: WoodShearWallSourcedInput;
+  readonly anchor_bolt_capacity_kip?: WoodShearWallSourcedInput;
+  readonly chord_area_in2?: number;
+  readonly chord_e_psi?: number;
+  readonly delta_a_in?: number;
+  readonly cd?: WoodShearWallSourcedInput;
+  readonly ie?: WoodShearWallSourcedInput;
+  readonly allowable_drift_ratio?: WoodShearWallSourcedInput;
+  readonly aspect_ratio_method?: WoodShearWallAspectMethod;
+  readonly segments: readonly WoodShearWallSegmentSpec[];
+}
+export interface WoodShearWallSegmentResult {
+  readonly index: number;
+  readonly id: string;
+  readonly lengthFt: number;
+  readonly heightFt: number;
+  readonly aspectRatio: number;
+  readonly maxAspectRatio: number;
+  readonly aspectRatioPass: boolean;
+  readonly aspectFactor: number | null;
+  readonly aspectFactorSection: string | null;
+  readonly effectiveLengthFt: number;
+  readonly designCapacityPlf: number | null;
+  readonly shearKip: number | null;
+  readonly unitShearPlf: number | null;
+  readonly shearUtilization: number | null;
+  readonly shearPass: boolean;
+  readonly overturningMomentKipFt: number | null;
+  readonly resistingMomentKipFt: number | null;
+  readonly holdDownArmFt: number;
+  readonly holdDownArmAssumedFull: boolean;
+  readonly holdDownTensionKip: number | null;
+  readonly chordCompressionKip: number | null;
+  readonly holdDownUtilization: number | null;
+  readonly holdDownPass: boolean | null;
+  readonly requiredAnchorSpacingIn: number | null;
+  readonly requiredAnchorCount: number | null;
+  readonly deflectionBendIn: number | null;
+  readonly deflectionShearIn: number | null;
+  readonly deflectionAnchIn: number | null;
+  readonly deflectionTotalIn: number | null;
+  readonly designDeflectionIn: number | null;
+  readonly driftRatio: number | null;
+  readonly allowableDriftIn: number | null;
+  readonly driftUtilization: number | null;
+  readonly driftPass: boolean | null;
+  readonly deflectionMissing: readonly string[];
+}
+export interface WoodShearWallResult {
+  readonly basis: WoodShearWallBasis;
+  readonly loadType: WoodShearWallLoadType;
+  readonly panelGrade: WoodShearWallPanelGrade;
+  readonly panelThicknessIn: number;
+  readonly nailSize: WoodShearWallNailSize;
+  readonly edgeNailSpacingIn: number;
+  readonly fieldNailSpacingIn: number;
+  readonly studSpacingIn: number;
+  readonly blocked: boolean;
+  readonly sheathingSides: 1 | 2;
+  readonly specificGravity: number;
+  readonly cgFactor: number;
+  readonly tenDFactor: number;
+  readonly cubFactor: number;
+  readonly designFactorValue: number;
+  readonly designFactorLabel: string;
+  readonly maxAspectRatio: number;
+  readonly aspectRatioMethod: WoodShearWallAspectMethod;
+  readonly nominalUnitShearPlf: number;
+  readonly adjustedNominalPlf: number;
+  readonly baseDesignCapacityPlf: number;
+  readonly totalGaKipsIn: number | null;
+  readonly deadLoadFactor: number;
+  readonly deadLoadFactorDefaulted: boolean;
+  readonly chordCompDeadFactor: number;
+  readonly driftAmplificationFactor: number;
+  readonly totalLengthFt: number;
+  readonly totalEffectiveLengthFt: number;
+  readonly vDemandKip: number;
+  readonly maxShearUtilization: number | null;
+  readonly maxHoldDownTensionKip: number | null;
+  readonly maxHoldDownUtilization: number | null;
+  readonly maxChordCompressionKip: number | null;
+  readonly maxDesignDeflectionIn: number | null;
+  readonly maxDriftRatio: number | null;
+  readonly maxDriftUtilization: number | null;
+  readonly aspectRatioPasses: boolean;
+  readonly shearPasses: boolean;
+  readonly holdDownPasses: boolean | null;
+  readonly driftPasses: boolean | null;
+  readonly passes: boolean;
+  readonly segments: readonly WoodShearWallSegmentResult[];
+}
+export interface WoodShearWallCheckResult {
+  readonly calc: "struct.wood_shear_wall";
+  readonly passes: boolean;
+  readonly aspectRatioPasses: boolean;
+  readonly shearPasses: boolean;
+  readonly holdDownPasses: boolean | null;
+  readonly driftPasses: boolean | null;
+  readonly detail: WoodShearWallResult;
+  readonly calculation: RunResult;
+}
+export interface WoodShearWallBlockSpec extends WoodShearWallCheckSpec {
+  readonly mark?: string;
+  readonly title?: string;
+}
+export interface WoodShearWallBlockOptions {
+  readonly template: "struct.wood_shear_wall";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number | boolean>>;
+}
 /** One labelled set of simultaneous base reactions. Units per \`units\`: kip and kip·ft, or kN and kN·m. */
 export interface PadReactionSetSpec { readonly id: string; readonly label?: string; readonly level: "service" | "strength"; readonly compression?: number; readonly uplift?: number; readonly vx?: number; readonly vy?: number; readonly mx?: number; readonly my?: number; readonly torsion?: number }
 /** The \`struct.pad_footing_assembly\` input. imperial: plan sizes and depths in ft, other lengths in., forces kip, moments kip·ft, soil psf, f'c and fy psi, steel ksi, unit weights pcf. si: m, mm, kN, kN·m, kPa, MPa, kN/m³. In auto mode a value given is a lock. */
@@ -3813,12 +4704,168 @@ export interface PadFootingAssemblyDetail {
   readonly reactions: readonly { readonly id: string; readonly label: string; readonly level: string; readonly compression: number; readonly uplift: number; readonly vx: number; readonly vy: number; readonly mx: number; readonly my: number; readonly torsion: number }[];
   readonly input: PadFootingAssemblyInputSpec;
 }
+export type SteelBasePlateBasis = "lrfd" | "asd";
+export type SteelBasePlateRegime = "concentric" | "small_moment" | "large_moment";
+export interface SteelBasePlateSourced { readonly value: number; readonly source: string }
+export interface SteelBasePlateInput {
+  readonly basis?: SteelBasePlateBasis;
+  readonly section?: string;
+  readonly column_d_in?: number;
+  readonly column_bf_in?: number;
+  readonly plate_n_in: number;
+  readonly plate_b_in: number;
+  readonly plate_thickness_in: number;
+  readonly plate_fy_ksi: SteelBasePlateSourced;
+  readonly concrete_fc_ksi: SteelBasePlateSourced;
+  readonly support_area_a2_in2?: number;
+  readonly axial_kip: number;
+  readonly moment_kip_ft?: number;
+  readonly anchor_edge_distance_in?: number;
+  readonly anchor_group_available_kip?: SteelBasePlateSourced;
+}
+export interface SteelBasePlateResult {
+  readonly basis: SteelBasePlateBasis;
+  readonly regime: SteelBasePlateRegime;
+  readonly status: "pass" | "fail" | "incomplete";
+  readonly columnSection: string | null;
+  readonly columnSource: "catalog" | "explicit";
+  readonly columnDIn: number;
+  readonly columnBfIn: number;
+  readonly plateNIn: number;
+  readonly plateBIn: number;
+  readonly plateThicknessIn: number;
+  readonly plateAreaA1In2: number;
+  readonly supportAreaA2In2: number;
+  readonly supportAreaDefaulted: boolean;
+  readonly confinementFactor: number;
+  readonly confinementCapped: boolean;
+  readonly nominalBearingKip: number;
+  readonly availableBearingKip: number;
+  readonly maxBearingStressKsi: number;
+  readonly maxBearingLineForceKipIn: number;
+  readonly axialKip: number;
+  readonly momentKipFt: number;
+  readonly eccentricityIn: number;
+  readonly criticalEccentricityIn: number;
+  readonly bearingLengthYIn: number;
+  readonly actualBearingStressKsi: number;
+  readonly bearingUtilization: number;
+  readonly bearingPasses: boolean;
+  readonly cantileverMIn: number;
+  readonly cantileverNIn: number;
+  readonly cantileverNPrimeIn: number | null;
+  readonly xFactor: number | null;
+  readonly lambda: number | null;
+  readonly lambdaNPrimeIn: number | null;
+  readonly governingCantileverLIn: number | null;
+  readonly anchorEdgeDistanceIn: number | null;
+  readonly anchorCenterlineDistanceFIn: number | null;
+  readonly anchorCantileverXIn: number | null;
+  readonly anchorTensionKip: number;
+  readonly requiredThicknessBearingIn: number;
+  readonly requiredThicknessTensionIn: number;
+  readonly requiredThicknessIn: number;
+  readonly plateThicknessUtilization: number;
+  readonly plateThicknessPasses: boolean;
+  readonly anchorUtilization: number | null;
+  readonly governingCheck: "concrete_bearing" | "plate_thickness" | "anchor_group";
+  readonly governingUtilization: number;
+}
+export interface SteelBasePlateCheckResult {
+  readonly calc: "struct.steel_base_plate";
+  readonly status: "pass" | "fail" | "incomplete";
+  readonly regime: SteelBasePlateRegime;
+  readonly detail: SteelBasePlateResult;
+  readonly calculation: RunResult;
+}
+export interface SteelBasePlateBlockSpec extends SteelBasePlateInput {
+  readonly mark?: string;
+}
+export interface SteelBasePlateBlock {
+  readonly template: "struct.steel_base_plate";
+  readonly options: Readonly<Record<string, string | number>>;
+}
+export type AciPunchingColumnLocation = "interior" | "edge" | "corner";
+export type AciPunchingVcEquation = "a" | "b" | "c";
+export interface AciPunchingShearCheckSpec {
+  readonly mark?: string;
+  readonly column_location: AciPunchingColumnLocation;
+  readonly c1_in: number;
+  readonly c2_in: number;
+  readonly d_in: number;
+  readonly edge_offset_in?: number;
+  readonly fc_psi: { readonly value: number; readonly source: string };
+  readonly lambda?: number;
+  readonly vu_kip: number;
+  readonly mu_kip_ft?: number;
+  readonly is_isolated_footing?: boolean;
+}
+export interface AciPunchingShearResult {
+  readonly missingMoment: boolean;
+  readonly minimumSlabSteelTriggered: boolean | null;
+  readonly mark: string;
+  readonly columnLocation: AciPunchingColumnLocation;
+  readonly c1In: number;
+  readonly c2In: number;
+  readonly dIn: number;
+  readonly edgeOffsetIn: number;
+  readonly fcPsi: number;
+  readonly fcSource: string;
+  readonly sqrtFcRawPsi: number;
+  readonly sqrtFcEffectivePsi: number;
+  readonly sqrtFcCapped: boolean;
+  readonly lambda: number;
+  readonly lambdaS: number;
+  readonly sizeEffectApplied: boolean;
+  readonly b1In: number;
+  readonly b2In: number;
+  readonly b0In: number;
+  readonly criticalAreaIn2: number;
+  readonly alphaS: 40 | 30 | 20;
+  readonly beta: number;
+  readonly vcEqAPsi: number;
+  readonly vcEqBPsi: number;
+  readonly vcEqCPsi: number;
+  readonly vcPsi: number;
+  readonly governingVcEquation: AciPunchingVcEquation;
+  readonly phi: number;
+  readonly phiVcPsi: number;
+  readonly phiVcKip: number;
+  readonly vuKip: number;
+  readonly muKipFt: number;
+  readonly momentApplied: boolean;
+  readonly gammaV: number;
+  readonly jcIn4: number;
+  readonly cAbIn: number;
+  readonly cCdIn: number;
+  readonly vuDirectPsi: number;
+  readonly vuMomentAbPsi: number;
+  readonly vuMomentCdPsi: number;
+  readonly vuMaxPsi: number;
+  readonly vuMinPsi: number;
+  readonly vuGoverningPsi: number;
+  readonly freeEdgeReversalGoverns: boolean;
+  readonly utilization: number;
+  readonly status: "PASS" | "FAIL" | "NOT CHECKED";
+}
+export interface AciPunchingShearCheckResult {
+  readonly calc: "struct.aci_punching_shear";
+  readonly status: "PASS" | "FAIL" | "NOT CHECKED";
+  readonly utilization: number;
+  readonly detail: AciPunchingShearResult;
+  readonly calculation: RunResult;
+}
+export interface AciPunchingShearBlock {
+  readonly template: "struct.aci_punching_shear";
+  readonly options: Readonly<Record<string, string | number | boolean>>;
+}
 export interface PadFootingAssemblyResult { readonly calc: "struct.pad_footing_assembly"; readonly status: PadFootingStatus; readonly detail: PadFootingAssemblyDetail; readonly calculation: RunResult }
 export type RcBeamBarSize = "#3" | "#4" | "#5" | "#6" | "#7" | "#8" | "#9" | "#10" | "#11" | "#14" | "#18";
 export type RcBeamSectionBehavior = "rectangular" | "rectangular_in_flange" | "t_beam";
 export type RcBeamDuctilityClass = "tension_controlled" | "transition" | "compression_controlled";
 export type RcBeamAsMinStatus = "PASS" | "RELIEVED_9_6_1_3" | "FAIL";
-export type RcBeamStatus = "PASS" | "FAIL";
+export type RcBeamMinShearSteelStatus = "PASS" | "NOT_REQUIRED" | "NOT_PROVEN" | "FAIL";
+export type RcBeamStatus = "PASS" | "FAIL" | "INCOMPLETE";
 export interface RcBeamSourcedValue { readonly value: number; readonly source: string }
 export interface RcBeamTensionBarsSpec { readonly count: number; readonly bar_size: RcBeamBarSize }
 export interface RcBeamStirrupsSpec { readonly legs: number; readonly bar_size: RcBeamBarSize; readonly spacing_in: number; readonly fyt_psi?: RcBeamSourcedValue }
@@ -3843,12 +4890,13 @@ export interface RcBeamResult {
   readonly mnKipFt: number; readonly phiMnKipFt: number; readonly muKipFt: number; readonly flexureUtilization: number; readonly flexureOk: boolean;
   readonly asMinIn2: number; readonly asReqIn2: number | null; readonly fourThirdsAsReqIn2: number | null; readonly asMinStatus: RcBeamAsMinStatus; readonly asMinOk: boolean;
   readonly rootFcShearPsi: number; readonly hasStirrups: boolean; readonly stirrupsLabel: string | null;
-  readonly avIn2: number; readonly fytPsi: number | null; readonly spacingIn: number | null; readonly avMinIn2: number | null; readonly hasMinShearReinf: boolean;
+  readonly avIn2: number; readonly fytPsi: number | null; readonly fytDesignPsi: number | null; readonly spacingIn: number | null; readonly avMinIn2: number | null; readonly hasMinShearReinf: boolean;
+  readonly minShearTriggerKip: number; readonly minShearSteelStatus: RcBeamMinShearSteelStatus;
   readonly vcEquation: "Table 22.5.5.1(a)" | "Table 22.5.5.1(c)"; readonly lambdaS: number; readonly lambdaSApplied: boolean; readonly rhoW: number;
   readonly vcKip: number; readonly vsKip: number; readonly vsMaxKip: number; readonly vsLimitOk: boolean;
   readonly vnKip: number; readonly phiShear: number; readonly phiVcKip: number; readonly phiVnKip: number;
   readonly vuKip: number; readonly shearUtilization: number; readonly shearOk: boolean;
-  readonly sMaxIn: number; readonly shearExceedsHalfPhiVc: boolean; readonly spacingChecked: boolean; readonly spacingOk: boolean;
+  readonly sMaxIn: number; readonly shearExceedsHalfPhiVc: boolean; readonly spacingChecked: boolean; readonly spacingCountedOn: boolean; readonly phiVcNoStirrupsKip: number; readonly spacingOk: boolean;
   readonly outputs: Readonly<Record<string, RcBeamOutputItem>>;
 }
 export interface RcBeamCheckResult { readonly calc: "struct.rc_beam"; readonly status: RcBeamStatus; readonly detail: RcBeamResult; readonly calculation: RunResult }
@@ -3869,7 +4917,7 @@ export interface RcBeamTorsionResult {
   readonly status: RcBeamTorsionStatus; readonly overall_pass: boolean; readonly failed_checks: readonly string[]; readonly mark: string | null;
   readonly section_type: RcBeamTorsionSectionType; readonly web_width_in: number; readonly total_depth_in: number; readonly effective_depth_in: number;
   readonly clear_cover_in: number; readonly stirrup_bar_dia_in: number; readonly flange_sides: number; readonly flange_thickness_in: number | null;
-  readonly flange_width_input_in: number | null; readonly effective_flange_overhang_in: number; readonly flange_overhang_limit_in: number | null; readonly flange_overhang_capped: boolean;
+  readonly flange_width_input_in: number | null; readonly effective_flange_overhang_in: number; readonly flange_overhang_limit_in: number | null; readonly flange_overhang_capped: boolean; readonly flange_neglected: boolean;
   readonly a_cp_in2: number; readonly p_cp_in: number; readonly x1_in: number; readonly y1_in: number; readonly a_oh_in2: number; readonly p_h_in: number; readonly a_o_in2: number;
   readonly fc_psi: number; readonly sqrt_fc_eff_psi: number; readonly sqrt_fc_capped: boolean; readonly lambda_concrete: number;
   readonly fyt_input_psi: number; readonly fyt_eff_psi: number; readonly fyt_capped: boolean; readonly fyl_input_psi: number; readonly fyl_eff_psi: number; readonly fyl_capped: boolean;
@@ -3932,6 +4980,530 @@ export interface NdsTimberColumnResult {
 }
 export interface NdsTimberColumnCheckResult { readonly calc: "struct.nds_timber_column"; readonly status: NdsTimberColumnStatus; readonly detail: NdsTimberColumnResult; readonly calculation: RunResult }
 export interface NdsTimberColumnBlockResult { readonly template: "struct.nds_timber_column"; readonly title: string; readonly options: Readonly<Record<string, string | number | boolean>> }
+export interface SteelMomentConnectionWShape {
+  readonly id: string; readonly d: number; readonly bf: number; readonly tw: number; readonly tf: number; readonly kdes: number; readonly A: number; readonly Ix: number; readonly Sx: number; readonly Zx: number;
+}
+export interface SteelMomentConnectionSpec {
+  readonly catalogue?: unknown; readonly continuity_clip_in?: number;
+  readonly mark?: string; readonly beam_section: string; readonly column_section: string;
+  readonly fy_beam_ksi?: number; readonly fy_column_ksi?: number; readonly e_ksi?: number;
+  readonly column_location?: "interior" | "exterior"; readonly beam_side?: "one_sided" | "two_sided";
+  readonly at_column_top?: boolean; readonly distance_to_end_in?: number; readonly story_height_ft: number;
+  readonly pu_column_kip?: number; readonly mu_kip_ft?: number; readonly mu2_kip_ft?: number;
+  readonly use_beam_plastic_moment?: boolean; readonly ry?: number;
+  readonly weld_leg_in?: number; readonly bearing_length_in?: number; readonly panel_zone_inelastic?: boolean;
+  readonly continuity_plate_thickness_in?: number; readonly continuity_plate_fy_ksi?: number;
+  readonly doubler_plate_thickness_in?: number; readonly doubler_plate_fy_ksi?: number;
+}
+export interface MomentConnectionLimitCheck {
+  readonly id: "j10_1" | "j10_2" | "j10_3" | "j10_5" | "j10_6"; readonly name: string; readonly clause: string; readonly equation: string;
+  readonly phi: number; readonly applicable: boolean; readonly endReduced: boolean;
+  readonly demandKip: number; readonly nominalRnKip: number; readonly phiRnKip: number; readonly bareDcr: number; readonly barePass: boolean;
+  readonly effectivePhiRnKip: number; readonly effectiveDcr: number; readonly effectivePass: boolean;
+  readonly status: "PASS" | "FAIL" | "N/A"; readonly note: string;
+}
+export interface ContinuityPlateSummary {
+  readonly contactWidthIn: number;
+  readonly required: boolean; readonly tensionRequired: boolean; readonly compressionRequired: boolean;
+  readonly governingDeficitKip: number; readonly fyKsi: number; readonly widthPerSideIn: number; readonly requiredAreaIn2: number;
+  readonly slendernessLimit: number; readonly minThicknessIn: number; readonly providedThicknessIn: number | null;
+  readonly providedWidthToThickness: number | null; readonly slendernessOk: boolean | null; readonly minThicknessOk: boolean | null;
+  readonly addedCapacityKip: number; readonly status: "NOT_REQUIRED" | "REQUIRED_NOT_PROVIDED" | "PASS" | "FAIL";
+}
+export interface DoublerPlateSummary {
+  readonly shearBucklingFactor: number;
+  readonly required: boolean; readonly deficitKip: number; readonly fyKsi: number; readonly axialFactor: number;
+  readonly minThicknessIn: number; readonly providedThicknessIn: number | null; readonly addedCapacityKip: number;
+  readonly status: "NOT_REQUIRED" | "REQUIRED_NOT_PROVIDED" | "PASS" | "FAIL";
+}
+export interface SteelMomentConnectionResult {
+  readonly beam: SteelMomentConnectionWShape; readonly column: SteelMomentConnectionWShape;
+  readonly columnLocation: "interior" | "exterior"; readonly beamSide: "one_sided" | "two_sided";
+  readonly atColumnTop: boolean; readonly distanceToEndIn: number | null; readonly bearingLengthIn: number; readonly clearWebHeightHcIn: number;
+  readonly fyBeamKsi: number; readonly fyColumnKsi: number; readonly eKsi: number; readonly storyHeightFt: number;
+  readonly puColumnKip: number; readonly columnPyKip: number; readonly axialRatioPrOverPc: number;
+  readonly momentBasis: string; readonly mu1KipFt: number; readonly mu2KipFt: number; readonly beamPhiMpKipFt: number; readonly beamFlexuralDcr: number;
+  readonly flangeForce1Kip: number; readonly flangeForce2Kip: number; readonly flangeForceKip: number;
+  readonly columnShearKip: number; readonly panelZoneShearKip: number; readonly panelZoneInelastic: boolean;
+  readonly checks: { readonly j10_1: MomentConnectionLimitCheck; readonly j10_2: MomentConnectionLimitCheck; readonly j10_3: MomentConnectionLimitCheck; readonly j10_5: MomentConnectionLimitCheck; readonly j10_6: MomentConnectionLimitCheck };
+  readonly continuityPlate: ContinuityPlateSummary; readonly doublerPlate: DoublerPlateSummary;
+  readonly governingDcr: number; readonly governingLimitState: string; readonly overallStatus: "PASS" | "FAIL";
+}
+export interface SteelMomentConnectionCheckResult {
+  readonly calc: "struct.steel_moment_connection"; readonly status: "PASS" | "FAIL";
+  readonly governingDcr: number; readonly governingLimitState: string;
+  readonly continuityPlateRequired: boolean; readonly minContinuityPlateThicknessIn: number;
+  readonly doublerPlateRequired: boolean; readonly minDoublerPlateThicknessIn: number;
+  readonly detail: SteelMomentConnectionResult; readonly calculation: RunResult;
+}
+export type SnowRiskCategory = "I" | "II" | "III" | "IV";
+export type SnowTerrainCategory = "B" | "C" | "D" | "above_treeline" | "alaska_treeless";
+export type SnowRoofExposure = "fully_exposed" | "partially_exposed" | "sheltered";
+export type SnowThermalCondition = "heated" | "just_above_freezing" | "unheated" | "freezer" | "continuously_heated_greenhouse";
+export type SnowRoofGeometry = "flat" | "gable" | "shed";
+export type SnowSurfaceType = "unobstructed_slippery" | "all_other";
+export type SnowGoverningCase = "balanced" | "minimum_low_slope" | "balanced_plus_rain_on_snow" | "unbalanced_gable_leeward" | "step_drift_peak";
+export type SnowCapacityStatus = "pass" | "fail" | "not_checked";
+export interface SnowLoadsSourcedValue { readonly value: number; readonly source: string }
+export interface Asce7SnowLoadsSpec {
+  readonly mark?: string; readonly pg_psf: SnowLoadsSourcedValue; readonly risk_category: SnowRiskCategory;
+  readonly terrain_category: SnowTerrainCategory; readonly roof_exposure: SnowRoofExposure; readonly thermal_condition: SnowThermalCondition;
+  readonly heated_ct?: SnowLoadsSourcedValue;
+  readonly roof_geometry?: SnowRoofGeometry; readonly roof_slope_deg?: number; readonly roof_pitch_in_per_ft?: number;
+  readonly surface_type?: SnowSurfaceType; readonly warm_slippery_qualified?: boolean; readonly eave_to_ridge_ft?: number;
+  readonly simple_prismatic_members?: boolean; readonly winter_wind_parameter_w2?: SnowLoadsSourcedValue;
+  readonly step_height_ft?: number; readonly upper_roof_fetch_ft?: number; readonly lower_roof_fetch_ft?: number;
+  readonly provided_capacity_psf?: SnowLoadsSourcedValue;
+}
+export interface SnowUnbalancedGableResult {
+  readonly applicable: boolean; readonly checked: boolean; readonly mode: "narrow_prismatic" | "standard" | "not_applicable" | "not_checked";
+  readonly windwardPsf: number | null; readonly leewardSurchargePsf: number | null; readonly leewardPeakPsf: number | null;
+  readonly surchargeWidthFt: number | null; readonly hdGableFt: number | null; readonly slopeRatioS: number | null;
+}
+export interface SnowStepDriftResult {
+  readonly evaluated: boolean; readonly applicable: boolean; readonly skipReason: string | null;
+  readonly stepHeightFt: number | null; readonly clearHeightHcFt: number | null; readonly hcOverHb: number | null;
+  readonly hdLeeRawFt: number | null; readonly hdWindRawFt: number | null; readonly hdLeeClippedFt: number | null; readonly hdWindClippedFt: number | null;
+  readonly pdLeePsf: number | null; readonly pdWindPsf: number | null; readonly governingDirection: "leeward" | "windward" | null;
+  readonly hdUnclippedFt: number | null; readonly hdFt: number | null; readonly clippedByHc: boolean;
+  readonly pdPsf: number | null; readonly wdFt: number | null; readonly totalPeakPsf: number | null;
+}
+export interface Asce7SnowLoadsResult {
+  readonly pgPsf: number; readonly riskCategory: SnowRiskCategory; readonly terrainCategory: SnowTerrainCategory;
+  readonly roofExposure: SnowRoofExposure; readonly thermalCondition: SnowThermalCondition; readonly roofGeometry: SnowRoofGeometry;
+  readonly surfaceType: SnowSurfaceType; readonly roofSlopeDeg: number; readonly roofPitchInPerFt: number;
+  readonly ce: number; readonly ct: number; readonly cs: number; readonly csCurve: string;
+  readonly pfPsf: number; readonly psPsf: number; readonly isLowSlope: boolean; readonly pmCapPsf: number; readonly pmPsf: number | null;
+  readonly rainOnSnowChecked: boolean; readonly rainOnSnowApplies: boolean; readonly rainOnSnowPsf: number;
+  readonly balancedWithRainPsf: number; readonly uniformGoverningPsf: number; readonly gammaPcf: number; readonly hbFt: number;
+  readonly w2Used: number | null; readonly w2Assumed: boolean;
+  readonly unbalancedGable: SnowUnbalancedGableResult; readonly stepDrift: SnowStepDriftResult;
+  readonly governingPsf: number; readonly governingCase: SnowGoverningCase;
+  readonly providedCapacityPsf: number | null; readonly utilization: number | null; readonly status: SnowCapacityStatus;
+}
+export interface Asce7SnowLoadsCheckResult { readonly calc: "struct.asce7_snow_loads"; readonly status: SnowCapacityStatus; readonly governingPsf: number; readonly governingCase: SnowGoverningCase; readonly detail: Asce7SnowLoadsResult; readonly calculation: RunResult }
+export interface Asce7SnowLoadsBlockResult { readonly template: "struct.asce7_snow_loads"; readonly title: string; readonly options: Readonly<Record<string, string | number | boolean>> }
+export type RcShearWallBarSize = "#3" | "#4" | "#5" | "#6" | "#7" | "#8" | "#9" | "#10" | "#11" | "#14" | "#18";
+export type RcShearWallCategory = "ordinary" | "special";
+export type RcShearWallShearCapMode = "single_wall" | "wall_group";
+export type RcShearWallDuctilityClass = "tension_controlled" | "transition" | "compression_controlled";
+export type RcShearWallSbeStatus = "required" | "not_required" | "not_applicable";
+export type RcShearWallSbeMethod = "displacement_18_10_6_2" | "stress_18_10_6_3" | "not_applicable";
+export type RcShearWallStatus = "PASS" | "FAIL" | "NOT CHECKED";
+export interface RcShearWallSourcedValue { readonly value: number; readonly source: string }
+export interface RcShearWallWebBarsSpec { readonly bar_size: RcShearWallBarSize; readonly spacing_in: number }
+export interface RcShearWallBoundaryBarsSpec { readonly count: number; readonly bar_size: RcShearWallBarSize }
+export interface RcShearWallCheckSpec {
+  readonly vu_amplified?: boolean;
+  readonly mark?: string; readonly category: RcShearWallCategory; readonly lw_in: number; readonly h_in: number; readonly hw_in: number;
+  readonly h_story_in?: number; readonly fc_psi: RcShearWallSourcedValue; readonly fy_psi: RcShearWallSourcedValue;
+  readonly lambda?: number; readonly curtains?: 1 | 2;
+  readonly rho_t?: number; readonly s_t_in?: number; readonly transverse_bars?: RcShearWallWebBarsSpec;
+  readonly rho_l?: number; readonly s_l_in?: number; readonly longitudinal_bars?: RcShearWallWebBarsSpec;
+  readonly as_boundary_in2?: number; readonly boundary_bars?: RcShearWallBoundaryBarsSpec;
+  readonly lbe_in?: number; readonly cover_in?: number;
+  readonly pu_kip: number; readonly vu_kip: number; readonly mu_kip_ft: number;
+  readonly delta_u_over_hw?: number; readonly flexure_controlled_shear?: boolean;
+  readonly shear_cap_mode?: RcShearWallShearCapMode; readonly friction_mu?: number; readonly check_sliding?: boolean;
+}
+export interface RcShearWallOutputItem<T extends number | string | boolean | null = number | string | boolean | null> { readonly value: T; readonly unit: string | null; readonly basis: string }
+export interface RcShearWallResult {
+  readonly shearDemandConfirmed: boolean;
+  readonly status: RcShearWallStatus; readonly failedChecks: readonly string[]; readonly category: RcShearWallCategory;
+  readonly lwIn: number; readonly hIn: number; readonly hwIn: number; readonly hStoryIn: number | null; readonly storySlenderness: number | null;
+  readonly agIn2: number; readonly acvIn2: number; readonly sElasticIn3: number; readonly hwOverLw: number; readonly alphaC: number;
+  readonly fcPsi: number; readonly fyPsi: number; readonly lambda: number; readonly beta1: number; readonly rootFcShearPsi: number;
+  readonly curtains: 1 | 2; readonly twoCurtainsRequired: boolean; readonly twoCurtainsReason: string | null; readonly curtainsOk: boolean;
+  readonly rhoT: number; readonly rhoL: number; readonly rhoMin: number; readonly rhoTOk: boolean; readonly rhoLOk: boolean; readonly squatRhoLOk: boolean;
+  readonly transverseLabel: string | null; readonly longitudinalLabel: string | null;
+  readonly sTIn: number | null; readonly sLIn: number | null; readonly sMaxIn: number; readonly spacingTOk: boolean | null; readonly spacingLOk: boolean | null;
+  readonly lbeIn: number; readonly coverIn: number; readonly dtIn: number;
+  readonly asBoundaryEachIn2: number; readonly boundaryBarsLabel: string | null; readonly asWebVertIn2: number; readonly asTotalVertIn2: number;
+  readonly shearCapMode: RcShearWallShearCapMode;
+  readonly vnConcreteKip: number; readonly vnSteelKip: number; readonly vnRawKip: number;
+  readonly vnMaxSingleKip: number; readonly vnMaxGroupKip: number; readonly vnMaxGoverningKip: number; readonly vnCapped: boolean;
+  readonly vnKip: number; readonly phiShear: number; readonly phiShearBasis: string; readonly phiVnKip: number;
+  readonly vuKip: number; readonly shearUtilization: number; readonly shearOk: boolean;
+  readonly puKip: number; readonly muKipFt: number; readonly p0Kip: number; readonly phiPnMaxKip: number; readonly phiPnTensionKip: number; readonly axialOk: boolean;
+  readonly cIn: number; readonly aIn: number; readonly epsT: number; readonly epsTy: number; readonly epsTensionControlledLimit: number;
+  readonly ductilityClass: RcShearWallDuctilityClass; readonly phiFlexure: number;
+  readonly mnKipFt: number; readonly phiMnKipFt: number; readonly flexureUtilization: number | null; readonly flexureOk: boolean;
+  readonly sigmaMaxPsi: number; readonly sbeStressLimitPsi: number; readonly sbeStressRatio: number; readonly sbeStressTriggered: boolean;
+  readonly deltaUOverHw: number | null; readonly sbeDisplacementApplicable: boolean; readonly cLimitIn: number | null; readonly sbeDisplacementTriggered: boolean | null;
+  readonly sbeMethod: RcShearWallSbeMethod; readonly sbeStatus: RcShearWallSbeStatus; readonly lbeReqIn: number | null; readonly sbeLengthOk: boolean;
+  readonly checkSliding: boolean; readonly frictionMu: number; readonly avfIn2: number; readonly clampingKip: number;
+  readonly vnSlidingRawKip: number; readonly vnSlidingMaxKip: number; readonly vnSlidingKip: number;
+  readonly phiSliding: number; readonly phiVnSlidingKip: number; readonly slidingUtilization: number | null; readonly slidingOk: boolean;
+  readonly outputs: Readonly<Record<string, RcShearWallOutputItem>>;
+}
+export interface RcShearWallCheckResult { readonly calc: "struct.rc_shear_wall"; readonly status: RcShearWallStatus; readonly detail: RcShearWallResult; readonly calculation: RunResult }
+export interface RcShearWallBlockResult { readonly template: "struct.rc_shear_wall"; readonly options: Readonly<Record<string, string | number | boolean>> }
+export type BoltDiameterIn = 0.625 | 0.75 | 0.875 | 1 | 1.125 | 1.25;
+export type SlipSurfaceClass = "A" | "B";
+export type BoltHoleType = "STD" | "OVS" | "SSLT" | "LSLT";
+export type BoltDesignMethod = "LRFD" | "ASD";
+export type BoltGoverningLimitState = "bolt_shear" | "plate_bearing" | "plate_tearout" | "slip_critical";
+export type EccentricBoltGroupStatus = "PASS" | "FAIL";
+export interface EccentricBoltGridSpec { readonly rows: number; readonly cols: number; readonly pitch_in?: number; readonly gage_in?: number }
+export interface EccentricBoltCoordSpec { readonly x_in: number; readonly y_in: number }
+export interface EccentricBoltSlipCriticalSpec { readonly mu_class: SlipSurfaceClass; readonly hole_type: BoltHoleType; readonly du?: number; readonly hf?: number }
+export interface EccentricBoltPlateBearingSpec { readonly t_in: number; readonly fu_ksi: number; readonly lc_edge_in?: number; readonly lc_spacing_in?: number; readonly deformation_considered?: boolean }
+export interface EccentricBoltGroupCheckSpec {
+  readonly mark?: string; readonly grid?: EccentricBoltGridSpec; readonly bolts?: readonly EccentricBoltCoordSpec[];
+  readonly bolt_diameter_in: BoltDiameterIn; readonly bolt_grade: BoltGrade; readonly shear_planes?: 1 | 2;
+  readonly slip_critical?: EccentricBoltSlipCriticalSpec; readonly plate_bearing?: EccentricBoltPlateBearingSpec;
+  readonly pu_kips: number; readonly load_angle_deg?: number; readonly eccentricity_x_in: number; readonly eccentricity_y_in?: number;
+  readonly design_method?: BoltDesignMethod;
+}
+export interface EccentricBoltGroupOutputItem<T extends number | string | boolean | null = number | string | boolean | null> { readonly value: T; readonly unit: string | null; readonly basis: string }
+export interface EccentricBoltForceDetail {
+  readonly index: number; readonly number: number; readonly xIn: number; readonly yIn: number;
+  readonly icrDistanceIn: number | null; readonly icrDeformationIn: number; readonly icrForceRatio: number;
+  readonly elasticDirectX_kips: number; readonly elasticDirectY_kips: number;
+  readonly elasticTorsionX_kips: number; readonly elasticTorsionY_kips: number; readonly elasticResultantKips: number;
+}
+export interface EccentricBoltGroupResult {
+  readonly status: EccentricBoltGroupStatus; readonly designMethod: BoltDesignMethod;
+  readonly patternKind: "grid" | "custom"; readonly patternLabel: string; readonly boltCount: number;
+  readonly centroidIn: { readonly x_in: number; readonly y_in: number }; readonly polarInertiaIn2: number;
+  readonly boltDiameterIn: BoltDiameterIn; readonly boltGrade: BoltGrade; readonly shearPlanes: 1 | 2;
+  readonly boltAreaIn2: number; readonly fnvKsi: number; readonly puKips: number; readonly loadAngleDeg: number;
+  readonly eccentricityXIn: number; readonly eccentricityYIn: number; readonly eccentricityPerpIn: number; readonly momentAboutCgKipIn: number;
+  readonly cIcr: number; readonly r0In: number | null; readonly icrCoordsRelCgIn: { readonly x_in: number; readonly y_in: number } | null;
+  readonly icrEquilibriumResidual: number; readonly icrConverged: boolean;
+  readonly cElastic: number; readonly icrToElasticRatio: number; readonly maxElasticBoltForceKips: number;
+  readonly criticalBoltIndex: number; readonly criticalBoltNumber: number; readonly criticalBoltCoordsIn: { readonly x_in: number; readonly y_in: number };
+  readonly rnShearKips: number; readonly availShearKips: number;
+  readonly rnBearingKips: number | null; readonly rnTearoutKips: number | null; readonly rnBearingGoverningKips: number | null;
+  readonly availBearingKips: number | null; readonly bearingLimitMode: "plate_bearing" | "plate_tearout" | null; readonly tearoutChecked: boolean;
+  readonly tbKips: number | null; readonly muSlip: number | null; readonly duSlip: number | null; readonly hfSlip: number | null;
+  readonly rnSlipKips: number | null; readonly availSlipKips: number | null; readonly slipFactor: number | null;
+  readonly governingLimitState: BoltGoverningLimitState; readonly singleBoltAvailKips: number;
+  readonly phiRnKips: number | null; readonly rnOmegaKips: number | null;
+  readonly groupAvailIcrKips: number; readonly groupAvailElasticKips: number;
+  readonly phiRnIcrKips: number | null; readonly phiRnElasticKips: number | null;
+  readonly rnOmegaIcrKips: number | null; readonly rnOmegaElasticKips: number | null;
+  readonly utilizationIcr: number; readonly utilizationElastic: number; readonly passesIcr: boolean; readonly passesElastic: boolean;
+  readonly bolts: readonly EccentricBoltForceDetail[];
+  readonly outputs: Readonly<Record<string, EccentricBoltGroupOutputItem>>;
+}
+export interface EccentricBoltGroupCheckResult { readonly calc: "struct.eccentric_bolt_group"; readonly status: EccentricBoltGroupStatus; readonly detail: EccentricBoltGroupResult; readonly calculation: RunResult }
+export interface EccentricBoltGroupBlockResult { readonly template: "struct.eccentric_bolt_group"; readonly options: Readonly<Record<string, string | number>> }
+export type EccentricWeldPresetShape = "single_vertical" | "two_vertical" | "c_shape" | "l_shape" | "box";
+export type EccentricWeldGroupShape = EccentricWeldPresetShape | "custom";
+export type EccentricWeldElectrode = "E70XX" | "E80XX" | "E90XX" | "E100XX";
+export type EccentricWeldDesignMethod = "LRFD" | "ASD";
+export type EccentricWeldStatus = "pass" | "fail";
+export type EccentricWeldBaseMetalState = "shear_yielding" | "shear_rupture";
+export interface EccentricWeldSegmentSpec { readonly x1_in: number; readonly y1_in: number; readonly x2_in: number; readonly y2_in: number }
+export interface EccentricWeldBaseMetalSpec { readonly t_min_in: number; readonly fu_ksi: number; readonly fy_ksi: number; readonly double_sided?: boolean }
+export interface EccentricWeldGroupCheckSpec {
+  readonly mark?: string; readonly shape?: EccentricWeldGroupShape; readonly l_in?: number; readonly kl_in?: number;
+  readonly segments?: readonly EccentricWeldSegmentSpec[]; readonly weld_size_sixteenths: number; readonly electrode: EccentricWeldElectrode;
+  readonly base_metal?: EccentricWeldBaseMetalSpec; readonly pu_kips: number; readonly load_angle_deg?: number;
+  readonly eccentricity_x_in: number; readonly eccentricity_y_in?: number; readonly design_method?: EccentricWeldDesignMethod;
+}
+export interface EccentricWeldOutputItem<T extends number | string | boolean | null = number | string | boolean | null> { readonly value: T; readonly unit: string | null; readonly basis: string }
+export interface EccentricWeldBaseMetalResult {
+  readonly tMinIn: number; readonly tEffIn: number; readonly fuKsi: number; readonly fyKsi: number; readonly doubleSided: boolean;
+  readonly minWeldSizeSixteenths: number; readonly minWeldSizeIn: number; readonly minWeldSizeOk: boolean;
+  readonly maxWeldSizeIn: number; readonly maxWeldSizeOk: boolean;
+  readonly availShearYieldKipIn: number; readonly availShearRuptureKipIn: number; readonly availShearKipIn: number;
+  readonly governingState: EccentricWeldBaseMetalState; readonly tMinFullWeldIn: number;
+  readonly peakDemandKipIn: number; readonly shearUtilization: number; readonly shearOk: boolean;
+}
+export interface EccentricWeldGroupResult {
+  readonly status: EccentricWeldStatus; readonly failedChecks: readonly string[];
+  readonly shape: EccentricWeldGroupShape; readonly shapeLabel: string; readonly aiscTableRef: string | null;
+  readonly designMethod: EccentricWeldDesignMethod; readonly factorSymbol: "phi" | "Omega"; readonly resistanceFactor: number;
+  readonly electrode: EccentricWeldElectrode; readonly fExxKsi: number; readonly c1Electrode: number;
+  readonly weldSizeSixteenths: number; readonly weldSizeIn: number; readonly effectiveThroatIn: number;
+  readonly segmentCount: number; readonly elementCount: number; readonly segments: readonly EccentricWeldSegmentSpec[];
+  readonly lIn: number | null; readonly klIn: number | null; readonly referenceLengthIn: number; readonly lTotalIn: number;
+  readonly cgXIn: number; readonly cgYIn: number; readonly ixIn3: number; readonly iyIn3: number; readonly ipIn3: number;
+  readonly puKips: number; readonly loadAngleDeg: number; readonly eccentricityXIn: number; readonly eccentricityYIn: number;
+  readonly effectiveEccentricityIn: number; readonly isConcentric: boolean;
+  readonly icXIn: number | null; readonly icYIn: number | null; readonly icR0In: number | null;
+  readonly solverResidual: number; readonly solverIterations: number;
+  readonly cIcr: number; readonly rnIcrKips: number; readonly phiRnIcrKips: number;
+  readonly rnElasticKips: number; readonly phiRnElasticKips: number; readonly icrToElasticRatio: number;
+  readonly fMaxKipIn: number; readonly elasticUtilization: number; readonly peakIcrElementDemandKipIn: number;
+  readonly dReqExactSixteenths: number; readonly dReqSixteenths: number;
+  readonly utilization: number; readonly weldCapacityOk: boolean;
+  readonly baseMetal: EccentricWeldBaseMetalResult | null;
+  readonly outputs: Readonly<Record<string, EccentricWeldOutputItem>>;
+}
+export interface EccentricWeldGroupCheckResult { readonly calc: "struct.eccentric_weld_group"; readonly status: EccentricWeldStatus; readonly detail: EccentricWeldGroupResult; readonly calculation: RunResult }
+export interface EccentricWeldGroupBlockResult { readonly template: "struct.eccentric_weld_group"; readonly options: Readonly<Record<string, string | number>> }
+export type SteelDeckProfile = "1.5VL" | "2VL" | "3VL";
+export type SteelDeckGage = 22 | 20 | 18 | 16;
+export type SteelDeckConcreteType = "normal_weight" | "light_weight";
+export type SteelDeckSpanCondition = "single" | "double" | "triple";
+export type SteelDeckDesignMethod = "LRFD" | "ASD";
+export type SteelDeckSdiStatus = "PASS" | "FAIL" | "UNVERIFIED";
+export type SteelDeckUnshoredLimit = "positive_bending" | "negative_bending" | "web_shear" | "wet_deflection";
+export type SteelDeckFlexureMode = "under_reinforced" | "over_reinforced";
+export interface SteelDeckBareProperties {
+  readonly rib_depth_in: number; readonly t_in: number; readonly w_deck_psf: number; readonly as_in2_ft: number;
+  readonly ip_in4_ft: number; readonly sp_in3_ft: number; readonly sn_in3_ft: number; readonly ysb_in: number;
+  readonly vn_kip_ft: number; readonly flute_fill_ratio: number;
+}
+export interface SteelDeckCustomPropertiesSpec {
+  readonly rib_depth_in?: number; readonly t_in?: number; readonly w_deck_psf?: number; readonly as_in2_ft?: number;
+  readonly ip_in4_ft?: number; readonly sp_in3_ft?: number; readonly sn_in3_ft?: number; readonly ysb_in?: number;
+  readonly vn_kip_ft?: number; readonly flute_fill_ratio?: number;
+}
+export interface SteelDeckSdiCheckSpec {
+  readonly mark?: string; readonly deck_profile: SteelDeckProfile; readonly gage: SteelDeckGage;
+  readonly fy_ksi?: number; readonly es_ksi?: number; readonly slab_total_depth_in: number;
+  readonly concrete_type?: SteelDeckConcreteType; readonly unit_weight_pcf?: number; readonly fc_psi?: number;
+  readonly span_ft: number; readonly span_condition?: SteelDeckSpanCondition; readonly design_method?: SteelDeckDesignMethod;
+  readonly construction_uniform_psf?: number; readonly construction_line_plf?: number;
+  readonly sdl_psf?: number; readonly ll_psf?: number; readonly deflection_limit_ratio?: number;
+  readonly custom_deck?: SteelDeckCustomPropertiesSpec; readonly deck_source?: string;
+}
+export type ModeledSteelDeckSpec = Omit<SteelDeckSdiCheckSpec, "deck_profile" | "gage" | "span_ft">;
+export interface SteelDeckSdiResult {
+  readonly status: SteelDeckSdiStatus; readonly failedChecks: readonly string[]; readonly deckProfile: SteelDeckProfile;
+  readonly gage: SteelDeckGage; readonly hasCustomDeck: boolean; readonly deckSource: string | null; readonly designMethod: SteelDeckDesignMethod;
+  readonly spanCondition: SteelDeckSpanCondition; readonly spanFt: number; readonly fyKsi: number; readonly esKsi: number;
+  readonly deckProperties: SteelDeckBareProperties;
+  readonly slabTotalDepthIn: number; readonly toppingThicknessIn: number; readonly toppingOk: boolean;
+  readonly concreteType: SteelDeckConcreteType; readonly unitWeightPcf: number; readonly lambdaConcrete: number;
+  readonly fcPsi: number; readonly fcMinOk: boolean; readonly equivalentConcreteDepthIn: number;
+  readonly wetConcretePsf: number; readonly constructionDeadPsf: number;
+  readonly stage1PosMomentDemandKipFt: number; readonly stage1PosMomentCapacityKipFt: number;
+  readonly stage1PosMomentUtilization: number; readonly stage1PosMomentOk: boolean;
+  readonly stage1PosGoverningLoad: "dead_only" | "uniform_construction" | "concentrated_construction";
+  readonly stage1NegMomentDemandKipFt: number; readonly stage1NegMomentCapacityKipFt: number;
+  readonly stage1NegMomentUtilization: number; readonly stage1NegMomentOk: boolean;
+  readonly stage1ShearDemandKipFt: number; readonly stage1ShearCapacityKipFt: number;
+  readonly stage1ShearUtilization: number; readonly stage1ShearOk: boolean;
+  readonly stage1WetDeflectionIn: number; readonly stage1WetDeflectionLimitIn: number;
+  readonly stage1WetDeflectionUtilization: number; readonly stage1WetDeflectionOk: boolean;
+  readonly stage1Ok: boolean; readonly shoringRequired: boolean; readonly maxUnshoredSpanFt: number;
+  readonly governingUnshoredLimit: SteelDeckUnshoredLimit;
+  readonly ecKsi: number; readonly modularRatioN: number; readonly effectiveDepthIn: number;
+  readonly yccIn: number; readonly icrIn4Ft: number; readonly ycuIn: number; readonly iuIn4Ft: number; readonly idIn4Ft: number;
+  readonly beta1: number; readonly compositeFlexureMode: SteelDeckFlexureMode;
+  readonly compBlockDepthIn: number; readonly compNeutralAxisIn: number; readonly compBalancedNeutralAxisIn: number;
+  readonly compositeMnKipFt: number; readonly compositeDesignMomentKipFt: number; readonly compositeMomentDemandKipFt: number;
+  readonly compositeMomentUtilization: number; readonly compositeMomentOk: boolean;
+  readonly totalServiceDeadPsf: number; readonly sdlPsf: number; readonly llPsf: number; readonly superimposedCapacityPsf: number;
+  readonly concreteShearAreaIn2Ft: number; readonly compositeVcKipFt: number; readonly compositeDesignShearKipFt: number;
+  readonly compositeShearDemandKipFt: number; readonly compositeShearUtilization: number; readonly compositeShearOk: boolean;
+  readonly deflectionLimitRatio: number; readonly liveLoadDeflectionIn: number; readonly liveLoadDeflectionLimitIn: number;
+  readonly liveLoadDeflectionUtilization: number; readonly liveLoadDeflectionOk: boolean; readonly stage2Ok: boolean;
+  readonly toppingAreaIn2Ft: number; readonly shrinkageSteelMinIn2Ft: number; readonly recommendedWwr: string;
+  readonly recommendedWwrAreaIn2Ft: number; readonly governingUtilization: number;
+}
+export interface SteelDeckSdiCheckResult {
+  readonly calc: "struct.steel_deck_sdi"; readonly status: SteelDeckSdiStatus;
+  readonly shoringRequired: boolean; readonly maxUnshoredSpanFt: number;
+  readonly detail: SteelDeckSdiResult; readonly calculation: RunResult;
+}
+export interface SteelDeckSdiBlockSpec extends SteelDeckSdiCheckSpec { readonly title?: string }
+export interface SteelDeckSdiBlockResult {
+  readonly template: "struct.steel_deck_sdi"; readonly title: string;
+  readonly options: Readonly<Record<string, string | number>>;
+}
+export type DeepBeamStmBarSize = "#3" | "#4" | "#5" | "#6" | "#7" | "#8" | "#9" | "#10" | "#11" | "#14" | "#18";
+export type DeepBeamStmLoadConfiguration = "single_point" | "twin_symmetric";
+export type DeepBeamStmStatus = "PASS" | "FAIL";
+export type DeepBeamStmCheckName = "shear_cap" | "strut_angle" | "ccc_node" | "cct_node" | "diagonal_strut" | "tension_tie" | "tie_anchorage" | "crack_control_grid";
+export type DeepBeamStmAnchorageMode = "straight_ok" | "hooks_required_ok" | "headed_bars_or_overhang_required";
+export type DeepBeamStmControllingEnd = "top_ccc" | "bottom_cct" | "equal";
+export type DeepBeamStmGoverningEnd = "left" | "right" | "symmetric";
+export interface DeepBeamStmSpec {
+  readonly mark?: string; readonly width_in: number; readonly depth_in: number; readonly clear_span_in?: number; readonly center_span_in?: number;
+  readonly load_configuration?: DeepBeamStmLoadConfiguration; readonly shear_span_in?: number; readonly left_shear_span_in?: number; readonly right_shear_span_in?: number;
+  readonly load_bearing_length_in: number; readonly support_bearing_length_in: number; readonly tie_centroid_from_bottom_in: number; readonly top_node_height_in?: number;
+  readonly fc_psi: number; readonly fy_psi?: number; readonly lambda_concrete?: number; readonly beta_c?: number;
+  readonly factored_point_load_kips: number; readonly include_self_weight?: boolean; readonly concrete_unit_weight_pcf?: number;
+  readonly vertical_bar_size?: DeepBeamStmBarSize; readonly vertical_legs?: number; readonly vertical_spacing_in?: number; readonly vertical_steel_area_in2?: number;
+  readonly horizontal_bar_size?: DeepBeamStmBarSize; readonly horizontal_legs?: number; readonly horizontal_spacing_in?: number; readonly horizontal_steel_area_in2?: number;
+  readonly provided_tie_area_in2?: number; readonly tie_bar_count?: number; readonly tie_bar_size?: DeepBeamStmBarSize;
+  readonly support_overhang_in?: number; readonly end_cover_in?: number;
+  readonly hook_spacing_in?: number; readonly hook_side_cover_in?: number;
+}
+export interface DeepBeamStmBlockSpec extends DeepBeamStmSpec { readonly title?: string }
+export interface DeepBeamStmNodeFaceSummary {
+  readonly bearingCapacityKips: number; readonly bearingDc: number; readonly backCapacityKips: number; readonly backDc: number;
+  readonly strutWidthIn: number; readonly strutCapacityKips: number; readonly strutDc: number; readonly governingDc: number; readonly ok: boolean;
+}
+export interface DeepBeamStmResult {
+  readonly sides: Readonly<Record<"left" | "right", {
+    readonly strutAngleDeg: number;
+    readonly effectiveLoadBearingLengthIn: number;
+    readonly cccNode: DeepBeamStmNodeFaceSummary;
+    readonly cctNode: DeepBeamStmNodeFaceSummary;
+    readonly diagonalStrutForceKips: number;
+    readonly diagonalStrutCapacityKips: number;
+    readonly diagonalStrutDc: number;
+    readonly anchorageAvailableIn: number;
+  }>>;
+  readonly status: DeepBeamStmStatus; readonly overallPass: boolean; readonly governingCheck: DeepBeamStmCheckName; readonly governingDc: number;
+  readonly failedChecks: readonly DeepBeamStmCheckName[]; readonly mark: string | null; readonly loadConfiguration: DeepBeamStmLoadConfiguration; readonly governingEnd: DeepBeamStmGoverningEnd;
+  readonly widthIn: number; readonly depthIn: number; readonly clearSpanIn: number; readonly centerSpanIn: number;
+  readonly leftShearSpanIn: number; readonly rightShearSpanIn: number; readonly governingShearSpanIn: number; readonly clearShearSpanIn: number;
+  readonly clearSpanToDepthRatio: number; readonly shearSpanToDepthRatio: number; readonly isDeepBeam: boolean;
+  readonly loadBearingLengthIn: number; readonly effectiveLoadBearingLengthIn: number; readonly supportBearingLengthIn: number;
+  readonly tieCentroidFromBottomIn: number; readonly tieWidthIn: number; readonly effectiveDepthIn: number;
+  readonly topNodeHeightIn: number; readonly topNodeHeightSource: "explicit" | "equilibrium"; readonly equilibriumAchievable: boolean;
+  readonly leverArmIn: number; readonly strutAngleDeg: number; readonly strutAngleDc: number; readonly strutAngleOk: boolean;
+  readonly fcPsi: number; readonly fyPsi: number; readonly lambdaConcrete: number; readonly betaC: number; readonly phi: number;
+  readonly factoredPointLoadKips: number; readonly selfWeightShearKips: number; readonly leftReactionKips: number; readonly rightReactionKips: number;
+  readonly designShearKips: number; readonly maxShearCapacityKips: number; readonly shearCapDc: number; readonly shearCapOk: boolean;
+  readonly diagonalStrutForceKips: number; readonly tensionTieForceKips: number; readonly topStrutForceKips: number;
+  readonly verticalSteelAreaIn2: number; readonly verticalSpacingIn: number | null; readonly verticalSteelRatio: number;
+  readonly horizontalSteelAreaIn2: number; readonly horizontalSpacingIn: number | null; readonly horizontalSteelRatio: number;
+  readonly maxGridSpacingIn: number; readonly crackControlOk: boolean; readonly crackControlDc: number | null; readonly betaS: number;
+  readonly cccFcePsi: number; readonly cctFcePsi: number; readonly strutFcePsi: number;
+  readonly cccNode: DeepBeamStmNodeFaceSummary; readonly cctNode: DeepBeamStmNodeFaceSummary;
+  readonly controllingStrutWidthIn: number; readonly controllingStrutEnd: DeepBeamStmControllingEnd;
+  readonly diagonalStrutCapacityKips: number; readonly diagonalStrutDc: number; readonly diagonalStrutOk: boolean;
+  readonly requiredTieAreaIn2: number; readonly providedTieAreaIn2: number; readonly tieSteelBasis: "provided" | "auto_suggested";
+  readonly tieBarSize: DeepBeamStmBarSize; readonly suggestedTieLayout: string; readonly tieCapacityKips: number; readonly tensionTieDc: number; readonly tensionTieOk: boolean;
+  readonly supportOverhangIn: number; readonly endCoverIn: number; readonly anchorageAvailableIn: number;
+  readonly straightDevelopmentIn: number; readonly hookDevelopmentIn: number; readonly hookPsiC: number; readonly hookPsiR: number; readonly hookPsiO: number;
+  readonly hooksRequired: boolean; readonly hookAnchorageOk: boolean; readonly hookAnchorageDc: number | null; readonly anchorageMode: DeepBeamStmAnchorageMode;
+  readonly checks: {
+    readonly shear_cap: number; readonly strut_angle: number; readonly ccc_node: number; readonly cct_node: number;
+    readonly diagonal_strut: number; readonly tension_tie: number; readonly tie_anchorage: number | null; readonly crack_control_grid: number | null;
+  };
+}
+export interface DeepBeamStmCheckResult { readonly calc: "struct.deep_beam_stm"; readonly status: DeepBeamStmStatus; readonly overallPass: boolean; readonly detail: DeepBeamStmResult; readonly calculation: RunResult }
+export interface DeepBeamStmBlockResult { readonly template: "struct.deep_beam_stm"; readonly title: string; readonly options: Readonly<Record<string, string | number | boolean>> }
+export type RcCorbelBarSize = "#3" | "#4" | "#5" | "#6" | "#7" | "#8" | "#9" | "#10" | "#11" | "#14" | "#18";
+export type RcCorbelConcreteType = "normalweight" | "sand_lightweight" | "all_lightweight";
+export type RcCorbelInterfaceCondition = "monolithic" | "roughened_cold_joint" | "unroughened_cold_joint";
+export type RcCorbelGoverningAscCriterion = "flexure_plus_tension" | "shear_friction_plus_tension" | "minimum_steel";
+export type RcCorbelStatus = "PASS" | "FAIL" | "REQUIRED AREA";
+export interface RcCorbelBracketSpec {
+  readonly mark?: string; readonly width_in: number; readonly depth_at_face_in: number; readonly effective_depth_in?: number;
+  readonly cover_to_tie_centroid_in?: number; readonly depth_at_outer_bearing_in: number; readonly shear_span_in: number;
+  readonly bearing_plate_width_in: number; readonly bearing_plate_length_in: number; readonly confinement_area_in2?: number;
+  readonly fc_psi: number; readonly fy_psi: number; readonly concrete_type?: RcCorbelConcreteType; readonly interface_condition?: RcCorbelInterfaceCondition;
+  readonly vu_kips: number; readonly nuc_kips?: number; readonly special_provisions_prevent_tension?: boolean;
+  readonly provided_asc_in2?: number; readonly provided_ah_in2?: number; readonly primary_bar_size?: RcCorbelBarSize; readonly design_criteria_source?: string;
+}
+export interface RcCorbelBracketBlockSpec extends RcCorbelBracketSpec { readonly title?: string }
+export interface RcCorbelBracketDetail {
+  readonly status: RcCorbelStatus; readonly overallPass: boolean; readonly failedChecks: readonly string[]; readonly mark: string | null;
+  readonly widthIn: number; readonly depthAtFaceIn: number; readonly effectiveDepthIn: number; readonly coverToCentroidIn: number;
+  readonly depthAtOuterBearingIn: number; readonly outerDepthMinIn: number; readonly shearSpanIn: number; readonly avOverD: number;
+  readonly bearingPlateWidthIn: number; readonly bearingPlateLengthIn: number; readonly bearingAreaIn2: number; readonly confinementAreaIn2: number | null;
+  readonly bearingConfinementFactor: number; readonly fcPsi: number; readonly fyPsi: number; readonly fyShearFrictionPsi: number; readonly fyShearFrictionCapped: boolean;
+  readonly concreteType: RcCorbelConcreteType; readonly interfaceCondition: RcCorbelInterfaceCondition; readonly lambda: number; readonly muFriction: number;
+  readonly phiCorbel: number; readonly phiBearing: number; readonly vuKips: number; readonly nucInputKips: number; readonly nucMinRequiredKips: number;
+  readonly nucDesignKips: number; readonly nucMinGoverned: boolean; readonly specialProvisionsPreventTension: boolean; readonly muFactoredInKips: number;
+  readonly shearCapStressPsi: number; readonly shearCapRule: string; readonly vnMaxKips: number; readonly phiVnMaxKips: number; readonly shearCapUtilization: number;
+  readonly avfIn2: number; readonly anIn2: number; readonly afIn2: number | null; readonly flexureSectionOk: boolean;
+  readonly ascMinIn2: number; readonly ascFlexPlusTensionIn2: number | null; readonly ascShearFrictionPlusTensionIn2: number;
+  readonly ascReqIn2: number; readonly ascGoverning: RcCorbelGoverningAscCriterion; readonly providedAscIn2: number | null;
+  readonly ascAutoRecommended: boolean; readonly primarySteelUtilization: number | null; readonly recommendedPrimaryBars: string;
+  readonly ahReqIn2: number; readonly stirrupZoneDepthIn: number; readonly providedAhIn2: number | null; readonly ahAutoRecommended: boolean;
+  readonly stirrupSteelUtilization: number | null; readonly recommendedStirrups: string; readonly bnKips: number; readonly phiBnKips: number;
+  readonly bearingStressAppliedPsi: number; readonly bearingStressCapacityPsi: number; readonly bearingUtilization: number;
+  readonly primaryBarSizeForLd: RcCorbelBarSize; readonly developmentLengthStraightIn: number; readonly developmentLengthTopBarIn: number;
+  readonly frontAnchorageNote: string; readonly rearDevelopmentNote: string;
+  readonly avOverDOk: boolean; readonly outerDepthOk: boolean; readonly nucLimitOk: boolean; readonly shearCapOk: boolean;
+  readonly bearingOk: boolean; readonly primarySteelOk: boolean; readonly stirrupSteelOk: boolean;
+}
+export interface RcCorbelBracketResult { readonly calc: "struct.rc_corbel_bracket"; readonly status: RcCorbelStatus; readonly detail: RcCorbelBracketDetail; readonly calculation: RunResult }
+export interface RcCorbelBracketBlockResult { readonly template: "struct.rc_corbel_bracket"; readonly title: string; readonly options: Readonly<Record<string, string | number | boolean>> }
+export type SlabOnGradeLoadPosition = "interior" | "edge" | "corner" | "interior_and_edge";
+export type SlabOnGradeGoverningCase = "interior" | "edge" | "corner" | "uniform_aisle";
+export type SlabOnGradeComplianceStatus = "pass" | "fail";
+export interface SlabOnGradeDesignSpec {
+  readonly mark?: string; readonly basis?: string; readonly thickness_in: number; readonly fc_psi: number;
+  readonly modulus_of_rupture_psi?: number; readonly safety_factor?: number; readonly subgrade_modulus_pci: number;
+  readonly poisson_ratio?: number; readonly concrete_unit_weight_pcf?: number; readonly lambda_concrete?: number;
+  readonly wheel_load_lb: number; readonly contact_area_in2?: number; readonly plate_length_in?: number; readonly plate_width_in?: number;
+  readonly load_position?: SlabOnGradeLoadPosition; readonly load_transfer_factor?: number; readonly wheel_spacing_in?: number;
+  readonly wheel_interaction_factor?: number; readonly wheel_interaction_source?: string; readonly concrete_modulus_psi?: number;
+  readonly uniform_load_psf?: number; readonly effective_depth_in?: number; readonly load_factor_punching?: number;
+  readonly joint_spacing_ft?: number; readonly subgrade_friction_factor?: number; readonly steel_fy_ksi?: number;
+}
+export interface SlabOnGradeDesignBlockSpec extends SlabOnGradeDesignSpec { readonly title?: string }
+export interface SlabOnGradeDesignDetail {
+  readonly mark: string | null; readonly basis: string | null; readonly status: SlabOnGradeComplianceStatus; readonly failedChecks: readonly string[];
+  readonly thicknessIn: number; readonly fcPsi: number; readonly modulusOfRupturePsi: number; readonly modulusOfRuptureDefaulted: boolean;
+  readonly safetyFactor: number; readonly allowableStressPsi: number; readonly subgradeModulusPci: number; readonly poissonRatio: number;
+  readonly concreteUnitWeightPcf: number; readonly lambdaConcrete: number; readonly concreteModulusPsi: number; readonly radiusOfRelativeStiffnessIn: number;
+  readonly wheelLoadLb: number; readonly contactGeometry: "circular" | "rectangular"; readonly contactAreaInSq: number;
+  readonly plateLengthIn: number | null; readonly plateWidthIn: number | null; readonly contactRadiusIn: number; readonly modifiedRadiusIn: number;
+  readonly loadPosition: SlabOnGradeLoadPosition; readonly loadTransferFactor: number; readonly wheelSpacingIn: number | null; readonly wheelInteractionSource: string | null; readonly dualWheelFactor: number;
+  readonly interiorStressPsi: number; readonly edgeFreeStressPsi: number; readonly edgeStressPsi: number; readonly cornerStressPsi: number;
+  readonly uniformLoadPsf: number; readonly hetenyiLambdaPerIn: number; readonly uniformAisleMomentInLbPerIn: number; readonly uniformAisleStressPsi: number;
+  readonly governingFlexuralStressPsi: number; readonly governingLoadCase: SlabOnGradeGoverningCase; readonly flexuralDcr: number; readonly flexureOk: boolean;
+  readonly effectiveDepthIn: number; readonly punchingPerimeterIn: number; readonly aspectRatioBeta: number; readonly punchingCoeff: number;
+  readonly punchingSizeFactor: number;
+  readonly punchingLoadCount: 1 | 2;
+  readonly loadFactorPunching: number; readonly factoredPunchingLoadLb: number; readonly punchingCapacityLb: number; readonly punchingDcr: number; readonly punchingOk: boolean;
+  readonly governingDcr: number; readonly recommendedThicknessIn: number | null; readonly slabSelfWeightPsf: number;
+  readonly jointSpacingFt: number; readonly jointSpacingDefaulted: boolean; readonly minRecommendedJointSpacingFt: number;
+  readonly maxUnreinforcedJointSpacingFt: number; readonly jointSpacingUnreinforcedOk: boolean; readonly subgradeFrictionFactor: number;
+  readonly steelFyKsi: number; readonly steelAllowableStressPsi: number; readonly subgradeDragSteelInSqPerFt: number; readonly subgradeDragSteelRatio: number;
+}
+export interface SlabOnGradeDesignResult { readonly calc: "struct.slab_on_grade_design"; readonly status: SlabOnGradeComplianceStatus; readonly detail: SlabOnGradeDesignDetail; readonly calculation: RunResult }
+export interface SlabOnGradeDesignBlockResult { readonly template: "struct.slab_on_grade_design"; readonly title: string; readonly options: Readonly<Record<string, string | number>> }
+export type FirePumpNfpa20Status = "PASS" | "FAIL";
+export type FirePumpNfpa20DriverType = "electric" | "diesel";
+export type FirePumpNfpa20SuctionSource = "direct" | "flow_test";
+export type FirePumpNfpa20RatedFlowGpm = 25 | 50 | 100 | 150 | 200 | 250 | 300 | 400 | 450 | 500 | 750 | 1000 | 1250 | 1500 | 2000 | 2500 | 3000 | 3500 | 4000 | 4500 | 5000;
+export interface FirePumpNfpa20FlowTestSpec { readonly static_psi: number; readonly residual_psi: number; readonly test_flow_gpm: number }
+export interface FirePumpNfpa20Spec {
+  readonly mark?: string; readonly demand_flow_gpm: number; readonly demand_pressure_psi: number;
+  readonly suction_static_psi?: number; readonly suction_residual_psi?: number; readonly flow_test?: FirePumpNfpa20FlowTestSpec;
+  readonly rated_flow_gpm?: FirePumpNfpa20RatedFlowGpm; readonly rated_pressure_psi?: number; readonly max_operating_pct?: number;
+  readonly churn_factor?: number; readonly overload_factor?: number; readonly churn_pressure_psi?: number; readonly overload_pressure_psi?: number;
+  readonly component_rating_psi?: number; readonly min_suction_150_psi?: number; readonly suction_pipe_in?: number;
+  readonly driver_type?: FirePumpNfpa20DriverType; readonly driver_hp?: number;
+  readonly pump_efficiency_rated?: number; readonly pump_efficiency_overload?: number;
+  readonly service_factor?: number; readonly voltage_v?: number; readonly motor_efficiency?: number; readonly power_factor?: number; readonly lra_multiplier?: number;
+  readonly elevation_ft?: number; readonly ambient_temp_f?: number; readonly fire_pump_start_offset_psi?: number;
+}
+export interface FirePumpNfpa20PipeTableRow {
+  readonly ratedFlowGpm: FirePumpNfpa20RatedFlowGpm; readonly suctionIn: number; readonly dischargeIn: number;
+  readonly reliefValveIn: number; readonly reliefDischargeIn: number; readonly meterDeviceIn: number;
+  readonly hoseValveCount: number; readonly hoseValveSizeIn: number; readonly testHeaderSupplyIn: number;
+}
+export interface FirePumpNfpa20CurveCoefficients { readonly a: number; readonly b: number; readonly c: number }
+export interface FirePumpNfpa20Result {
+  readonly mark: string | null; readonly status: FirePumpNfpa20Status; readonly failedChecks: readonly string[]; readonly warnings: readonly string[];
+  readonly demandFlowGpm: number; readonly demandPressurePsi: number; readonly suctionSource: FirePumpNfpa20SuctionSource;
+  readonly suctionStaticPsi: number; readonly suctionResidualPsi: number; readonly suctionPressure150Psi: number;
+  readonly minSuction150Psi: number; readonly suctionPositiveOk: boolean; readonly netBoostRequiredPsi: number;
+  readonly ratedFlowGpm: FirePumpNfpa20RatedFlowGpm; readonly ratedFlowAutoSelected: boolean;
+  readonly operatingPct: number; readonly maxOperatingPct: number; readonly operatingPointOk: boolean; readonly operatingWithinTarget: boolean;
+  readonly ratedPressurePsi: number; readonly ratedPressureAutoSelected: boolean;
+  readonly churnPressurePsi: number; readonly churnRatio: number; readonly churnRatioOk: boolean;
+  readonly overloadFlowGpm: number; readonly overloadPressurePsi: number; readonly overloadRatio: number; readonly overloadRatioOk: boolean;
+  readonly curve: FirePumpNfpa20CurveCoefficients;
+  readonly pumpBoostAtRatedPsi: number; readonly pumpBoostAtOverloadPsi: number; readonly curveAnchorsOk: boolean; readonly curveConflicts: readonly string[];
+  /** Total discharge at the rated flow, or null when direct suction only describes a different flow. */
+  readonly dischargePressureAtRatedPsi: number | null;
+  /** Total discharge at 150% rated flow, or null when direct suction only describes a different flow. */
+  readonly dischargePressureAtOverloadPsi: number | null;
+  readonly pumpBoostAtDemandPsi: number; readonly dischargePressureAtDemandPsi: number; readonly demandPressureMarginPsi: number; readonly demandPressureOk: boolean;
+  readonly maxSystemPressurePsi: number; readonly componentRatingPsi: number; readonly churnOverpressureOk: boolean; readonly pressureReliefOrHighRatingRequired: boolean;
+  readonly driverType: FirePumpNfpa20DriverType; readonly pumpEfficiencyRated: number; readonly pumpEfficiencyOverload: number;
+  readonly bhpAt100: number; readonly bhpAt150: number; readonly bhpPeak: number; readonly peakBhpPoint: "100%" | "150%";
+  readonly requiredDriverHp: number; readonly selectedDriverHp: number; readonly driverHpAutoSelected: boolean; readonly driverCapacityOk: boolean;
+  readonly serviceFactor: number | null; readonly voltageV: number | null; readonly motorEfficiency: number | null;
+  readonly powerFactor: number | null; readonly lraMultiplier: number | null;
+  readonly fullLoadAmps: number | null; readonly lockedRotorAmps: number | null; readonly minFeederAmpacityA: number | null;
+  readonly elevationFt: number | null; readonly ambientTempF: number | null;
+  readonly elevationDeratePct: number | null; readonly temperatureDeratePct: number | null; readonly totalDeratePct: number | null; readonly dieselDerateFactor: number | null;
+  readonly fuelUsableGal: number | null; readonly fuelExpansionGal: number | null; readonly fuelSumpGal: number | null; readonly minFuelTankGal: number | null;
+  readonly tableRow: FirePumpNfpa20PipeTableRow; readonly selectedSuctionPipeIn: number; readonly suctionPipeIdIn: number;
+  readonly suctionVelocity150Fps: number; readonly suctionSizeOk: boolean; readonly suctionVelocityOk: boolean;
+  readonly jockeyFlowGpm: number; readonly jockeyHeadPsi: number; readonly jockeyStopPsi: number; readonly jockeyStartPsi: number;
+  readonly firePumpStartPsi: number; readonly firePumpStartOffsetPsi: number; readonly firePumpStartMarginPsi: number;
+}
+export interface FirePumpNfpa20CheckResult { readonly calc: "plumbing.fire_pump_nfpa20"; readonly status: FirePumpNfpa20Status; readonly detail: FirePumpNfpa20Result; readonly calculation: RunResult }
+export interface FirePumpNfpa20BlockResult { readonly template: "plumbing.fire_pump_nfpa20"; readonly options: Readonly<Record<string, string | number>> }
 export interface PadFootingFromModelSpec { readonly column: string; readonly footing?: string; readonly anchorAssembly?: string; readonly base: PadFootingAssemblyInputSpec; readonly mode?: "auto" | "check" }
 export interface PadFootingFromModelResult { readonly input: PadFootingAssemblyInputSpec; readonly read: readonly string[]; readonly notes: readonly string[] }
 export interface PadFootingApplySpec { readonly column: string; readonly footing?: string; readonly anchorAssembly?: string; readonly result: PadFootingAssemblyResult; readonly allowFootingResize?: boolean; readonly storeRecord?: boolean; readonly savedAt?: string; readonly mark?: string }
@@ -3941,6 +5513,39 @@ export interface PadFootingStaleResult {
   readonly stored: { readonly designId: string | null; readonly revision: string | null; readonly status: string | null; readonly fingerprint: string | null; readonly calcVersion: string | null; readonly geometryDigest: string | null };
   readonly currentGeometryDigest: string | null;
 }
+export type WindExposure = "B" | "C" | "D";
+export interface WindVerticalSourcedNumber { readonly value: number; readonly source: string }
+export interface WindVerticalSourcedExposure { readonly value: WindExposure; readonly source: string }
+export interface WindVerticalLevelSpec { readonly name: string; readonly elevationFt: number; readonly widthFt?: number }
+export interface WindVerticalParapetSpec { readonly heightFt: number; readonly gcpn: WindVerticalSourcedNumber }
+export interface WindVerticalSpec {
+  readonly vMph: WindVerticalSourcedNumber; readonly exposure: WindVerticalSourcedExposure; readonly kd: WindVerticalSourcedNumber; readonly kzt: WindVerticalSourcedNumber; readonly ke?: WindVerticalSourcedNumber;
+  readonly g: WindVerticalSourcedNumber; readonly cpWindward: WindVerticalSourcedNumber; readonly cpLeeward: WindVerticalSourcedNumber; readonly widthFt: number; readonly minPressurePsf?: number;
+  readonly levels: readonly WindVerticalLevelSpec[]; readonly parapet?: WindVerticalParapetSpec;
+}
+export interface WindVerticalBlockSpec extends WindVerticalSpec { readonly mark?: string }
+export interface WindVerticalParapetResult {
+  readonly heightFt: number; readonly topElevationFt: number; readonly centroidElevationFt: number; readonly widthFt: number; readonly gcpn: number; readonly gcpnSource: string;
+  readonly kz: number; readonly qpPsf: number; readonly pressurePsf: number; readonly directionalLineLoadPlf: number; readonly directionalForceKip: number;
+  readonly minLineLoadPlf: number; readonly minForceKip: number; readonly lineLoadPlf: number; readonly forceKip: number;
+}
+export interface WindVerticalLevelResult {
+  readonly index: number; readonly name: string; readonly elevationFt: number; readonly widthFt: number; readonly widthOverridden: boolean;
+  readonly zLowFt: number; readonly zHighFt: number; readonly wallTributaryHeightFt: number; readonly tributaryHeightFt: number; readonly tributaryAreaSqft: number;
+  readonly kz: number; readonly qzPsf: number; readonly pWindwardPsf: number; readonly pLeewardPsf: number; readonly pNetPsf: number;
+  readonly wallLineLoadPlf: number; readonly wallForceKip: number; readonly directionalLineLoadPlf: number; readonly directionalForceKip: number;
+  readonly minLineLoadPlf: number; readonly minForceKip: number; readonly lineLoadPlf: number; readonly forceKip: number;
+  readonly storyShearKip: number; readonly overturningMomentKipFt: number;
+}
+export interface WindVerticalResult {
+  readonly vMph: number; readonly exposure: WindExposure; readonly exposureSource: string; readonly kd: number; readonly kzt: number; readonly keUsed: number; readonly keAssumed: boolean;
+  readonly g: number; readonly cpWindward: number; readonly cpLeeward: number; readonly defaultWidthFt: number; readonly meanRoofHeightFt: number;
+  readonly kh: number; readonly qhPsf: number; readonly pLeewardPsf: number; readonly minPressurePsf: number; readonly minPressureDefaulted: boolean;
+  readonly parapet: WindVerticalParapetResult | null; readonly calculatedBaseShearKip: number; readonly minimumWallShearKip: number; readonly governsMinimum: boolean;
+  readonly baseShearKip: number; readonly baseOverturningMomentKipFt: number; readonly effectiveHeightFt: number; readonly levels: readonly WindVerticalLevelResult[];
+}
+export interface WindVerticalScriptResult { readonly calc: "struct.wind_vertical"; readonly detail: WindVerticalResult; readonly calculation: RunResult }
+export interface WindVerticalBlock { readonly template: "struct.wind_vertical"; readonly options: Readonly<Record<string, string | number>> }
 export type FramingRole = "bottom_plate" | "top_plate" | "stud" | "end_stud" | "corner_stud" | "tee_backing" | "king_stud" | "jack_stud" | "header" | "sill" | "cripple" | "pack_stud" | "backing" | "pocket_stud";
 export interface WallFramingOpeningOverride { readonly headerSize?: string; readonly jacksPerSide?: number; readonly kingsPerSide?: number; readonly sillPlies?: number; readonly skip?: boolean }
 export interface FrameWallSpec {
@@ -3973,7 +5578,7 @@ export interface WoodCheckInfo {
   readonly values: Readonly<Record<string, string | number | boolean | null>>; readonly input: Readonly<Record<string, unknown>>;
 }
 export interface WoodEngineeringSpec {
-  readonly kind: "cut_section" | "fastener_group" | "truss_analysis" | "truss_fabrication"; readonly name: string;
+  readonly kind: "cut_section" | "fastener_group" | "member_splice" | "multiple_shear" | "truss_analysis" | "truss_fabrication"; readonly name: string;
   /** cut_section: the framing set and the member's key in it. */
   readonly member?: { readonly framing: string; readonly key: string };
   /** The calc's input, without what the model gives: nds, and for a cut the size, the length and the services' cuts. */
@@ -4213,8 +5818,11 @@ export interface WoodPieceInfo {
   readonly seats: readonly { readonly on: string; readonly alongIn: number; readonly seatIn: number; readonly heelIn: number; readonly leftPlumbIn: number; readonly leftSquareIn: number }[];
   readonly backing: { readonly deg: readonly number[]; readonly dropIn: number } | null;
   readonly wood: string | null; readonly hardware: readonly string[]; readonly joints: readonly string[];
-  readonly services: readonly { readonly member: string; readonly service: string; readonly class: string }[];
-  readonly design: "passes" | "fails" | "stale" | "open" | "none"; readonly designWhy: string; readonly revision: "not_issued" | "issued" | "new" | "changed_count"; readonly drawn: boolean;
+  /** Holes and notches for services, to the middle of each: along the member from the end that fromEnd names, before a slanted cut, and across its depth from the edge that fromEdge names (bottom, low, or a side of the plan). */
+  readonly services: readonly { readonly set: string; readonly member: string; readonly service: string; readonly class: string; readonly hole: { readonly shape: "hole" | "notch" | "cut_through"; readonly fromEnd: string; readonly alongIn: number; readonly fromEdge: string; readonly upIn: number; readonly lengthIn: number; readonly heightIn: number; readonly diameterIn: number | null } | null }[];
+  /** They aren't the ones issued. */
+  readonly holesChanged: boolean;
+  readonly design: "passes" | "fails" | "stale" | "open" | "none"; readonly designWhy: string; readonly revision: "not_issued" | "issued" | "new" | "changed_count" | "changed_holes"; readonly drawn: boolean;
   readonly members: readonly { readonly set: string; readonly key: string }[];
   readonly open: readonly string[];
 }
@@ -4302,12 +5910,14 @@ export interface RoofMemberDesignInfo {
 }
 export interface StatedLoad { readonly psf: number; readonly source: string }
 export type TransferCase = "dead" | "floor_live" | "roof_live" | "snow" | "wind_down" | "wind_up";
-export interface AddedLoadSpec { readonly id: string; readonly on: string; readonly case: TransferCase; readonly plf?: number; readonly lb?: number; readonly from?: Measure; readonly to?: Measure; readonly at?: Measure; readonly point?: { readonly x: Measure; readonly y: Measure }; readonly source: string }
+export interface AddedLoadSpec { readonly id: string; readonly on: string; readonly case: TransferCase; readonly plf?: number; readonly lb?: number; readonly from?: Measure; readonly to?: Measure; readonly at?: Measure; readonly point?: { readonly x: Measure; readonly y: Measure }; /** On a dead plf along a cold-formed steel wall that states its own weight: this is something else, such as brick. Without it, the weight may be in twice, which is an error finding. */ readonly notOwnWeight?: true; readonly source: string }
 export interface GravityTransferSpec {
   readonly framing: readonly string[];
   readonly floorLoads?: { readonly dead?: StatedLoad; readonly live?: StatedLoad };
   readonly roofLoads?: { readonly dead?: StatedLoad; readonly roofLive?: StatedLoad; readonly snow?: StatedLoad; readonly windDown?: StatedLoad; readonly windUp?: StatedLoad };
   readonly addedLoads?: readonly AddedLoadSpec[];
+  /** Braces under the tops of hips and valleys that meet a ridge board. hip is the key in its roof framing (H1); framing is its set, where there is more than one; on is the wall, beam or column it stands on. */
+  readonly hipBraces?: readonly { readonly hip: string; readonly framing?: string; readonly on: string; readonly source: string }[];
   readonly id?: string;
 }
 export interface TransferForces { readonly dead: Measure; readonly floorLive: Measure; readonly roofLive: Measure; readonly snow: Measure; readonly windDown: Measure; readonly windUp: Measure }
@@ -4320,6 +5930,7 @@ export interface GravityTransferInfo {
   readonly walls: readonly { readonly id: string; readonly carries: TransferForces; readonly pointLoads: number; readonly headers: readonly { readonly openingId: string; readonly span: Measure; readonly jambs: readonly [TransferForces, TransferForces] }[]; readonly packs: readonly { readonly id: string; readonly label: string; readonly carries: TransferForces; readonly from: readonly string[]; readonly offset: Measure }[] }[];
   readonly trusses: readonly { readonly part: string; readonly mark: string; readonly bearings: readonly { readonly id: string; readonly on: string; readonly reaction: TransferForces }[] }[];
   readonly posts: readonly { readonly id: string; readonly label: string; readonly carries: TransferForces }[];
+  readonly patterned: readonly { readonly kind: "wall" | "post" | "header" | "pack" | "foundation" | "handoff"; readonly id: string; readonly label: string; readonly heaviest: TransferForces }[];
   readonly foundations: readonly { readonly id: string; readonly reaction: TransferForces; readonly from: readonly string[] }[];
   readonly handedOff: readonly { readonly id: string; readonly load: TransferForces; readonly from: readonly string[] }[];
   readonly missing: readonly { readonly from: string; readonly why: string; readonly load: TransferForces }[];
@@ -4433,6 +6044,8 @@ export interface LateralSystemInfo {
   readonly chords: readonly { readonly from: string; readonly case: string; readonly tension: Measure; readonly compression: Measure; readonly vertical: LateralVertical; readonly to: string }[];
   readonly collectors: readonly { readonly line: string; readonly case: string; readonly force: Measure | null }[];
   readonly diaphragms: readonly { readonly id: string; readonly case: string; readonly chord: Measure; readonly at: Measure; readonly span: string }[];
+  /** Where each diaphragm's shear over its depth is greatest, away from openings: at is y for load in x, x for load in y. */
+  readonly sections: readonly { readonly id: string; readonly case: string; readonly direction: "x" | "y"; readonly unitShear: Measure; readonly depth: Measure; readonly at: Measure }[];
   readonly torsion: readonly { readonly diaphragm: string; readonly case: string; readonly rigidityX: Measure | null; readonly rigidityY: Measure | null }[];
   readonly foundations: readonly { readonly id: string; readonly case: string; readonly shearX: Measure; readonly shearY: Measure; readonly vertical: LateralVertical; readonly uplift: Measure; readonly compression: Measure; readonly from: readonly string[] }[];
   readonly equilibrium: readonly { readonly case: string; readonly applied: Measure; readonly atFoundations: Measure; readonly unresolved: Measure; readonly residual: Measure; readonly across: Measure; readonly vertical: { readonly dead: Measure; readonly atFoundations: LateralBothWays; readonly unresolved: LateralBothWays; readonly residual: LateralBothWays } }[];
@@ -4935,6 +6548,8 @@ export interface WallBracingSpec {
     readonly veneer: { readonly kind: "none" | "first_story" | "above"; readonly source: string };
     readonly dead?: { readonly wallPsf: number; readonly roofPsf: number; readonly source: string };
     readonly upliftPath?: { readonly text: string; readonly source: string };
+    /** SDC D0 to D2: a room of 900 sq ft at most whose two lines are 25 to 35 ft apart. */
+    readonly wideRooms?: readonly { readonly lines: readonly [string, string]; readonly areaSqFt: number; readonly source: string }[];
   };
   readonly stories: readonly { readonly level: string; readonly supports: "roof" | "roof_1_floor" | "roof_2_floors"; readonly heightFt: number; readonly eaveToRidgeFt: number; readonly source: string }[];
   readonly lines: readonly {
@@ -5037,6 +6652,8 @@ export interface SteelWallSpec {
     readonly method: "ASD" | "LRFD"; readonly combination: string; readonly loadSource: string; readonly fyKsi: number; readonly fuKsi: number; readonly trackFuKsi: number; readonly materialSource: string;
     readonly directStrength?: SteelDirectStrength;
     readonly studAxialLb: number; readonly transversePsf: number; readonly servicePsf?: number; readonly spanOver?: number;
+    /** Take the vertical load on each stud, jack and header from a gravity path (structural.gravityTransfer) in place of typing it: studAxialLb is 0, and headerPlf is left out. */
+    readonly takedown?: { readonly path: string; readonly asce7: "2016" | "2022"; readonly ownWeight?: { readonly psf: number; readonly source: string }; /** The share (0 to 1) of the dead load over the wall that is surely there, and why. Without it none counts against uplift, and a lifted wall stays open. */ readonly leastDead?: { readonly fraction: number; readonly source: string }; /** What passes a stud's load through the floor from the wall over it. */ readonly throughFloor?: { readonly availableLb: number; readonly upliftLb?: number; readonly source: string } };
     /** By opening id, or "*" for every opening. */
     readonly headerPlf?: Readonly<Record<string, number>>; readonly headerServicePlf?: Readonly<Record<string, number>>;
     /** Yield of the track, for a slip track. */
@@ -5125,6 +6742,15 @@ export interface SteelSectionResult {
 }
 export type SteelSeparateItem = "connections" | "anchorage" | "top_track" | "opening_track" | "header_ends" | "uplift" | "lateral";
 export interface SteelCheck { readonly key: string; readonly label: string; readonly status: "ok" | "over" | "not_checked" | "unsupported"; readonly demand: number | null; readonly capacity: number | null; readonly unit: "lbf" | "lbf.ft" | "lbf/in" | "in" | "psf" | "Hz" | "1"; readonly ratio: number | null; readonly clause: string; readonly how: string; /** What to compare before relying on the number. It changes no strength, ratio or status. */ readonly caution?: string }
+export interface SteelDemandFromPath {
+  readonly path: string; readonly said: string;
+  /** By member key: the most down and up on it in pounds, and the combination that gives each. */ readonly members: Readonly<Record<string, { readonly downLb: number; readonly by: string; readonly upLb: number; readonly upBy: string }>>;
+  /** By opening id: the even load that does at least what the real ones do. */ readonly headers: Readonly<Record<string, { readonly plf: number; readonly by: string; readonly servicePlf: number; readonly pointLb: number; readonly directIn: number | null; readonly upPlf: number; readonly points: number }>>;
+  readonly track: { readonly heldIn: readonly number[]; readonly points: readonly { readonly atIn: number; readonly lb: number }[]; readonly pastEnd: number };
+  /** Where it comes from, by load case in pounds. */ readonly sources: readonly { readonly from: string; readonly kind: "framing" | "wall_above" | "own_weight" | "live_on_some_spans"; readonly count: number; readonly lb: SteelCaseLb }[];
+  readonly total: SteelCaseLb; readonly windUpStated: boolean; readonly throughFloor: { readonly downLb: number; readonly upLb: number; readonly walls: readonly string[] } | null;
+  /** What the wall stands on. */ readonly below: readonly string[]; readonly open: readonly string[];
+}
 export interface SteelWallInfo {
   readonly id: string; readonly wallId: string | null;
   /** The recorded editions it was worked out under. Null where none is usable, and for s400 where no panel is seismic. */
@@ -5135,6 +6761,7 @@ export interface SteelWallInfo {
   readonly panels: readonly { readonly name: string; readonly kind: "strap" | "sheathed"; readonly type: "I" | "II"; readonly fromMm: number; readonly toMm: number; readonly status: "ok" | "over" | "not_checked"; /** What it was checked for, a stated B2 included. */ readonly shearLb: number; readonly holdDownLb: number | null; readonly made: string; readonly faces: 1 | 2 }[];
   /** What an acceptance now would leave open. */
   readonly unresolved: readonly string[];
+  /** With design.takedown: what the gravity path brings, and where from. */ readonly fromPath: SteelDemandFromPath | null;
   readonly acceptance: { readonly state: "current" | "stale"; readonly despite: string | null } | null;
   readonly separate: readonly { readonly item: SteelSeparateItem; readonly label: string; /** worked_out: every check it needs was made from the wall. stated: the engineer names where it is settled. */ readonly status: "worked_out" | "stated" | "open"; readonly why: string; readonly members: readonly string[] }[];
   readonly screws: readonly { readonly use: string; readonly screw: string; readonly source: string; readonly net: number; readonly order: number }[];
@@ -5355,7 +6982,95 @@ export interface SteelScrewInput {
 }
 export interface SteelScrewResult extends SteelCheck { readonly joint: readonly SteelCheck[]; readonly complete: boolean; readonly passes: boolean }
 export interface SteelWallOptionInput { readonly name: string; readonly stud?: string; readonly track?: string; readonly spacingMm?: number; readonly header?: string; readonly jacks?: number; readonly kings?: number; readonly products?: readonly SteelProduct[] }
-export interface SteelWallOption { readonly name: string; /** fits: framed, and every member row passes. open: nothing over, something not checked. */ readonly verdict: "fits" | "open" | "rejected"; readonly reasons: readonly string[]; readonly weightLb: number | null; readonly governs: { readonly target: string; readonly check: string; readonly ratio: number } | null }
+export interface SteelWallOption { readonly name: string; /** fits: framed, every check passes and nothing is open. open: nothing over, and something is not checked, stated or shown to hold for it. */ readonly verdict: "fits" | "open" | "rejected"; readonly reasons: readonly string[]; readonly weightLb: number | null; readonly governs: { readonly target: string; readonly check: string; readonly ratio: number } | null }
+export type SteelSectionChoice = string | { readonly designation: string; readonly maker: string; readonly productId?: string };
+/** A list, or the trade's common sections or the set's own products, narrowed. Left out, depth is what the framing has now. */
+export type SteelSectionChoices = readonly SteelSectionChoice[] | { readonly from: "generic" | "products"; readonly depthsIn?: readonly number[]; readonly flangesIn?: readonly number[]; readonly mils?: readonly number[] };
+export interface SteelCarrierChoices { readonly sizes?: SteelSectionChoices; readonly plies?: readonly (1 | 2)[] }
+/** What was stated for the framing as it is, and the choices it holds for too. A comparison's reasons give the names: bracing, joist_beam, header_ends, anchors, separately.supports ... */
+export interface SteelEvidenceClaim {
+  readonly of: readonly string[];
+  /** "listed" is every choice listed. Otherwise, by the name of each choice it depends on, the values it holds for, or the same section in steel this thick: { joist: { leastMils: 54 }, spacingMm: [609.6] }. */
+  readonly for: "listed" | Readonly<Record<string, readonly (string | number | boolean)[] | { readonly leastMils: number; readonly mostMils?: number }>>;
+  readonly why: string;
+}
+/** That one section thinner than 54 mil, which is usually stocked at 33 ksi, can be bought in one stronger grade. It says nothing of another section, thickness or grade. source: the quote, certificate or catalog. */
+export interface SteelSupplyConfirmation { readonly section: string; readonly fyKsi: number; readonly fuKsi: number; readonly source: string }
+export interface SteelSearchCommon {
+  readonly spacingsMm?: readonly number[]; readonly headers?: SteelSectionChoices;
+  readonly steels?: readonly { readonly name: string; readonly fyKsi: number; readonly fuKsi: number; readonly trackFyKsi?: number; readonly trackFuKsi?: number; readonly source: string }[];
+  /** Each with the bracing it is claimed to give: null takes it away, and left out it stays. Both are written as they are on the framing. */
+  readonly bridgings?: readonly { readonly name: string; readonly bridging: Record<string, unknown> | null; readonly bracing?: Record<string, unknown> | null; readonly blockingAtSupports?: boolean; readonly blockingRowsMm?: readonly number[] }[];
+  /** The engineer's word, with reasons, on what was stated for the framing as it is. Without it a choice that leans on such a statement stays incomplete. */
+  readonly carries?: { /** Walls: the load on each stud is spread along the wall. It goes with the spacing either way. */ readonly studLoad?: string; /** Thin sections that can be had over 33 ksi, one by one. */ readonly steel?: readonly SteelSupplyConfirmation[]; readonly evidence?: readonly SteelEvidenceClaim[] };
+  readonly require?: { readonly verifiedProducts?: boolean; readonly rollFormer?: SteelRollFormer };
+  /** 500 combinations made and 60 checked, unless stated. */ readonly most?: { readonly combinations?: number; readonly checked?: number };
+  /** Others this much heavier than the lightest that passes are checked and shown too: 5 unless stated, 50 at most. */ readonly closePercent?: number;
+  readonly stockLengthsMm?: readonly number[];
+}
+export interface SteelWallSearch extends SteelSearchCommon { readonly studs?: SteelSectionChoices; readonly tracks?: SteelSectionChoices; readonly headerAssemblies?: readonly ("back_to_back" | "box")[]; readonly jacks?: readonly number[]; readonly kings?: readonly number[] }
+export interface SteelDeckSearch extends SteelSearchCommon { readonly trimmers?: SteelSectionChoices; readonly headerPlies?: readonly (1 | 2)[]; readonly trimmerPlies?: readonly (1 | 2)[] }
+export interface SteelFloorSearch extends SteelDeckSearch { readonly joists?: SteelSectionChoices; readonly rims?: SteelSectionChoices; /** By the girder's id. */ readonly girders?: Record<string, SteelCarrierChoices>; readonly continuous?: readonly boolean[]; /** Only the ways the engineer allows. */ readonly directionsDeg?: readonly number[] }
+export interface SteelRoofSearch extends SteelDeckSearch { readonly rafters?: SteelSectionChoices; readonly ridge?: SteelCarrierChoices; readonly hip?: SteelCarrierChoices; readonly valley?: SteelCarrierChoices; readonly ties?: SteelSectionChoices }
+export type SteelFramingSearch = SteelWallSearch | SteelFloorSearch | SteelRoofSearch;
+export interface SteelFramingCandidate {
+  readonly id: string; readonly change: Readonly<Record<string, SteelSectionChoice | number | boolean>>; readonly label: string;
+  readonly standing: "feasible" | "failed" | "incomplete" | "unsupported"; readonly reasons: readonly string[];
+  /** weightLb is all of the steel laid out. cuts is different pieces to cut. */ readonly amounts: { readonly weightLb: number | null; readonly members: number; readonly cutLengthMm: number; readonly sections: number; readonly cuts: number; readonly screws: number | null };
+  readonly waste: { readonly percent: number | null; readonly boughtMm: number | null; readonly why: string | null } | null;
+  readonly governs: { readonly target: string; readonly check: string; readonly clause: string; readonly ratio: number } | null;
+  readonly sections: readonly { readonly designation: string; readonly fyKsi: number; readonly evidence: "generic" | "unverified product" | "verified product"; readonly machine: "can" | "cannot" | "unverified" | "unknown" | null }[];
+  /** What it stands on by the engineer's word. */ readonly carried: readonly string[];
+}
+export interface SteelFramingComparison {
+  readonly set: string; readonly kind: "wall" | "floor" | "roof"; readonly host: string; /** Hand it to applySteelFraming, which refuses once anything read has changed. */ readonly basis: string;
+  readonly method: "ASD" | "LRFD"; readonly strengthMethod: "Effective Width Method" | "Direct Strength Method"; readonly editions: { readonly s100: string | null; readonly s240: string | null; readonly s400: string | null };
+  readonly current: SteelFramingCandidate; /** Passing first, then by weight. */ readonly candidates: readonly SteelFramingCandidate[];
+  readonly outcome: "change" | "keep" | "none"; readonly recommended: string | null; readonly why: string;
+  readonly close: readonly { readonly id: string; readonly heavierLb: number; readonly differs: readonly string[] }[];
+  /** With nothing passing: what stops them. */ readonly stops: readonly { readonly what: string; readonly count: number }[];
+  readonly searched: { readonly possible: number; readonly made: number; readonly same: number; readonly checked: number; readonly heavier: number; readonly unchecked: number; readonly exhaustive: boolean; readonly said: string };
+}
+export interface SteelFramingPreview {
+  readonly set: string; readonly id: string; readonly basis: string; readonly before: SteelFramingCandidate; readonly after: SteelFramingCandidate;
+  readonly settings: readonly { readonly what: string; readonly from: string; readonly to: string }[];
+  readonly members: { readonly added: readonly { readonly key: string; readonly role: string; readonly designation: string; readonly lengthMm: number }[]; readonly removed: readonly { readonly key: string; readonly role: string; readonly designation: string; readonly lengthMm: number }[]; readonly changed: readonly { readonly key: string; readonly role: string; readonly from: string; readonly to: string }[]; readonly same: number };
+  /** After less before. */ readonly weightLb: number | null;
+  readonly reactions: readonly { readonly at: string; readonly beforeLb: number; readonly afterLb: number; readonly upliftBeforeLb: number; readonly upliftAfterLb: number }[];
+  /** Left to settle once it is on. */ readonly outstanding: readonly string[];
+}
+/** Each set's own search, by its id, and which walls have to agree. */
+export interface SteelBuildingSearch {
+  readonly sets: Readonly<Record<string, SteelFramingSearch>>;
+  /** same is ["stud"] unless given: other choices by name, such as "track", "spacingMm" or "header". */ readonly groups?: readonly { readonly name: string; readonly sets: readonly string[]; readonly same?: readonly string[] }[];
+  /** 600 sets checked and 20,000 combinations unless given. */ readonly most?: { readonly checked?: number; readonly combinations?: number };
+}
+export interface SteelSetOnPath { readonly set: string; readonly kind: "wall" | "floor" | "roof"; readonly host: string; readonly linked: boolean; readonly over: readonly string[] }
+/** Pounds by load case. Wu lifts, and is negative. */
+export type SteelCaseLb = Readonly<Partial<Record<"D" | "L" | "Lr" | "S" | "W" | "Wu", number>>>;
+export interface SteelBuildingChoice {
+  readonly set: string; readonly kind: "wall" | "floor" | "roof"; readonly host: string; /** False for a set that stays as it is and is checked under the rest. */ readonly searched: boolean; readonly label: string;
+  readonly change: Readonly<Record<string, SteelSectionChoice | number | boolean>>; readonly standing: "feasible" | "failed" | "incomplete" | "unsupported"; readonly reasons: readonly string[]; readonly weightLb: number | null; readonly members: number;
+  readonly governs: { readonly target: string; readonly check: string; readonly clause: string; readonly ratio: number } | null; readonly sections: readonly string[];
+  readonly studs: { readonly section: string; readonly common: number; readonly kings: number; readonly jacks: number; readonly ends: number; readonly others: readonly string[] } | null; readonly carried: readonly string[];
+}
+export interface SteelBuildingConfiguration { readonly id: string; readonly name: string; readonly standing: "feasible" | "failed" | "incomplete" | "unsupported"; readonly weightLb: number | null; readonly sets: readonly SteelBuildingChoice[]; readonly why: string; readonly studSizes: number }
+export interface SteelBuildingReaction { readonly id: string; readonly label: string; readonly kind: "foundation" | "handoff" | "wall" | "post" | "member"; readonly beforeLb: SteelCaseLb; readonly afterLb: SteelCaseLb; /** What is left to check there. */ readonly outstanding: string }
+export interface SteelBuildingComparison {
+  readonly path: string; /** Hand it to applySteelBuilding. */ readonly basis: string; /** Sets from the top down. */ readonly order: readonly string[];
+  readonly current: SteelBuildingConfiguration; readonly recommended: string | null; readonly outcome: "change" | "keep" | "none"; readonly why: string; readonly configurations: readonly SteelBuildingConfiguration[];
+  readonly groups: readonly { readonly name: string; readonly sets: readonly string[]; readonly same: readonly string[]; readonly options: readonly { readonly value: string; readonly weightLb: number | null; readonly configuration: string | null; readonly why: string }[] }[];
+  /** What agreeing adds over the lightest without it. */ readonly groupsAddLb: number | null;
+  readonly reactions: readonly SteelBuildingReaction[];
+  readonly searched: { readonly possible: number; readonly generated: number; readonly same: number; readonly evaluated: number; readonly feasible: number; readonly failed: number; readonly incomplete: number; readonly unsupported: number; readonly unchecked: number; readonly looked: number; readonly exhaustive: boolean; readonly said: string };
+  /** Loads that reach nothing, and errors on the path. */ readonly open: readonly string[]; readonly notWorkedOut: readonly string[];
+}
+export interface SteelBuildingPreview {
+  readonly path: string; readonly id: string; readonly basis: string; readonly before: SteelBuildingConfiguration; readonly after: SteelBuildingConfiguration; /** After less before. */ readonly weightLb: number | null;
+  readonly sets: readonly (Pick<SteelFramingPreview, "settings" | "members"> & { readonly set: string; readonly host: string; readonly weightLb: number | null })[];
+  readonly walls: readonly { readonly set: string; readonly host: string; readonly studBeforeLb: number; readonly studAfterLb: number; readonly liftBeforeLb: number; readonly liftAfterLb: number; readonly byBefore: string; readonly byAfter: string }[];
+  readonly reactions: readonly SteelBuildingReaction[]; readonly outstanding: readonly string[];
+}
 export interface SteelStrapWallInput {
   /** The edition of S240 and S400. 2015 where left out. */ readonly edition?: "2015" | "2020"; /** 2020 only, and has to be said there. */ readonly finish?: SteelFinish;
   /** A seismic wall, and any under 2020, is not complete until this is said. */ readonly sway?: SteelSway;
@@ -5878,7 +7593,11 @@ export interface FireBlockingSpec {
   readonly framing: readonly string[];
   readonly dwelling: { readonly kind: "one_family" | "two_family" | "townhouse"; readonly source: string };
   /** An IRC 2021 R302.11.1 material. Only lumber_2x is cut into members; the others are counted by area. */
-  readonly material: { readonly kind: "lumber_2x" | "lumber_two_1x" | "wsp_23_32" | "particleboard_3_4" | "gypsum_1_2" | "cement_millboard_1_4" | "batts" | "cellulose"; readonly source: string };
+  readonly material: { readonly kind: "lumber_2x" | "lumber_two_1x" | "wsp_23_32" | "particleboard_3_4" | "gypsum_1_2" | "cement_millboard_1_4" | "batts" | "cellulose"; readonly source: string;
+    /** For batts: what they are and how they go in. Places stay open without it. Unfaced glass fiber fills the stud space's depth and is at least 16 in. high (R302.11.1.2). */
+    readonly batts?: { readonly product: "unfaced_glass_fiber" | "mineral_wool" | "other_approved"; readonly heightIn: number; readonly thicknessIn: number; readonly heldBy: string };
+    /** For cellulose: the test it is put in by, for this use. Places stay open without it. */
+    readonly test?: string };
   readonly amendments?: { readonly text: string; readonly source: string };
   /** The day the set is issued for, YYYY-MM-DD: a listing's last day is checked against it. */
   readonly asOf?: string;
@@ -5979,16 +7698,69 @@ export interface SourceDocumentPin { readonly id: string; readonly revision: str
 /** Whole minor units of one currency, such as USD cents. */
 export interface MoneyAmount { readonly minor: number; readonly currency: string }
 export interface CostReportScope { readonly projectId: string; readonly scopeId: string; readonly basis: string; readonly currency: string }
+export interface BranchRevisionStatus {
+  readonly branchId: string; readonly parentBranchId: string | null; readonly parentOnly: boolean;
+  readonly baseRevision: number; readonly headRevision: number | null; readonly parentRevision: number | null;
+  readonly ahead: number | null; readonly behind: number | null;
+  readonly status: "current" | "ahead" | "behind" | "diverged" | "merged" | "closed" | "parent_merged" | "parent_closed" | "protected" | "unknown";
+}
 /** Hosted branch metadata carried on a script slice when the model server supports branches. */
 /** parentId: the branch it was started from, or null when started from Main. baseRevision: the revision of that parent it started from (or last rebased onto). proposal: its pending merge (state "open" or "partly_merged"), null when none, absent when the host can't tell. Open proposals may already be approved. */
 export interface SliceBranchInfo { readonly mine?: boolean; readonly id: string; readonly name: string; readonly state: string; readonly baseRevision: number; readonly parentId?: string | null; readonly proposal?: SliceBranchProposal | null }
 /** from: "main", or the id or exact name of the branch to start from (absent: the current branch, Main when on Main). */
-export interface BranchCreateSpec { readonly name: string; readonly from?: string; readonly fromRevision?: number }
+export interface BranchCreateSpec { readonly name: string; readonly confirm?: boolean; readonly from?: string; readonly fromRevision?: number }
 export interface BranchCheckoutSpec { readonly target: string }
-/** Values for the hosted script host.model-access. On create, supply both organization and grant or neither. */
+/** Values for host.model-access. Use status on "new" for memberships and the first 100 companyModels.
+ * When creating without ownership or sharing options, the host uses your sole company, asks for
+ * a choice among several, or uses personal ownership with no memberships. For company ownership
+ * choose an organization (optional with one membership). Company members have edit access.
+ * A personal model can have both organization and grant to share it, or neither for private access.
+ * Use linkedProjects on "new" to check each project host and optionally filter by exact source projectId.
+ * Read companyStatus on Main for eligible companies, partner grants and direct shares before changes.
+ * Only the owning organization’s owner and admins can manage a company model.
+ * For legacy recovery, status on "new" lists up to 100 recoveries. Check moreRecoveries and read
+ * recoveryStatus on Main for the original ownerId, organization and permitted actions. On "new"
+ * use ownerSettings with a confirmed owner ID and previousVersion from the organization’s
+ * settingsVersion in status. Direct owner recovery requires operator support and company opt-in.
+ * With canRecover, use recoverCompany on Main with the current settingsVersion and any requestId
+ * as previousRequest. Personal approval transfers control immediately and withdraws your own
+ * pending request. For requestRecovery two owners, including the custodian, act within seven days.
+ * Each recovery attests authority to recover the company work. Admins cannot sign.
+ * On a direct share, use modelAccess.directGrantId and an organization with canOffer to offer it.
+ * offerCompany changes which company can receive a grant. Only companyShare changes its access.
+ * Read forkStatus on source Main. Use its grantId and revision to request a fork.
+ * On "new" use forkRequests for your incoming and outgoing requests. Check forkStatus on the source Main.
+ * Use forkRequest.requestId and forkRequest.revision to cancel, approve or decline a pending request.
+ * A copy is a separate action. Only the owner can omit permissionId when making a copy.
+ * To check for upstream changes, run forkStatus on your independent copy and read modelAccess.upstream. */
 export type ModelAccessRequest =
   | { action: "status" }
-  | { action: "create"; requestId: string; name: string; start: "blank" | "sample"; organization?: string | undefined; grant?: "view" | "edit" | undefined }
+  | { action: "linkedProjects"; projectId?: string; page?: number }
+  | { action: "inbox" }
+  | { action: "forkRequests" }
+  | { action: "outgoing" }
+  | { action: "invite"; email: string; role: "view" | "edit" }
+  | { action: "cancelInvite"; invitationId: string }
+  | { action: "answerInvite"; invitationId: string; answer: "accept" | "decline" }
+  | { action: "forkStatus" }
+  | { action: "requestFork"; grantId: string; revision: number }
+  | { action: "cancelForkRequest"; requestId: string; revision: number }
+  | { action: "approveForkRequest"; requestId: string; revision: number }
+  | { action: "declineForkRequest"; requestId: string; revision: number }
+  | { action: "allowFork"; recipientId: string; grantId: string; revision: number }
+  | { action: "stopFork"; recipientId: string; grantId: string; revision: number; permissionId: string }
+  | { action: "fork"; name: string; requestId: string; revision: number; permissionId?: string | undefined }
+  | { action: "create"; requestId: string; name: string; start: "blank" | "sample"; ownership?: "personal" | "company" | undefined; organization?: string | undefined; grant?: "view" | "edit" | undefined }
+  | { action: "companyStatus" }
+  | { action: "ownerSettings"; organization: string; primaryOwnerId: string; ownerRecovery: boolean; previousVersion: string }
+  | { action: "recoverCompany"; organization: string; ownerId: string; reason: string; settingsVersion: string; previousRequest?: string }
+  | { action: "recoveryStatus" }
+  | { action: "requestRecovery"; organization: string; ownerId: string; reason: string }
+  | { action: "decideRecovery"; organization: string; requestId: string; decision: "approve" | "decline" | "cancel" }
+  | { action: "adoptCompany"; organization: string }
+  | { action: "personalShare"; recipientId: string; grantId: string; previous: "view" | "edit"; grant: "none" | "view" | "edit" }
+  | { action: "offerCompany"; organization: string; grantId: string; active: boolean }
+  | { action: "companyShare"; organization: string; previous: "none" | "view" | "edit"; grant: "none" | "view" | "edit" }
   | { action: "share"; organization: string; previous: "none" | "view" | "edit"; grant: "none" | "view" | "edit" };
 export interface ModelAccessCall {
   readonly model_id: string;
@@ -6006,6 +7778,32 @@ export interface LineQuestion {
 }
 export interface VariantPin { lineageId: string; versionId: string; revision: number }
 export type SliceVariantReview = { state: "verified_prefix"; purpose: "review_only" } | { state: "not_reviewed"; reason: "selection" | "unavailable" | "saved_head" | "lineage" };
+/** Shared editors can compare and inspect impact. Only an owned source can offer a branch with both pins and a name. */
+export interface ReconciliationRequest {
+  readonly snapshot?: string;
+  readonly markReviewed?: boolean;
+  readonly confirm?: boolean;
+  readonly unlink?: boolean;
+  readonly includeDependencies?: boolean;
+  readonly source: string;
+  readonly revision?: number;
+  readonly destination?: number;
+  readonly name?: string;
+  readonly choices?: readonly { readonly id: string; readonly action: "adopt" | "keep" | "defer"; readonly target?: string | null }[];
+  readonly state?: "new" | "ambiguous" | "match" | "accepted" | "updated" | "local edits" | "conflict";
+  readonly kind?: string;
+  readonly query?: string;
+  readonly focus?: "edits" | "conflicts" | "reference-only" | "dependencies" | "impacts" | "blocked";
+  readonly offset?: number;
+  readonly limit?: number;
+}
+export interface ReconciliationCall {
+  readonly model_id: string;
+  readonly script: { readonly key: "host.reconciliation"; readonly version: "1" };
+  readonly values: Record<string, string | number | boolean>;
+}
+/** Candidate correspondence, never a grant to copy. Resolve competing matches in the hosted editor. */
+export interface ReconciliationCandidate { readonly id: string; readonly label: string; readonly target?: string; readonly candidates: readonly string[]; readonly crowded: boolean }
 /** One option of branches.compareToBase: ids and changed field groups only, never values. Interface groups with any member not compared are unresolved. */
 export type CompareToBaseOptionReview = ({ id: string; state: "not_comparable"; reason: "unavailable" | "saved_head" | "lineage" } | {
   id: string; state: "compared"; saved: VariantPin; added: readonly string[]; removed: readonly string[]; unchanged: readonly string[];
@@ -6124,12 +7922,12 @@ export interface BranchRebaseFromMainSpec { readonly summary?: string; readonly 
 export interface BranchRebaseSpec { readonly onto?: "parent" | "main"; readonly summary?: string; readonly resolutions?: readonly BranchRebaseResolution[] }
 /** branches.mergeInto: source (default: current branch) into target, by id or exact name. target is never "main" (use branches.proposeMerge). ours = target, theirs = source; ours on a whole element also keeps the target's copy of an element without a conflict (e.g. one locked on the target: a locked_on_target conflict). A single group may keep explicit target ids, up to ${MAX_MERGE_INTO_CHOICES} total choices including ordinary entries. */
 export interface BranchMergeIntoSpec { readonly source?: string; readonly target: string; readonly summary?: string; readonly resolutions?: readonly (BranchRebaseResolution | { readonly choose: "ours"; readonly elementIds: readonly string[] })[]; readonly includeIds?: readonly string[]; readonly closeSource?: boolean }
-/** branches.approvals / branches.setApprovals: "each_step" (default) asks for approval. "none" allows unattended agent work on verified development branches, including comments with pictures on their own pull requests. Main and requests for review always ask unless matched by branches.setReviewRules. */
-export type BranchApprovals = "each_step" | "none";
+/** branches.approvals / branches.setApprovals: "each_step" (default) asks for approval. "none" allows unattended agent work on verified development branches, including comments with pictures on their own pull requests. "none_including_merges" also covers explicit proposals and approvals from the active development branch into Main subject to merge access and protection rules. Direct Main edits still ask. */
+export type BranchApprovals = "each_step" | "none" | "none_including_merges";
 export interface BranchApprovalsSpec { readonly approvals: BranchApprovals }
 /** branches.reviewRules / branches.setReviewRules (#4417): independent rule on Main listing source branch names or glob patterns (* and ?) allowed to submit and update merge reviews automatically without a separate confirmation. Empty on unconfigured models (ask every time). Never allows unattended edits or approves/lands a merge. */
-export interface BranchReviewRules { readonly autoSubmitBranches: readonly string[] }
-export interface BranchReviewRulesSpec { readonly autoSubmitBranches: readonly string[] }
+export interface BranchReviewRules { readonly autoSubmitBranches: readonly string[]; readonly autoCreateBranches?: readonly string[] }
+export interface BranchReviewRulesSpec { readonly autoSubmitBranches?: readonly string[]; readonly autoCreateBranches?: readonly string[] | null }
 /** branches.close target: a branch id, composite <model>~<branch id>, or exact name (never "main"), and an optional reason shown on the approval. */
 export interface BranchCloseSpec { readonly target: string; readonly reason?: string }
 /** Exact closed branch id from branches.list. Reopen on Main. */
@@ -6142,7 +7940,7 @@ export interface CoordinationScope { readonly disciplines?: readonly string[]; r
 export type CoordinationAssignmentStatus = "active" | "paused" | "completed" | "released";
 export type CoordinationAssignmentRole = "lead" | "contributor" | "alternative";
 export interface CoordinationAssignment { readonly id: string; readonly seq: number; readonly branchId: string; readonly branchName: string; readonly owner: CoordinationOwner; readonly status: CoordinationAssignmentStatus; readonly role: CoordinationAssignmentRole; readonly summary: string; readonly scope: CoordinationScope; readonly claimedAt: string; readonly updatedAt: string }
-export interface CoordinationDependency { readonly id: string; readonly seq: number; readonly branchId: string; readonly branchName: string; readonly owner: CoordinationOwner; readonly assignmentId?: string; readonly source: "declared" | "automatic"; readonly target: { readonly elementId: string; readonly fields?: readonly string[]; readonly sourceBranchId?: string }; readonly dependentElementIds?: readonly string[]; readonly assumption: string; readonly baseline?: Readonly<Record<string, unknown>>; readonly status: "active" | "stale" | "resolved"; readonly createdAt: string; readonly updatedAt: string }
+export interface CoordinationDependency { readonly id: string; readonly seq: number; readonly branchId: string; readonly branchName: string; readonly owner: CoordinationOwner; readonly assignmentId?: string; readonly source: "declared" | "automatic"; readonly target: { readonly elementId: string; readonly fields?: readonly string[]; readonly sourceBranchId?: string }; readonly dependentElementIds?: readonly string[]; readonly assumption: string; readonly baseline?: Readonly<Record<string, unknown>>; readonly status: "active" | "stale" | "resolved"; readonly differences?: readonly { readonly sourceBranchId: string; readonly sourceBranchName: string; readonly changes: readonly CoordinationFieldChange[] }[]; readonly unchecked?: boolean; readonly createdAt: string; readonly updatedAt: string }
 export interface CoordinationFieldChange { readonly field: string; readonly previous: unknown; readonly current: unknown }
 export interface CoordinationNotice { readonly id: string; readonly seq: number; readonly createdAt: string; readonly kind: "dependency_changed" | "inferred_impact" | "assignment_overlap" | "question_proposed" | "question_decided"; readonly sourceBranchId: string; readonly sourceBranchName: string; readonly sourceRevision?: number; readonly targetBranchId?: string; readonly targetAssignmentId?: string; readonly targetDependencyId?: string; readonly elementId?: string; readonly elementMark?: string; readonly elementKind?: string; readonly changes?: readonly CoordinationFieldChange[]; readonly summary: string; readonly assumption?: string; readonly inferred?: boolean; readonly reason?: string; readonly questionProposalId?: string }
 export interface CoordinationSourceCitation { readonly kind: "document" | "correspondence" | "transcript" | "specification" | "other"; readonly title: string; readonly reference: string; readonly excerpt?: string; readonly restricted?: boolean }
@@ -6152,6 +7950,7 @@ export interface BranchCoordinationFilter { readonly sinceSeq?: number; readonly
 export interface BranchCoordinationPolicySpec { readonly assignments?: CoordinationPermissionMode; readonly dependencies?: CoordinationPermissionMode; readonly questionProposals?: CoordinationPermissionMode; readonly allowInferredNotices?: boolean }
 export interface BranchClaimWorkSpec { readonly assignmentId?: string; readonly summary: string; readonly scope: CoordinationScope; readonly role?: CoordinationAssignmentRole; readonly status?: CoordinationAssignmentStatus }
 export interface BranchReleaseWorkSpec { readonly assignmentId: string; readonly status?: "paused" | "completed" | "released" }
+/** Use dependencyId only on the branch that recorded the assumption. */
 export interface BranchDependOnSpec { readonly dependencyId?: string; readonly assignmentId?: string; readonly elementId: string; readonly fields?: readonly string[]; readonly sourceBranchId?: string; readonly dependentElementIds?: readonly string[]; readonly assumption: string }
 export interface BranchRemoveDependencySpec { readonly dependencyId: string }
 export interface BranchAcknowledgeNoticesSpec { readonly upToSeq: number; readonly branchId?: string }
@@ -6403,10 +8202,10 @@ export interface SlabAnnotationSpec {
   readonly reference?: string | null; readonly notes?: string | null; readonly instructions?: string | null; readonly onGrade?: boolean | null;
 }
 export interface DeckAnnotationSpec {
-  readonly spanDirectionDeg?: number; readonly profile?: string | null; readonly gauge?: string | null; readonly deckType?: string | null; readonly reference?: string | null; readonly instructions?: string | null;
+  readonly as?: "roof_deck" | "floor_deck" | "slab_on_deck"; readonly spanDirectionDeg?: number; readonly profile?: string | null; readonly gauge?: string | null; readonly deckType?: string | null; readonly reference?: string | null; readonly instructions?: string | null;
   readonly selfWeightPsf?: number | null; readonly superimposedDeadPsf?: number | null; readonly allowableLoadPsf?: number | null; readonly maxSpan?: Measure | null; readonly capacitySource?: string | null;
 }
-export interface MetalDeckSpec extends Omit<DeckAnnotationSpec, "spanDirectionDeg"> {
+export interface MetalDeckSpec extends Omit<DeckAnnotationSpec, "spanDirectionDeg" | "as"> {
   readonly level: string; readonly points: readonly PlanPoint[]; readonly holes?: readonly (readonly PlanPoint[])[]; readonly spanDirectionDeg: number;
   readonly depth?: Measure; readonly occupancy?: string; readonly baseOffset?: Measure; readonly id?: string; readonly mark?: string;
 }
@@ -6578,6 +8377,10 @@ export interface ScanLinkRead {
   readonly samplePoints: number;
   readonly sampleSpacing: Measure;
   readonly boundsMm: { readonly min: readonly [number, number, number]; readonly max: readonly [number, number, number] };
+}
+/** The linked sample after placement. Each x, y, z triple is in model millimetres. */
+export interface ScanOverlay extends ScanLinkRead {
+  readonly pointsMm: readonly number[];
 }
 /** A horizontal cut through a linked point cloud. Pass it to building.fitWalls. */
 export interface ScanSlice {
@@ -7665,6 +9468,139 @@ export interface SteelJoistSpec {
   readonly endOffset?: Measure;
   readonly id?: string;
 }
+export interface SteelColumnSectionSpec {
+  readonly fabrication?: "rolled" | "built_up";
+  readonly designation: string;
+  readonly source?: string;
+  readonly a_in2: number;
+  readonly d_in: number;
+  readonly bf_in: number;
+  readonly tf_in: number;
+  readonly tw_in: number;
+  readonly h_in?: number;
+  readonly kdes_in?: number;
+  readonly bf_2tf?: number;
+  readonly h_tw?: number;
+  readonly ix_in4: number;
+  readonly iy_in4: number;
+  readonly rx_in?: number;
+  readonly ry_in?: number;
+  readonly sx_in3?: number;
+  readonly sy_in3?: number;
+  readonly zx_in3?: number;
+  readonly zy_in3?: number;
+  readonly j_in4: number;
+  readonly cw_in6: number;
+  readonly rts_in?: number;
+  readonly ho_in?: number;
+}
+export interface SteelColumnCheckSpec {
+  readonly mark?: string;
+  readonly design_basis?: "LRFD" | "ASD";
+  readonly section?: SteelColumnSectionSpec;
+  readonly designation?: string;
+  readonly catalogue?: unknown;
+  readonly fy_ksi?: number;
+  readonly e_ksi?: number;
+  readonly g_ksi?: number;
+  readonly lx_ft: number;
+  readonly ly_ft: number;
+  readonly lz_ft?: number;
+  readonly kx?: number;
+  readonly ky?: number;
+  readonly kz?: number;
+  readonly lb_ft?: number;
+  readonly cb?: number;
+  readonly pr_kip: number;
+  readonly mux_kip_ft?: number;
+  readonly muy_kip_ft?: number;
+}
+export interface SteelColumnBlockSpec {
+  readonly mark?: string;
+  readonly design_basis?: "LRFD" | "ASD";
+  readonly section: SteelColumnSectionSpec;
+  readonly fy_ksi?: number;
+  readonly e_ksi?: number;
+  readonly g_ksi?: number;
+  readonly lx_ft: number;
+  readonly ly_ft: number;
+  readonly lz_ft?: number;
+  readonly kx?: number;
+  readonly ky?: number;
+  readonly kz?: number;
+  readonly lb_ft?: number;
+  readonly cb?: number;
+  readonly pr_kip: number;
+  readonly mux_kip_ft?: number;
+  readonly muy_kip_ft?: number;
+}
+export interface SteelColumnBlock {
+  readonly template: "struct.w_column_strength";
+  readonly options: Readonly<Record<string, string | number>>;
+}
+export interface WColumnElementStability {
+  readonly lambdaF: number;
+  readonly lambdaRf: number;
+  readonly flangeClass: "nonslender" | "slender";
+  readonly lambdaW: number;
+  readonly lambdaRw: number;
+  readonly webClass: "nonslender" | "slender";
+  readonly slenderApplied: boolean;
+  readonly befIn: number;
+  readonly heIn: number;
+  readonly aeIn2: number;
+  readonly agIn2: number;
+  readonly felFlangeKsi: number | null;
+  readonly felWebKsi: number | null;
+}
+export interface WColumnFlexureAxisResult {
+  readonly demandKipFt: number;
+  readonly nominalKipFt: number;
+  readonly availableKipFt: number;
+  readonly utilization: number;
+  readonly governingLimitState: string;
+  readonly clause: string;
+  readonly flangeClass: "compact" | "noncompact" | "slender";
+  readonly webClass?: "compact" | "noncompact";
+  readonly lpFt?: number;
+  readonly lrFt?: number;
+}
+export interface WColumnStrengthResult {
+  readonly mark: string;
+  readonly designation: string;
+  readonly sectionSource: string;
+  readonly designBasis: "LRFD" | "ASD";
+  readonly fyKsi: number;
+  readonly eKsi: number;
+  readonly gKsi: number;
+  readonly lcRx: number;
+  readonly lcRy: number;
+  readonly maxSlenderness: number;
+  readonly slendernessOver200: boolean;
+  readonly feXKsi: number;
+  readonly feYKsi: number;
+  readonly feZKsi: number;
+  readonly feKsi: number;
+  readonly governingBucklingMode: "strong_axis_x" | "weak_axis_y" | "torsional_z";
+  readonly fyOverFe: number;
+  readonly bucklingRegime: "inelastic" | "elastic";
+  readonly fcrKsi: number;
+  readonly localStability: WColumnElementStability;
+  readonly pnKip: number;
+  readonly pcKip: number;
+  readonly prKip: number;
+  readonly axialRatio: number;
+  readonly flexureX: WColumnFlexureAxisResult | null;
+  readonly flexureY: WColumnFlexureAxisResult | null;
+  readonly interactionEquation: "E1_pure_compression" | "H1-1a" | "H1-1b";
+  readonly interactionDcr: number;
+  readonly passes: boolean;
+}
+export interface SteelColumnCheckResult {
+  readonly calc: "struct.w_column_strength";
+  readonly result: WColumnStrengthResult;
+  readonly calculation: ReturnType<ScriptContext["calc"]>;
+}
 export interface PlanPoint { readonly x: Measure; readonly y: Measure }
 export interface ZoneCeilingAssemblySpec { readonly zoneId: string; readonly expected?: { readonly modelId: string; readonly revision: number } }
 export interface ZoneAssemblySource { readonly id: string; readonly version: number; readonly kind: string }
@@ -8599,7 +10535,7 @@ export interface PartSkinFileSpec extends Omit<BodyOptions, "cut" | "material"> 
 /** How a part becomes a whole figure from a file (\`PartBuilder.skinFigure\`). */
 export interface PartSkinFigureSpec extends Omit<PartSkinFileSpec, "bodies">, Omit<PartAvatarSpec, "motions" | "look" | "turn"> {
   /** Which of the file's movements it does when: \`{ still: "Idle", walk: "Walk" }\`. The names are in \`file.moves\`. */
-  readonly motions?: Readonly<Partial<Record<"still" | "walk" | "crouch" | "air" | "climb" | "sit" | "use", string>>>;
+  readonly motions?: Readonly<Partial<Record<"still" | "walk" | "run" | "sprint" | "crouch" | "air" | "climb" | "sit" | "use", string>>>;
   /** The ground one time round \`walk\` covers, where the file doesn't say well. */
   readonly stride?: Length;
   /** The bone of its head, which then follows where its wearer looks. */
@@ -8622,12 +10558,12 @@ export interface PartAvatarSpec {
   readonly hands?: { readonly hand: string; readonly sleeve?: string; readonly finish?: "skin" | "glove" };
   /** What it does, by when. Each is one pose held, or several gone through in order and round again. Absent: it glides. */
   readonly motions?: readonly {
-    /** \`still\`: always, under the others. \`walk\`, \`crouch\`, \`air\` (a jump or a flight), \`sit\` (driving something with a seat). \`use\`: over them all while the wearer reaches for something, so name only the arm. */
-    readonly when: "still" | "walk" | "crouch" | "air" | "sit" | "use" | (string & {});
+    /** \`still\`: always, under the others. \`walk\`, \`run\` and \`sprint\`: whichever is nearest the wearer's speed, blended into the next; with a \`run\` or a \`sprint\`, each of them takes both \`stride\` and \`seconds\`. \`crouch\`, \`air\` (a jump or a flight), \`sit\` (driving something with a seat). \`use\`: over them all while the wearer reaches for something, so name only the arm. */
+    readonly when: "still" | "walk" | "run" | "sprint" | "crouch" | "air" | "climb" | "sit" | "use" | (string & {});
     readonly poses: readonly { readonly name?: string; readonly values: Readonly<Record<string, number>> }[];
-    /** One time round, by the clock. */
+    /** One time round, by the clock. With \`stride\`: how long that took at its own pace. */
     readonly seconds?: number;
-    /** One time round, by the ground covered. */
+    /** One time round, by the ground covered; for \`climb\`, by the height gained. */
     readonly stride?: Length;
     /** Points that stay where they landed while the wearer passes over them: a heel, the ball of a foot. The angles in \`with\` are altered to hold them. Needs \`stride\`. */
     readonly plants?: readonly {
@@ -8640,6 +10576,8 @@ export interface PartAvatarSpec {
       readonly with: readonly string[];
     }[];
   }[];
+  /** How much it leans into a start, back into a stop and into a turn: 0 (the default) to 1. Needs a \`run\` or a \`sprint\`. */
+  readonly lean?: number;
   /** Its hands, so they close round what the wearer holds, such as a wheel: \`at\` is the hollow of the palm and \`back\` a point on the back of the hand, both as drawn, \`with\` the angles of that arm, and \`values\` how the fingers close. */
   readonly holds?: readonly { readonly side: "left" | "right"; readonly body: string; readonly at: SkinPoint; readonly back?: SkinPoint; readonly with: readonly string[]; readonly values?: Readonly<Record<string, number>> }[];
   /** Small movements over whatever else it does, each adding its difference from the part's own values: a breath, a blink, a tail that sways. */
@@ -9336,7 +11274,7 @@ export interface LinkedRef { readonly modelId: string; readonly globalId: string
 export interface Finding { readonly id: string; readonly rule: string; readonly subject?: string; readonly fix?: { readonly tool: string; readonly hint: string }; readonly severity: string; readonly elementIds: readonly string[]; readonly linked?: readonly LinkedRef[]; readonly severityFrom?: "error" | "warning" | "info"; readonly setBy?: readonly ("firm" | "project" | "session")[]; readonly at: { readonly level: string; readonly x_ft: number; readonly y_ft: number; readonly z_ft: number; readonly hasPoint?: boolean }; readonly message: string }
 export interface BimElement { readonly id: string; readonly kind: string; readonly [field: string]: unknown }
 export interface Level extends BimElement { readonly kind: "level"; readonly name: string; readonly elevationMm: number; readonly buildingStory?: boolean }
-export interface ScriptReads { all?: boolean; levels?: boolean; kinds?: string[]; ids?: string[] | "selection"; partTypes?: string[]; fields?: string[]; rows?: string[]; calc?: string[]; footprint?: boolean; linked?: boolean; linkedRevisions?: string[]; pullRequests?: true | string; branchQuestions?: true | string[]; coordination?: boolean; orderedVariants?: { base: VariantPin; order: { id: string; saved: VariantPin }[]; selected: string[] }; compareToBase?: { base: VariantPin; options: { id: string; saved: VariantPin }[]; elementIds: string[]; interfaces?: { id: string; label: string; elementIds: string[] }[]; metrics?: boolean }; optionCopies?: true | string[]; savedVersionGuard?: { version: string | number; previousVersion?: string | number }; linkedPoints?: { xMm: number; yMm: number }[]; pointClouds?: true | string[]; undo?: number | true; issuedAgain?: true; versionDelta?: { from: string; to: string; all?: boolean; system?: string }; asBuiltDifferences?: { from: string; to?: string; elementIds?: string[]; kinds?: string[]; levelIds?: string[] }; stageAt?: { ids: string[]; at: (string | number)[] }; metricsSeries?: { readonly set: MetricSet; readonly milestones: readonly MetricsSeriesMilestoneRef[] }; riskTrend?: { versions: string[]; sources?: RiskSource[]; bucket?: "room" | "level"; levels?: string[]; rooms?: string[]; units?: "imperial" | "metric"; maxBuckets?: number }; sharedOnly?: boolean }
+export interface ScriptReads { all?: boolean; levels?: boolean; kinds?: string[]; ids?: string[] | "selection"; partTypes?: string[]; fields?: string[]; rows?: string[]; calc?: string[]; footprint?: boolean; linked?: boolean; linkedRevisions?: string[]; pullRequests?: true | string; branchStatus?: true | string[]; branchQuestions?: true | string[]; coordination?: boolean; orderedVariants?: { base: VariantPin; order: { id: string; saved: VariantPin }[]; selected: string[] }; compareToBase?: { base: VariantPin; options: { id: string; saved: VariantPin }[]; elementIds: string[]; interfaces?: { id: string; label: string; elementIds: string[] }[]; metrics?: boolean }; optionCopies?: true | string[]; savedVersionGuard?: { version: string | number; previousVersion?: string | number }; linkedPoints?: { xMm: number; yMm: number }[]; pointClouds?: true | string[]; undo?: number | true; issuedAgain?: true; versionDelta?: { from: string; to: string; all?: boolean; system?: string }; asBuiltDifferences?: { from: string; to?: string; elementIds?: string[]; kinds?: string[]; levelIds?: string[] }; stageAt?: { ids: string[]; at: (string | number)[] }; metricsSeries?: { readonly set: MetricSet; readonly milestones: readonly MetricsSeriesMilestoneRef[] }; riskTrend?: { versions: string[]; sources?: RiskSource[]; bucket?: "room" | "level"; levels?: string[]; rooms?: string[]; units?: "imperial" | "metric"; maxBuckets?: number }; sharedOnly?: boolean }
 export interface LinkedPointSample {
   xMm: number; yMm: number;
   status: "hit" | "ambiguous" | "no_hit" | "partial" | "unavailable";
@@ -10108,8 +12046,10 @@ export interface ViewChanges {
   hide?: string[];
   /** A loadPointId from documents.planLabels hides its circle and name in this plan, preserving demand. Supply the whole hidden list. */
   hideElements?: readonly string[];
-  /** Replaces the element ids drawn halftone (greyed) in this view only; [] puts them back in ink. A hidden element stays hidden. */
+  /** Replaces the element ids drawn halftone (greyed) in this view only; [] ends those greys and no others. A hidden element stays hidden. */
   halftoneElements?: readonly string[];
+  /** Replaces the element ids drawn in full ink in this view only, over its discipline, category, group and phase greys and halftoneElements; [] goes back to the normal rules. A hidden element stays hidden. */
+  fullInkElements?: readonly string[];
   /** Replaces the element ids whose seen faces this view hatches (3D views, sections, elevations), so they read in black and white print; [] clears them. A hidden element stays hidden. */
   hatchedElements?: readonly string[];
   /** Saved installed-status filter on this view (#2291): filters elements by recorded status on the date (YYYY-MM-DD) in both drawings and the live editor, and prints monochrome hatches by status unless hatch is false. Pass null to clear. */
@@ -10423,6 +12363,20 @@ export type RacewayProductSpec = {
   readonly radiusMm: number;
   readonly inletStraightMm: number;
   readonly outletStraightMm: number;
+} | {
+  readonly kind: "coupling";
+  readonly lengthMm: number;
+  readonly outerDiameterMm: number;
+  readonly insertionDepthMm: number;
+  readonly couplingStyle?: "set_screw" | "compression" | "threaded" | "solvent_weld";
+} | {
+  readonly kind: "connector";
+  readonly bodyLengthMm: number;
+  readonly bodyDiameterMm: number;
+  readonly threadLengthMm: number;
+  readonly threadDiameterMm: number;
+  readonly insertionDepthMm: number;
+  readonly connectorStyle?: "set_screw" | "compression" | "threaded" | "insulated_throat";
 });
 
 export interface LuminaireSourceEvidenceSpec {
@@ -10475,6 +12429,136 @@ export interface AnnualDaylightStudySpec {
   readonly thresholds?: AnnualDaylightThresholdsSpec;
   readonly gridSpacing?: Measure | number; readonly workplaneHeight?: Measure | number;
 }
+export type HarmonicSystemType = "3ph_4w_wye" | "3ph_3w" | "1ph_2w";
+export type HarmonicLoadPreset = "vfd_6_pulse" | "vfd_12_pulse" | "vfd_18_pulse" | "smps_data_center" | "linear";
+export type VoltageLimitTierId = "lte_1kv" | "gt_1kv_lte_69kv" | "gt_69kv_lte_161kv" | "gt_161kv";
+export type IscIlTierId = "lt_20" | "20_to_50" | "50_to_100" | "100_to_1000" | "gte_1000";
+export type HarmonicBandId = "3_to_10" | "11_to_16" | "17_to_22" | "23_to_34" | "35_to_50" | "gt_50";
+export type KRatingTier = "K-1" | "K-4" | "K-13" | "K-20" | "K-30" | "K-40" | "> K-40";
+export interface CurrentHarmonicEntry {
+  readonly order: number;
+  readonly amps?: number;
+  readonly pct_of_fundamental?: number;
+}
+export interface VoltageHarmonicEntry {
+  readonly order: number;
+  readonly volts?: number;
+  readonly pct_of_fundamental?: number;
+}
+export interface HarmonicDistortionCheckSpec {
+  readonly bus_voltage_v: number;
+  readonly max_demand_load_current_a: number;
+  readonly short_circuit_current_a: number;
+  readonly fundamental_current_a?: number;
+  readonly fundamental_voltage_v?: number;
+  readonly system_type?: HarmonicSystemType;
+  readonly load_preset?: HarmonicLoadPreset;
+  readonly current_harmonics?: readonly CurrentHarmonicEntry[];
+  readonly voltage_harmonics?: readonly VoltageHarmonicEntry[];
+  readonly eddy_current_loss_factor?: number;
+  readonly transformer_kva?: number;
+}
+export interface VoltageDistortionTier {
+  readonly id: VoltageLimitTierId;
+  readonly label: string;
+  readonly individualLimitPct: number;
+  readonly thdLimitPct: number;
+}
+export interface CurrentDistortionTier {
+  readonly id: IscIlTierId;
+  readonly label: string;
+  readonly oddLimitsPct: Readonly<{
+    readonly "3_to_10": number;
+    readonly "11_to_16": number;
+    readonly "17_to_22": number;
+    readonly "23_to_34": number;
+    readonly "35_to_50": number;
+  }>;
+  readonly tddLimitPct: number;
+}
+export interface VoltageHarmonicCheckRow {
+  readonly order: number;
+  readonly volts: number;
+  readonly pctOfFundamental: number;
+  readonly limitPct: number;
+  readonly pass: boolean;
+}
+export interface CurrentHarmonicCheckRow {
+  readonly order: number;
+  readonly parity: "odd" | "even";
+  readonly triplen: boolean;
+  readonly band: HarmonicBandId;
+  readonly amps: number;
+  readonly pctOfFundamental: number;
+  readonly pctOfIl: number;
+  readonly limitPct: number | null;
+  readonly pass: boolean | null;
+}
+export interface HarmonicDistortionResult {
+  readonly busVoltageV: number;
+  readonly busVoltageKv: number;
+  readonly fundamentalVoltageV: number;
+  readonly maxDemandLoadCurrentA: number;
+  readonly shortCircuitCurrentA: number;
+  readonly fundamentalCurrentA: number;
+  readonly fundamentalDefaultedToIl: boolean;
+  readonly systemType: HarmonicSystemType;
+  readonly spectrumSource: "preset" | "explicit";
+  readonly loadPreset: HarmonicLoadPreset | null;
+  readonly voltageTier: VoltageDistortionTier;
+  readonly voltageChecked: boolean;
+  readonly voltageRmsV: number | null;
+  readonly thdVPct: number | null;
+  readonly maxIndividualVoltagePct: number | null;
+  readonly voltageIndividualPass: boolean | null;
+  readonly voltageThdPass: boolean | null;
+  readonly voltageStatus: "pass" | "fail" | "not_checked";
+  readonly voltageHarmonics: readonly VoltageHarmonicCheckRow[];
+  readonly iscIlRatio: number;
+  readonly currentTier: CurrentDistortionTier;
+  readonly currentTable2Applicable: boolean;
+  readonly harmonicCurrentRmsA: number;
+  readonly phaseRmsCurrentA: number;
+  readonly tddPct: number;
+  readonly thdIPct: number;
+  readonly tddPass: boolean | null;
+  readonly currentIndividualPass: boolean | null;
+  readonly failingCurrentHarmonicOrders: readonly number[];
+  readonly currentStatus: "pass" | "fail" | "not_applicable";
+  readonly currentHarmonics: readonly CurrentHarmonicCheckRow[];
+  readonly kFactor: number;
+  readonly harmonicLossFactorFhl: number;
+  readonly recommendedKRating: KRatingTier;
+  readonly eddyCurrentLossFactor: number;
+  readonly iMaxPu: number;
+  readonly transformerRatedKva: number | null;
+  readonly transformerDeratedKva: number | null;
+  readonly loadApparentKva: number;
+  readonly transformerLoadingPctOfDerated: number | null;
+  readonly transformerStatus: "pass" | "fail" | "not_checked";
+  readonly triplenHarmonicRmsA: number;
+  readonly triplenNeutralCurrentA: number | null;
+  readonly neutralToPhasePct: number | null;
+  readonly neutralOversizingRequired: boolean;
+  readonly status: "pass" | "fail";
+  readonly governingLimit: string;
+}
+export interface HarmonicDistortionCheckResult {
+  readonly calc: "electrical.harmonic_distortion_ieee519";
+  readonly status: "pass" | "fail";
+  readonly governingLimit: string;
+  readonly detail: HarmonicDistortionResult;
+  readonly calculation: RunResult;
+}
+export interface HarmonicDistortionBlockSpec extends HarmonicDistortionCheckSpec {
+  readonly mark?: string;
+  readonly title?: string;
+}
+export interface HarmonicDistortionBlockOptions {
+  readonly template: "electrical.harmonic_distortion_ieee519";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number>>;
+}
 export type AnnualDaylightNoteCode = "time_zone_assumed" | "time_zone_from_epw" | "epw_site_mismatch" | "partial_year_weather";
 export interface AnnualDaylightWeatherSummary {
   readonly format: "epw" | "hourly"; readonly source: string; readonly location: string;
@@ -10524,6 +12608,212 @@ export interface AnnualDaylightStudyResult {
   readonly notes: readonly { readonly code: AnnualDaylightNoteCode; readonly message: string }[];
   readonly elapsedMs: number;
 }
+export type GeneratorDuty = "standby" | "prime";
+export type GeneratorFuel = "diesel" | "natural_gas";
+export type GeneratorAspiration = "turbocharged" | "naturally_aspirated";
+export type GeneratorFuelLoadBasis = "operating" | "full_load";
+export type GeneratorGoverningCriterion = "running_kw" | "peak_starting_kw" | "harmonic_kva" | "voltage_dip";
+export type NemaCodeLetter = "A" | "B" | "C" | "D" | "E" | "F" | "G" | "H" | "J" | "K" | "L" | "M" | "N" | "P" | "R" | "S" | "T" | "U" | "V";
+export type MotorStartingMethod = "across_the_line" | "wye_delta" | "autotransformer_65" | "soft_starter" | "vfd";
+export interface GeneratorXdSourcedInput {
+  readonly value: number;
+  readonly source: string;
+}
+export interface GeneratorResistiveLoadSpec {
+  readonly id: string;
+  readonly label: string;
+  readonly load_kind: "resistive_lighting";
+  readonly running_kw: number;
+  readonly running_pf?: number;
+}
+export interface GeneratorGeneralLoadSpec {
+  readonly id: string;
+  readonly label: string;
+  readonly load_kind: "general_kva";
+  readonly running_kw: number;
+  readonly running_pf?: number;
+}
+export interface GeneratorUpsLoadSpec {
+  readonly id: string;
+  readonly label: string;
+  readonly load_kind: "ups_nonlinear";
+  readonly running_kw: number;
+  readonly running_pf?: number;
+  readonly harmonic_oversize_factor?: number;
+}
+export interface GeneratorMotorLoadSpec {
+  readonly id: string;
+  readonly label: string;
+  readonly load_kind: "motor";
+  readonly hp?: number;
+  readonly running_kw?: number;
+  readonly motor_efficiency?: number;
+  readonly running_pf?: number;
+  readonly nema_code_letter?: NemaCodeLetter;
+  readonly lra_kva_per_hp?: number;
+  readonly starting_method?: MotorStartingMethod;
+  readonly starting_kva_multiplier?: number;
+  readonly starting_pf?: number;
+  readonly harmonic_oversize_factor?: number;
+}
+export type GeneratorLoadSpec =
+  | GeneratorResistiveLoadSpec
+  | GeneratorGeneralLoadSpec
+  | GeneratorUpsLoadSpec
+  | GeneratorMotorLoadSpec;
+export interface GeneratorStepSpec {
+  readonly label?: string;
+  readonly loads: readonly GeneratorLoadSpec[];
+}
+export interface GeneratorSizingSpec {
+  readonly voltage_v: number;
+  readonly phases?: 1 | 3;
+  readonly duty?: GeneratorDuty;
+  readonly fuel?: GeneratorFuel;
+  readonly aspiration?: GeneratorAspiration;
+  readonly rated_pf?: number;
+  readonly max_voltage_dip_pct?: number;
+  readonly max_freq_dip_pct?: number;
+  readonly xd_double_prime_pu?: number | GeneratorXdSourcedInput;
+  readonly altitude_ft?: number;
+  readonly ambient_temp_f?: number;
+  readonly spare_capacity_pct?: number;
+  readonly selected_gen_kw?: number;
+  readonly selected_gen_skva?: number;
+  readonly runtime_hours?: number;
+  readonly fuel_load_basis?: GeneratorFuelLoadBasis;
+  readonly tank_unusable_margin_pct?: number;
+  readonly selected_tank_gal?: number;
+  readonly steps: readonly GeneratorStepSpec[];
+}
+export interface GeneratorLoadResult {
+  readonly id: string;
+  readonly label: string;
+  readonly loadKind: "resistive_lighting" | "motor" | "ups_nonlinear" | "general_kva";
+  readonly hp: number | null;
+  readonly runningKw: number;
+  readonly runningKvar: number;
+  readonly runningKva: number;
+  readonly runningPf: number;
+  readonly startingKw: number;
+  readonly startingKvar: number;
+  readonly startingKva: number;
+  readonly startingPf: number;
+  readonly harmonicOversizeFactor: number;
+  readonly harmonicExtraKva: number;
+  readonly nemaCodeLetter: NemaCodeLetter | null;
+  readonly lraKvaPerHp: number | null;
+  readonly startingMethod: MotorStartingMethod | null;
+  readonly startingMultiplier: number | null;
+}
+export interface GeneratorStepResult {
+  readonly stepNumber: number;
+  readonly label: string;
+  readonly loads: readonly GeneratorLoadResult[];
+  readonly stepRunningKw: number;
+  readonly stepRunningKvar: number;
+  readonly cumulativeRunningKw: number;
+  readonly cumulativeRunningKvar: number;
+  readonly cumulativeRunningKva: number;
+  readonly cumulativePf: number;
+  readonly cumulativeThermalKva: number;
+  readonly stepAddedStartKw: number;
+  readonly stepAddedStartKvar: number;
+  readonly stepAddedStartKva: number;
+  readonly stepPeakKw: number;
+  readonly stepPeakKvar: number;
+  readonly stepPeakSkva: number;
+  readonly voltageDipPct: number;
+  readonly voltageDipPass: boolean;
+  readonly estFreqDipPct: number;
+  readonly freqDipPass: boolean;
+}
+export interface GeneratorFuelResult {
+  readonly fuel: GeneratorFuel;
+  readonly runtimeHours: number | null;
+  readonly fuelLoadBasis: GeneratorFuelLoadBasis;
+  readonly operatingLoadKw: number;
+  readonly fullLoadKw: number;
+  readonly operatingFuelRateGph: number | null;
+  readonly fullLoadFuelRateGph: number | null;
+  readonly operatingFuelRateScfh: number | null;
+  readonly fullLoadFuelRateScfh: number | null;
+  readonly requiredUsableFuelGal: number | null;
+  readonly tankUnusableMarginPct: number | null;
+  readonly requiredGrossTankGal: number | null;
+  readonly totalGasVolumeScf: number | null;
+  readonly selectedTankGal: number | null;
+  readonly fuelTankPass: boolean | null;
+}
+export interface GeneratorSizingResult {
+  readonly voltageV: number;
+  readonly phases: 1 | 3;
+  readonly duty: GeneratorDuty;
+  readonly fuel: GeneratorFuel;
+  readonly aspiration: GeneratorAspiration;
+  readonly ratedPf: number;
+  readonly maxVoltageDipPct: number;
+  readonly maxFreqDipPct: number;
+  readonly xdDoublePrimePu: number;
+  readonly xdSource: string;
+  readonly xdDefaulted: boolean;
+  readonly altitudeFt: number;
+  readonly ambientTempF: number;
+  readonly altitudeDeratePct: number;
+  readonly altitudeFactor: number;
+  readonly ambientDeratePct: number;
+  readonly ambientFactor: number;
+  readonly siteDerateFactor: number;
+  readonly spareCapacityPct: number;
+  readonly totalRunningKw: number;
+  readonly totalRunningKvar: number;
+  readonly totalRunningKva: number;
+  readonly overallRunningPf: number;
+  readonly totalThermalKva: number;
+  readonly peakStartingKw: number;
+  readonly peakStepAddedSkva: number;
+  readonly peakTotalSkva: number;
+  readonly requiredSiteKw: number;
+  readonly requiredSiteKva: number;
+  readonly requiredSkva: number;
+  readonly requiredGenKvaForDip: number;
+  readonly requiredNameplateKw: number;
+  readonly requiredNameplateKva: number;
+  readonly governingCriterion: GeneratorGoverningCriterion;
+  readonly runningAmps: number;
+  readonly requiredGenAmps: number;
+  readonly selectedGenKw: number | null;
+  readonly selectedGenNameplateKva: number | null;
+  readonly selectedGenSiteDeratedKw: number | null;
+  readonly selectedGenSiteDeratedKva: number | null;
+  readonly selectedGenEffectiveSkva: number | null;
+  readonly maxVoltageDipActualPct: number;
+  readonly maxFreqDipActualPct: number;
+  readonly kwPass: boolean | null;
+  readonly kvaPass: boolean | null;
+  readonly voltageDipPass: boolean | null;
+  readonly freqDipPass: boolean | null;
+  readonly selectedGenPass: boolean | null;
+  readonly fuelSizing: GeneratorFuelResult;
+  readonly passes: boolean | null;
+  readonly steps: readonly GeneratorStepResult[];
+}
+export interface GeneratorSizingCheckResult {
+  readonly calc: "electrical.generator_sizing";
+  readonly passes: boolean | null;
+  readonly governingCriterion: GeneratorGoverningCriterion;
+  readonly detail: GeneratorSizingResult;
+  readonly calculation: RunResult;
+}
+export interface GeneratorSizingBlockSpec extends GeneratorSizingSpec {
+  readonly mark?: string;
+  readonly title?: string;
+}
+export interface GeneratorSizingBlockOptions {
+  readonly template: "electrical.generator_sizing";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number>>;
+}
 export interface TransformerCandidatesSpec {
   /** The board to feed, or a transformer already placed: its mark or id, or the placed part. */
   readonly panel: string | PlacedPart;
@@ -10563,7 +12853,456 @@ export type TransformerCandidatesResult = { readonly refused: string } | {
 };
 export type TransformerCandidateCheck = "matches" | "differs" | "not_known";
 
+export interface TransformerSizingSpec {
+  readonly kva: number;
+  readonly phases?: 1 | 3;
+  readonly primaryVoltageV: number;
+  readonly secondaryVoltageV: number;
+  readonly protectionMethod?: "primary_only" | "primary_and_secondary";
+  readonly conductorMaterial?: "copper" | "aluminum";
+  readonly insulationTempC?: 60 | 75 | 90;
+  readonly primaryContinuousFactor?: number;
+  readonly primaryConductorSets?: number;
+  readonly secondaryConductorSets?: number;
+  readonly impedancePct?: number;
+  readonly necEdition?: "2020" | "2023";
+}
+export interface TransformerSizingBlockSpec extends TransformerSizingSpec {
+  readonly mark?: string;
+}
+export interface TransformerSizingBlock {
+  readonly template: "electrical.transformer_sizing";
+  readonly options: Readonly<Record<string, string | number | boolean>>;
+}
+export type PowerFactorCapacitorStatus = "PASS" | "FAIL";
+export type PowerFactorDirection = "lagging" | "unity" | "leading";
+export type ShortCircuitSource = "short_circuit_mva" | "available_fault_ka" | "transformer_kva" | "none";
+
+/** Inputs for electrical.powerFactorCapacitor and electrical.powerFactorCapacitorBlock (IEEE Std 1036-2020 & NEC 2023 Art. 460). */
+export interface PowerFactorCapacitorSpec {
+  readonly mark?: string;
+  readonly basis?: string;
+  readonly realPowerKw: number;
+  readonly existingPf: number;
+  readonly targetPf: number;
+  readonly systemVoltageV: number;
+  readonly frequencyHz?: 50 | 60;
+  readonly transformerKva?: number;
+  readonly transformerZPct?: number;
+  readonly shortCircuitMva?: number;
+  readonly availableFaultKa?: number;
+  readonly nonlinearLoadPct?: number;
+  readonly detuningReactorPct?: number;
+  readonly providedKvar?: number;
+}
+
+/** Structured result detail from electrical.power_factor_capacitor. */
+export interface PowerFactorCapacitorDetail {
+  readonly mark: string | null;
+  readonly basis: string | null;
+  readonly status: PowerFactorCapacitorStatus;
+  readonly failedChecks: readonly string[];
+  readonly realPowerKw: number;
+  readonly existingPf: number;
+  readonly targetPf: number;
+  readonly systemVoltageV: number;
+  readonly frequencyHz: 50 | 60;
+  readonly existingReactiveKvar: number;
+  readonly targetReactiveKvar: number;
+  readonly requiredKvar: number;
+  readonly selectionMode: "standard_bank" | "override";
+  readonly selectedKvar: number;
+  readonly remainingReactiveKvar: number;
+  readonly actualPf: number;
+  readonly pfDirection: PowerFactorDirection;
+  readonly isLeading: boolean;
+  readonly targetPfMet: boolean;
+  readonly apparentPowerBeforeKva: number;
+  readonly apparentPowerAfterKva: number;
+  readonly releasedCapacityKva: number;
+  readonly releasedCapacityPct: number;
+  readonly lineCurrentBeforeA: number;
+  readonly lineCurrentAfterA: number;
+  readonly currentReductionA: number;
+  readonly feederLossReductionPct: number;
+  readonly shortCircuitSource: ShortCircuitSource;
+  readonly shortCircuitMva: number | null;
+  readonly transformerKva: number | null;
+  readonly transformerZPct: number;
+  readonly nonlinearLoadPct: number;
+  readonly detuningReactorPct: number;
+  readonly parallelResonanceOrder: number | null;
+  readonly detunedParallelResonanceOrder: number | null;
+  readonly nearestCharacteristicHarmonic: number | null;
+  readonly nearestHarmonicDelta: number | null;
+  readonly nearCharacteristicHarmonic: boolean;
+  readonly detuningRequired: boolean;
+  readonly harmonicResonanceHazard: boolean;
+  readonly seriesTunedOrder: number | null;
+  readonly seriesTunedFrequencyHz: number | null;
+  readonly capacitorVoltageV: number;
+  readonly recommendedCapVoltageV: number;
+  readonly installedCanKvar: number;
+  readonly busVoltageRisePct: number | null;
+  readonly voltageRiseWarning: boolean;
+  readonly ratedCapacitorCurrentA: number;
+  readonly minConductorAmpacityA: number;
+  readonly minOcpdA: number;
+  readonly advisoryMaxOcpdA: number;
+  readonly standardOcpdA: number | null;
+  readonly advisory150OcpdA: number | null;
+  readonly minDisconnectA: number;
+  readonly standardDisconnectA: number | null;
+  readonly dischargeMaxVoltageV: number;
+  readonly dischargeMaxTimeMin: number;
+  readonly dischargeClause: "460.6(A)" | "460.28(A)";
+}
+
+/** Result returned by electrical.powerFactorCapacitor. */
+export interface PowerFactorCapacitorResult {
+  readonly calc: "electrical.power_factor_capacitor";
+  readonly status: PowerFactorCapacitorStatus;
+  readonly detail: PowerFactorCapacitorDetail;
+  readonly calculation: RunResult;
+}
+
+/** Live calculation sheet block payload ready for documents.placeCalcBlock. */
+export interface PowerFactorCapacitorBlock {
+  readonly template: "electrical.power_factor_capacitor";
+  readonly options: Readonly<Record<string, string | number>>;
+}
+
 export type ElectricalSupplyStandard = "north_american" | "iec_400_230";
+export type SolarPvInterconnectionMethod = "120_pct_opposite_end" | "sum_of_breakers" | "supply_side_tap";
+export type SolarPvStatus = "PASS" | "FAIL";
+export type SolarPvInterconnectionStatus = "PASS" | "FAIL" | "NOT_EVALUATED";
+export interface SolarPvSizingSpec {
+  readonly mark?: string;
+  readonly module_pmax_w: number; readonly module_voc_v: number; readonly module_vmp_v: number;
+  readonly module_isc_a: number; readonly module_imp_a: number;
+  readonly voc_temp_coeff_pct_per_c: number; readonly vmp_temp_coeff_pct_per_c?: number;
+  readonly module_max_series_fuse_a?: number;
+  readonly min_ambient_temp_c: number; readonly max_ambient_temp_c: number; readonly cell_temp_rise_c?: number;
+  readonly inverter_max_dc_v: number; readonly mppt_min_v: number; readonly mppt_max_v: number;
+  readonly inverter_ac_kw: number; readonly inverter_ac_voltage_v: number; readonly inverter_phases: 1 | 3;
+  readonly inverter_max_ac_output_a?: number; readonly inverter_count?: number;
+  readonly modules_per_string: number; readonly parallel_strings_per_inverter: number;
+  readonly panel_busbar_rating_a?: number; readonly main_breaker_rating_a?: number;
+  readonly service_rating_a?: number; readonly interconnection_method?: SolarPvInterconnectionMethod;
+}
+export interface SolarPvResult {
+  readonly status: SolarPvStatus; readonly failedChecks: readonly string[]; readonly mark: string | null;
+  readonly vocColdV: number; readonly stringVocMaxV: number; readonly inverterMaxDcV: number; readonly maxModulesPerString: number; readonly stringVocOk: boolean;
+  readonly cellTempHotC: number; readonly vmpHotV: number; readonly stringVmpHotV: number; readonly mpptMinV: number; readonly minModulesPerString: number; readonly stringMpptMinOk: boolean;
+  readonly vmpColdV: number; readonly stringVmpColdV: number; readonly mpptMaxV: number; readonly stringMpptMaxOk: boolean; readonly stringWindowFeasible: boolean;
+  readonly modulesPerString: number; readonly parallelStringsPerInverter: number; readonly inverterCount: number; readonly totalModules: number;
+  readonly dcCapacityKw: number; readonly acCapacityKw: number; readonly dcAcRatio: number;
+  readonly stringMaxCurrentA: number; readonly stringMinAmpacityA: number; readonly stringOcpdA: number | null;
+  readonly stringFusingRequired: boolean; readonly moduleMaxSeriesFuseA: number | null; readonly stringFuseOk: boolean;
+  readonly combinedDcMaxCurrentA: number; readonly combinedDcMinAmpacityA: number; readonly combinedDcOcpdA: number | null;
+  readonly inverterAcOutputA: number; readonly inverterAcMinAmpacityA: number; readonly inverterAcOcpdA: number | null;
+  readonly totalAcOutputA: number; readonly pvAcMinAmpacityA: number; readonly pvAcOcpdA: number | null;
+  readonly interconnectionMethod: SolarPvInterconnectionMethod | null; readonly interconnectionStatus: SolarPvInterconnectionStatus;
+  readonly panelBusbarRatingA: number | null; readonly mainBreakerRatingA: number | null; readonly serviceRatingA: number | null;
+  readonly busbarLimitA: number | null; readonly combinedOcpdA: number | null; readonly maxPvBreakerA: number | null;
+  readonly busbarUtilization: number | null; readonly interconnectionOk: boolean | null;
+}
+export interface SolarPvSizingResult { readonly calc: "electrical.solar_pv_nec690"; readonly status: SolarPvStatus; readonly detail: SolarPvResult; readonly calculation: RunResult }
+export interface SolarPvSizingBlockResult { readonly template: "electrical.solar_pv_nec690"; readonly options: Readonly<Record<string, string | number>> }
+export type EvseServiceVoltage = 208 | 240 | 480;
+export type EvsePhase = 1 | 3;
+export type EvseChargerLevel = "level_2_ac" | "dc_fast";
+export type EvseEmsMode = "none" | "static_setpoint" | "dynamic_load_management";
+export type EvseConduitType = "emt" | "pvc40" | "pvc80";
+export type EvseComplianceStatus = "PASS" | "FAIL";
+export interface EvseEmsNec625Spec {
+  readonly mark?: string;
+  readonly service_voltage_v: EvseServiceVoltage;
+  readonly phase: EvsePhase;
+  readonly level: EvseChargerLevel;
+  readonly charger_count: number;
+  readonly charger_output_amps?: number;
+  readonly charger_power_kw?: number;
+  readonly efficiency_pct?: number;
+  readonly power_factor?: number;
+  readonly power_sharing_ratio?: number;
+  readonly ems_mode?: EvseEmsMode;
+  readonly ems_setpoint_amps?: number;
+  readonly min_guaranteed_amps?: number;
+  readonly existing_service_amps?: number;
+  readonly existing_peak_demand_amps?: number;
+  readonly service_reserve_pct?: number;
+  readonly feeder_length_ft?: number;
+  readonly branch_length_ft?: number;
+  readonly conduit?: EvseConduitType;
+  readonly dwell_hours?: number;
+  readonly ev_efficiency_mi_per_kwh?: number;
+}
+export interface EvseEmsNec625BlockSpec extends EvseEmsNec625Spec { readonly title?: string }
+export interface EvseConductorSelection {
+  readonly sets: number;
+  readonly size: string;
+  readonly label: string;
+  readonly ampacityPerSetA: number;
+  readonly totalAmpacityA: number;
+  readonly egcSize: string;
+  readonly egcLabel: string;
+  readonly ampacityOk: boolean;
+}
+export interface EvseEmsNec625Result {
+  readonly status: EvseComplianceStatus;
+  readonly overallPass: boolean;
+  readonly failedChecks: readonly string[];
+  readonly mark: string | null;
+  readonly serviceVoltageV: EvseServiceVoltage;
+  readonly voltageToGroundV: number;
+  readonly phase: EvsePhase;
+  readonly level: EvseChargerLevel;
+  readonly emsMode: EvseEmsMode;
+  readonly conduit: EvseConduitType;
+  readonly chargerCount: number;
+  readonly powerSharingRatio: number;
+  readonly branchCircuitCount: number;
+  readonly efficiencyPct: number;
+  readonly powerFactor: number;
+  readonly chargerInputAmps: number;
+  readonly chargerNameplateKva: number;
+  readonly chargerNecDemandVa: number;
+  readonly branchMinAmpacityA: number;
+  readonly branchOcpdA: number;
+  readonly branchConductor: EvseConductorSelection;
+  readonly branchVoltageDropV: number;
+  readonly branchVoltageDropPct: number;
+  readonly unmanagedFeederKva: number;
+  readonly unmanagedFeederAmps: number;
+  readonly unmanagedMinAmpacityA: number;
+  readonly unmanagedOcpdA: number;
+  readonly managedFeederKva: number;
+  readonly managedFeederAmps: number;
+  readonly managedMinAmpacityA: number;
+  readonly managedOcpdA: number;
+  readonly feederCapacitySavingsPct: number;
+  readonly feederOcpdSavingsPct: number;
+  readonly feederConductor: EvseConductorSelection;
+  readonly feederVoltageDropV: number;
+  readonly feederVoltageDropPct: number;
+  readonly totalVoltageDropPct: number;
+  readonly existingServiceAmps: number | null;
+  readonly existingPeakDemandAmps: number | null;
+  readonly serviceReservePct: number;
+  readonly usableServiceAmps: number | null;
+  readonly availableEvseAmpacityA: number | null;
+  readonly recommendedEmsSetpointA: number | null;
+  readonly minGuaranteedAmps: number;
+  readonly minAmpsPerCharger: number;
+  readonly effectiveKwPerChargerAtPeak: number;
+  readonly milesPerHourAdded: number;
+  readonly kwhDeliveredInDwell: number;
+  readonly dwellHours: number;
+  readonly evEfficiencyMiPerKwh: number;
+  readonly feederLengthFt: number;
+  readonly branchLengthFt: number;
+  readonly branchOcpdOk: boolean;
+  readonly feederAmpacityOk: boolean;
+  readonly serviceHeadroomOk: boolean | null;
+  readonly j1772MinCurrentOk: boolean;
+  readonly minGuaranteedCurrentOk: boolean;
+  readonly voltageDropOk: boolean;
+  readonly disconnectRequired: boolean;
+  readonly emsRequired: boolean;
+  readonly serviceUpgradeRequired: boolean;
+}
+export interface EvseEmsNec625CheckResult {
+  readonly calc: "electrical.evse_ems_nec625";
+  readonly status: EvseComplianceStatus;
+  readonly detail: EvseEmsNec625Result;
+  readonly calculation: RunResult;
+}
+export interface EvseEmsNec625BlockResult {
+  readonly template: "electrical.evse_ems_nec625";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number | boolean>>;
+}
+export type CableTrayType = "ladder" | "ventilated_trough" | "solid_bottom" | "ventilated_channel";
+export type CableTrayCategory =
+  | "multiconductor_4_0_and_larger"
+  | "multiconductor_smaller_than_4_0"
+  | "control_signal"
+  | "single_conductor_1_0_to_4_0"
+  | "single_conductor_250_to_900_kcmil"
+  | "single_conductor_1000_kcmil_and_larger";
+export type CableVoltageClass = "power_600v" | "mv_over_2000v" | "control_signal";
+export type NemaLoadClass =
+  | "8A" | "8B" | "8C"
+  | "12A" | "12B" | "12C"
+  | "16A" | "16B" | "16C"
+  | "20A" | "20B" | "20C";
+export interface CableTrayCableEntrySpec {
+  readonly label: string;
+  readonly cable_category: CableTrayCategory;
+  readonly count: number;
+  readonly outer_diameter_in?: number;
+  readonly cross_section_in2?: number;
+  readonly weight_lb_per_ft: number;
+  readonly voltage_class?: CableVoltageClass;
+}
+export interface CableTrayNec392Spec {
+  readonly mark?: string;
+  readonly tray_type: CableTrayType;
+  readonly tray_width_in?: number;
+  readonly tray_depth_in?: number;
+  readonly covered_unventilated?: boolean;
+  readonly maintained_spacing?: boolean;
+  readonly barrier_installed?: boolean;
+  readonly future_spare_pct?: number;
+  readonly support_span_ft?: number;
+  readonly specified_nema_load_class?: NemaLoadClass;
+  readonly cables: readonly CableTrayCableEntrySpec[];
+}
+export interface CableTrayCableOutput {
+  readonly label: string;
+  readonly cableCategory: CableTrayCategory;
+  readonly categoryLabel: string;
+  readonly voltageClass: CableVoltageClass;
+  readonly count: number;
+  readonly outerDiameterIn: number;
+  readonly areaPerCableIn2: number;
+  readonly totalDiameterIn: number;
+  readonly totalAreaIn2: number;
+  readonly weightPerCableLbPerFt: number;
+  readonly totalWeightLbPerFt: number;
+}
+export interface CableTrayFillOutput {
+  readonly trayWidthIn: number;
+  readonly ruleId: string;
+  readonly ruleLabel: string;
+  readonly ruleClause: string;
+  readonly formulaSummary: string;
+  readonly trayTypePermitted: boolean;
+  readonly sumLargeDiametersIn: number;
+  readonly allowableDiameterLimitIn: number | null;
+  readonly sumSmallAreaIn2: number;
+  readonly totalCableAreaIn2: number;
+  readonly allowableAreaIn2: number | null;
+  readonly remainingAllowableAreaIn2: number | null;
+  readonly effectiveCombinedAreaIn2: number | null;
+  readonly diameterDeductionFactor: number | null;
+  readonly diameterFillRatio: number;
+  readonly areaFillRatio: number;
+  readonly fillRatio: number;
+  readonly fillUtilizationPct: number;
+  readonly spareCapacityPct: number;
+  readonly fillOk: boolean;
+  readonly spareCapacityOk: boolean;
+}
+export interface CableTrayAmpacityOutput {
+  readonly baseFactor: number;
+  readonly coverDeratingFactor: number;
+  readonly adjustmentFactor: number;
+  readonly coveredUnventilated: boolean;
+  readonly maintainedSpacing: boolean;
+  readonly basis: string;
+  readonly clause: string;
+}
+export interface CableTrayVoltageSeparationOutput {
+  readonly voltageClassesPresent: readonly CableVoltageClass[];
+  readonly barrierRequired: boolean;
+  readonly barrierInstalled: boolean | null;
+  readonly voltageSeparationOk: boolean;
+  readonly advisory: string;
+  readonly clause: string;
+}
+export interface CableTrayStructuralOutput {
+  readonly supportSpanFt: number;
+  readonly totalCableWeightLbPerFt: number;
+  readonly requiredSpanClassFt: number | null;
+  readonly requiredNemaLoadClass: NemaLoadClass | null;
+  readonly requiredWorkingLoadLbPerFt: number | null;
+  readonly requiredDestructionLoadLbPerFt: number | null;
+  readonly specifiedNemaLoadClass: NemaLoadClass | null;
+  readonly specifiedWorkingLoadLbPerFt: number | null;
+  readonly safetyFactor: number;
+  readonly loadUtilizationPct: number | null;
+  readonly structuralLoadOk: boolean;
+  readonly advisory: string;
+}
+export interface CableTrayNec392Result {
+  readonly runKey: string;
+  readonly status: "PASS" | "FAIL";
+  readonly mark: string | null;
+  readonly trayType: CableTrayType;
+  readonly trayTypeLabel: string;
+  readonly trayWidthIn: number;
+  readonly trayWidthAutoSized: boolean;
+  readonly trayDepthIn: number;
+  readonly effectiveDepthIn: number;
+  readonly futureSparePct: number;
+  readonly totalCableCount: number;
+  readonly recommendedTrayWidthIn: number | null;
+  readonly fillUtilizationPct: number;
+  readonly spareCapacityPct: number;
+  readonly ampacityAdjustmentFactor: number;
+  readonly totalCableWeightLbPerFt: number;
+  readonly requiredNemaLoadClass: NemaLoadClass | null;
+  readonly barrierRequired: boolean;
+  readonly compliance: {
+    readonly fillOk: boolean;
+    readonly spareCapacityOk: boolean;
+    readonly voltageSeparationOk: boolean;
+    readonly structuralLoadOk: boolean;
+    readonly overallPass: boolean;
+  };
+  readonly cables: readonly CableTrayCableOutput[];
+  readonly fill: CableTrayFillOutput;
+  readonly ampacity: CableTrayAmpacityOutput;
+  readonly voltageSeparation: CableTrayVoltageSeparationOutput;
+  readonly structural: CableTrayStructuralOutput;
+  readonly warnings: readonly string[];
+  readonly assumptions: readonly string[];
+}
+export interface CableTrayNec392BlockSpec {
+  readonly sheet: string;
+  readonly at: { readonly x: Measure; readonly y: Measure };
+  readonly inputs: CableTrayNec392Spec;
+  readonly title?: string;
+  readonly mark?: string;
+  readonly id?: string;
+  readonly textSize?: Measure;
+}
+export interface CableTrayNec392BlockResult {
+  readonly itemId: string;
+  readonly template: "electrical.cable_tray_nec392";
+  readonly options: Readonly<Record<string, string>>;
+  readonly result: CableTrayNec392Result;
+}
+export type ElectricalSelectiveSystemClass = "emergency_700" | "standby_701" | "cops_708" | "healthcare_517" | "general_industrial";
+export type ElectricalSelectiveDeviceType = "fuse_class_j" | "fuse_class_rk1" | "fuse_class_l" | "fuse_class_rk5" | "mccb_thermal_magnetic" | "mccb_electronic_lsig" | "iccb_power_breaker";
+export interface ElectricalSelectiveCoordinationSpec {
+  readonly systemClass: ElectricalSelectiveSystemClass;
+  readonly availableFaultKa: number;
+  readonly systemVoltageV?: number;
+  readonly upstreamDeviceType: ElectricalSelectiveDeviceType;
+  readonly upstreamRatingA: number;
+  readonly downstreamDeviceType: ElectricalSelectiveDeviceType;
+  readonly downstreamRatingA: number;
+  readonly upstreamInstantaneousEnabled?: boolean;
+  readonly upstreamInstantaneousPickupMult?: number;
+  readonly upstreamShortTimePickupMult?: number;
+  readonly upstreamShortTimeDelayS?: number;
+  readonly downstreamInstantaneousPickupMult?: number;
+  readonly downstreamClearingTimeS?: number;
+  readonly requiredCtiS?: number;
+  readonly targetCoordinationTimeS?: number;
+  readonly upstreamMark?: string;
+  readonly downstreamMark?: string;
+  readonly mark?: string;
+  readonly basis?: string;
+}
+export type ElectricalSelectiveCoordinationBlockSpec = ElectricalSelectiveCoordinationSpec;
+export interface ElectricalSelectiveCoordinationBlock {
+  readonly template: "electrical.selective_coordination";
+  readonly options: Readonly<Record<string, string | number | boolean>>;
+}
 export interface RadianceExportSpec {
   skyModel?: DaylightSkyModel; sunAzimuthDeg?: number; sunElevationDeg?: number;
   includeLuminaires?: boolean; gridSpacing?: Measure | number; workplaneHeight?: Measure | number;
@@ -11265,6 +14004,8 @@ export interface VerificationCoverageReport {
   readonly by_rule: Readonly<Record<string, VerificationRuleCoverageCounts>>;
   readonly items: readonly VerificationCoverageItem[];
   readonly disabled_rules?: readonly string[];
+  /** Rules named in onlyRules that have no coverage, so nothing here verifies them: how many, and the first ten ids. */
+  readonly uncovered_rules?: { readonly count: number; readonly rules: readonly string[] };
   readonly partial?: boolean;
   readonly note?: string;
 }
@@ -11772,6 +14513,8 @@ export interface RunSpacingFinding { readonly kind: RunSpacingFindingKind; reado
 export interface RunSupportSpacing {
   readonly segmentId: string;
   readonly segmentLengthMm: number;
+  /** All placed supports on this named run were outside the filter. Its spacing could not be checked. */
+  readonly supportsFilteredOut?: true;
   readonly supportCount: number;
   readonly supports: readonly RunSupportStation[];
   readonly gaps: readonly RunSupportGap[];
@@ -11791,6 +14534,8 @@ export interface AnchorPointSet {
   readonly beamZoneMm: number;
   readonly minSlabCoverMm: number;
   readonly runSpacing: readonly RunSupportSpacing[];
+  /** With maxSpacing or maxEndDistance: runs with no supports at all, not named in maxSpacingByRun. Up to ten ids, longest first. */
+  readonly runsNotChecked?: { readonly count: number; readonly runIds: readonly string[] };
 }
 /** routes.placeAnchorPoints: the support whose holes a live block lists, the sheet and the block's top-left corner (paper mm), and optionally a floor or ceiling plan view that rings them too. */
 export interface PlaceAnchorPointsSpec extends Pick<AnchorPointsOptions, "edgeZone" | "beamZone" | "minSlabCover"> { readonly support: string; readonly sheet: string; readonly at: { readonly x: Measure; readonly y: Measure }; readonly view?: string; readonly title?: string; readonly textSize?: Measure; readonly id?: string; }
@@ -12211,7 +14956,7 @@ export interface ClashCheckSpec {
   /** Optional shared ValueBasis provenance for session-overridden rule parameters, keyed by rule id then parameter name. */
   readonly ruleParamBasis?: Readonly<Record<string, Readonly<Record<string, ValueBasisInput>>>>;
 }
-/** checks.doorClearance: screen beams, services and components against door landings, swings and rolling door approaches. Include beam in reads.kinds for framing. */
+/** checks.doorClearance: screen beams, services and components against door landings, swings and rolling door approaches. A 60 in. equipment approach warning is separate from the landing. Explicit landingDepth replaces both depths. Include beam in reads.kinds for framing. */
 export interface DoorClearanceSpec {
   /** Default: the stored rule setting, else the building code and whole-building occupancy the model records, else IBC 1010.1.5, called assumed in each finding. "IRC R311.3" (36 in. landing, exterior doors) or "IBC 1010.1.5" (44 in. under the 2021 code). "IBC 1010.1.5 Exception" (36 in.) is its exception for Groups R-3 and U and within individual R-2 units. "IBC 1010.1.6" (44 in.) is the earlier section number. */
   readonly codeBasis?: "IRC R311.3" | "IBC 1010.1.5" | "IBC 1010.1.5 Exception" | "IBC 1010.1.6";
@@ -13299,14 +16044,72 @@ export interface LoadHandoverInput {
 export type LoadedHandoverCheck =
   | { readonly accepted: true; readonly verdict: "met" | "short" | "not_proven"; readonly stop: string | null }
   | { readonly accepted: false; readonly reason: string | null };
+/** The lowest and the highest it can be. */
+export type MeasureRange = readonly [low: Measure, high: Measure];
+/** A place in the part's own frame, each way a range. z is above the part's own origin. */
+export interface PlaceRange { x: MeasureRange; y: MeasureRange; z: MeasureRange }
+export interface WheelLoadSpec {
+  /** A placed part with wheels that turn, or its id. */
+  part: string | { readonly id: string };
+  /** Every wheel that stands on the ground, by the id of its piece in the part's model. */
+  axles: readonly { id: string; wheels: readonly string[] }[];
+  /** All of it, load and driver included: a mass (kg, lb) or a force (kN, lbf). */
+  weight: MeasureRange;
+  /** Its center of mass, load included. */
+  center: PlaceRange;
+  /** Flat ground the wheels stand on. grade rises ahead and crossSlope rises to the left, both rise over run in plan. */
+  ground: "level" | { grade: Measure; crossSlope: Measure };
+  /**
+   * Wheels one linkage makes share alike: both on one side of a tandem, or both on an axle that pivots at its middle.
+   * Only on level ground with no pull. On a slope or under a pull the tires push along the ground below the pivot, and
+   * that loads one wheel more than the other, so this is refused. Leave it out there and the loads still hold. tips then
+   * covers the whole vehicle going over its outside wheels, not the body leaning over on a pivot.
+   */
+  balanced?: readonly (readonly string[])[];
+  /** A steady pull straight back along the ground at this place, and a push down square to it. A negative pull shoves from behind. */
+  drawbar?: { pull: MeasureRange; down: MeasureRange; at: PlaceRange };
+  /** Each wheel's load over how far it sinks, tire and spring together, and how far any contact may be off one flat plane. It takes the frame as stiff: one that twists shares differently. */
+  springs?: { rates: Readonly<Record<string, MeasureRange>>; offFlat: Measure };
+  /** The most, or the least, an axle or a wheel should carry. */
+  limits?: readonly ({ axle: string; max?: Measure; min?: Measure } | { wheel: string; max?: Measure; min?: Measure })[];
+}
+/** load is null when it tips in every case, or no case was found where it stands. When it only may tip, load covers the cases where it stands. */
+export interface WheelLoadInfo { id: string; load: MeasureRange | null; mayLift: boolean }
+export interface WheelLoadReport {
+  partId: string;
+  /** met: it never tips and every limit holds in every case. short: in every case it tips or breaks a limit. */
+  verdict: "met" | "short" | "not_proven";
+  /** What settled each wheel's share: balance alone, balance and spring rates, or nothing, so each wheel has a range. */
+  sharing: "statics" | "springs" | "range";
+  tips: "no" | "maybe" | "yes";
+  tipping: readonly { readonly over: readonly string[]; readonly lifts: readonly string[]; readonly sure: boolean }[];
+  limits: readonly { readonly on: "axle" | "wheel"; readonly id: string; readonly verdict: "met" | "short" | "not_proven" }[];
+  reasons: readonly string[];
+  /** Which way is ahead in the part's own frame, counterclockwise from +x. */
+  forwardDeg: number;
+  wheels: readonly (WheelLoadInfo & { axle: string; at: { x: Measure; y: Measure }; radius: Measure })[];
+  axles: readonly WheelLoadInfo[];
+  total: MeasureRange;
+}
+type TrailerHitchVerdict = "within_declared_limit" | "outside_declared_limit" | "not_proven";
 export interface TrailerHitchInput {
+  /** Hitch to axle, or to the front axle when there is a second joint. */
   readonly trailerAxleDistanceM: number;
+  /** Towing axle to hitch: positive behind the axle, negative ahead. Left out, the hitch is over the axle. */
+  readonly hitchSetBackM?: number | undefined;
   readonly initialAngleRad: readonly [number, number];
   readonly limitRad: number;
+  /** A front axle that steers with its tongue. axleDistanceM runs from its pivot to the rear axle. */
+  readonly secondJoint?: { readonly axleDistanceM: number; readonly initialAngleRad: readonly [number, number]; readonly limitRad: number } | undefined;
   readonly segments: readonly { readonly signedLengthM: number; readonly curvaturePerM: number }[];
 }
 export type TrailerHitchCheck =
-  | { readonly status: "accepted"; readonly verdict: "within_declared_limit" | "outside_declared_limit" | "not_proven"; readonly endRad: readonly [number, number]; readonly rangeRad: readonly [number, number] }
+  | {
+    readonly status: "accepted"; readonly verdict: TrailerHitchVerdict; readonly endRad: readonly [number, number]; readonly rangeRad: readonly [number, number];
+    readonly hitchVerdict?: TrailerHitchVerdict;
+    readonly secondJoint?: { readonly verdict: TrailerHitchVerdict; readonly endRad: readonly [number, number]; readonly rangeRad: readonly [number, number] };
+    readonly reason?: string;
+  }
   | { readonly status: "rejected"; readonly reason: string };
 type TierRange = readonly [number, number];
 type TierPoint = readonly [number, number, number];
@@ -13371,7 +16174,8 @@ export interface JointPathAnswer extends Pick<MoveAnswer, "state" | "coverage" |
   leaves: number;
 }
 /** Angles are in degrees. Each bracket runs between a pose proven free and one that touches, at most 0.001 apart. */
-export interface TurnMoveAnswer extends Pick<MoveAnswer, "state" | "coverage" | "basis" | "unresolved"> {
+export interface TurnMoveAnswer extends Pick<MoveAnswer, "coverage" | "basis" | "unresolved"> {
+  state: Exclude<MoveAnswer["state"], "seated">;
   kind: "turn"; contacts: {partId:string;obstacleId:string;atDeg:number;overlapMm:number;loDeg:number;hiDeg:number;widthDeg:number}[];
   /** Null even when contacts exist if an earlier obstacle wasn't resolved. */
   firstContactDeg: {loDeg:number;hiDeg:number;widthDeg:number} | null;
@@ -13381,20 +16185,24 @@ export interface TurnMoveAnswer extends Pick<MoveAnswer, "state" | "coverage" | 
   minimumClearance: {lowerMm:number;upperMm:number|null;atDeg:number|null;obstacleId:string|null} | null;
 }
 /** One step of a sequence. "by" counts from where the steps before it left the part: a length to slide, an angle to turn. */
+/** \`gone\`: ids of what has been taken away before this step starts, and stays away. How it left isn't checked. */
 export type MoveStepSpec =
-  | { kind: "slide"; partId: string; localAxis: readonly [number,number,number]; by: Measure; restsOn?: readonly string[] }
-  | { kind: "turn"; partId: string; localAxis: readonly [number,number,number]; localPivot?: readonly [Measure,Measure,Measure]; by: Measure; restsOn?: readonly string[] };
+  | { kind: "slide"; partId: string; localAxis: readonly [number,number,number]; by: Measure; restsOn?: readonly string[]; gone?: readonly string[] }
+  | { kind: "turn"; partId: string; localAxis: readonly [number,number,number]; localPivot?: readonly [Measure,Measure,Measure]; by: Measure; restsOn?: readonly string[]; gone?: readonly string[] };
 export interface MoveSequenceSpec { kind: "sequence"; steps: readonly MoveStepSpec[] }
 export interface MoveSequenceAnswer extends Pick<MoveAnswer, "state" | "basis"> {
   kind: "sequence";
-  /** Which step is blocked, and the first that isn't clear. Both count from 0. */
+  /** Which step is blocked, and the first that is neither clear nor seated. Both count from 0. */
   blockedAt: number | null; firstNotClear: number | null;
-  /** In order. Null: not asked, because an earlier step is blocked or has no readable end. */
+  /** In order. Null: not asked, because an earlier step is blocked, has no readable end or was refused. */
   steps: readonly (MoveAnswer | TurnMoveAnswer | null)[];
 }
 /** Straight travel reports touching as contact (\`basis.contact: "closed"\`, \`toleranceMm: 0\`) and excludes a limiting contact/uncertainty endpoint (\`prefix.includesLimit: false\`), whereas separated clear travel has \`prefix.includesLimit: true\`. Unlike \`checks.uses\`, which measures intrusion and does not block flush touching. */
 export interface MoveAnswer {
-  state: "clear" | "blocked" | "not-proven"; firstContactMm:number|null; clearBeforeMm:number;
+  /** seated: clear all the way, and at the very end it touches what restsOn names, and nothing else. Only a slide can be. */
+  state: "clear" | "seated" | "blocked" | "not-proven"; firstContactMm:number|null; clearBeforeMm:number;
+  /** Only when seated: the supports it is proven to touch there. */
+  seatedOn?: readonly string[];
   contacts: {obstacleId:string;enterMm:number;exitMm:number}[]; unresolved:string[];
   /** One row for each unbroken span in which an obstacle might be met. */
   unresolvedEvidence: readonly {obstacleId:string;reason:string;earliestPossibleMm:number;possibleSpanMm:readonly [number,number]|null}[];
@@ -13403,6 +16211,16 @@ export interface MoveAnswer {
   coverage: {id:string;grade:"exact"|"outer"|"unknown"|"reference";reason:string}[];
   basis: {modelId:string;revision:number;moveKey:string;geometryKey:string;contact:"closed";toleranceMm:0};
 }
+/** Read-only candidate for one free placed part; no delivery route or edit. */
+export interface PlacedPartFitSpec {
+  readonly partId: string; readonly at: { readonly x: Measure; readonly y: Measure };
+  readonly rotation: Measure; readonly height: Measure; readonly restsOn?: readonly string[];
+}
+export type PartPlacementAnswer =
+  | { readonly state: "not-proven"; readonly reason: string }
+  | { readonly state: MoveAnswer["state"]; readonly staticOnly: true;
+      readonly candidate: { id: string; typeId: string; levelId: string; position: { x: number; y: number }; offsetMm: number; rotationDeg: number; values: Readonly<Record<string, number | string | boolean>> };
+      readonly check: MoveAnswer };
 /** One thing people can use on a placed part, or one of its clear spaces, to be tried where the part stands. */
 export type CordBand = readonly [number, number];
 export type CordTriple = readonly [number, number, number];
@@ -13700,6 +16518,8 @@ export interface GroupedLintReport {
 }
 export type RiskSource = "clashes" | "questions:open" | "ruleset:default" | "ruleset:coordination" | "ruleset:documents" | "ruleset:issue" | "ruleset:constructability";
 export interface RiskReportSpec {
+  /** Rank all locations before applying maxBuckets. Defaults to count. */
+  readonly orderBy?: "count" | "density";
   /** Default ["clashes", "questions:open"]. "clashes" is the coordination check; "ruleset:<name>" one lint rule set. */
   readonly sources?: readonly RiskSource[];
   /** "room" (default: the room or space a finding is in, else its level) or "level". */
@@ -13750,13 +16570,14 @@ export interface RiskBucket {
   readonly changedIds?: readonly string[];
 }
 export interface RiskReport {
+  readonly orderBy?: "count" | "density";
   readonly bucket: "room" | "level";
   readonly units: "imperial" | "metric";
   readonly areaUnit: "sf" | "m²";
   readonly densityPer: "1,000 sf" | "100 m²";
   readonly sources: readonly RiskSource[];
   readonly totals: Readonly<Record<string, number>>;
-  /** Most findings first: a sort, not a score. */
+  /** Most findings first by default. Density ranks measurable locations first. */
   readonly buckets: readonly RiskBucket[];
   /** All locations with changes, including those below the ranked summary cutoff. Level-only changes have no room box. */
   readonly changeLocations?: readonly Pick<RiskBucket, "key" | "levelId" | "levelName" | "roomId" | "roomNumber" | "changedBoundsMm">[];
@@ -16065,10 +18886,12 @@ export interface UnderlayOpeningImpactReport {
     readonly removedExample?: UnderlayLineworkComparison["removed"][number];
   }[];
 }
-export type PdfMarkupStyle = "highlight" | "rect" | "arrow";
+export type PdfMarkupStyle = "highlight" | "rect" | "cloud" | "arrow" | "leader";
 export type PdfMarkupEvidence = DocumentEvidenceAnchor & { readonly locator: { readonly kind: "pdf_page"; readonly page: number; readonly region: EvidenceRegion } };
 export interface PdfMarkupSpec {
   readonly elementIds: readonly string[]; readonly note: string; readonly style: PdfMarkupStyle; readonly evidence: DocumentEvidenceAnchor;
+  /** Page fractions from the top left. An arrow's tail and tip, or a leader's text end and then 1 to 19 arrowheads. The region follows from them. */
+  readonly points?: readonly Vec2[];
 }
 export interface PdfMarkup extends PdfMarkupSpec {
   readonly id: string; readonly version: number; readonly status: "open" | "answered" | "assumed" | "withdrawn" | "declined" | "not_in_scope";
@@ -16193,6 +19016,19 @@ export interface CommentMarkupSpec {
   readonly color?: string; readonly widthMm?: number; readonly author?: string; readonly status?: MarkupStatus;
   readonly revision?: MarkupRevisionSpec; readonly revisionStatus?: MarkupRevisionStatus;
 }
+/** The runs to label: straight pieces, a run this script drew, or the connected run holding one piece. Give one of the three. */
+export interface LineCodeSpec {
+  readonly segments?: readonly string[]; readonly handle?: RouteHandle; readonly run?: string;
+  /** Up to 12 characters. null: the system's code again. "": print none. */
+  readonly lineCode: string | null;
+}
+export interface LineCodeReadout {
+  /** What drawings print, or null for no code. */
+  readonly printed: string | null;
+  /** The piece's own code: null when it has none, "" when it prints none. */
+  readonly own: string | null;
+  readonly systemCode: string | null; readonly systemId: string; readonly systemName: string; readonly systemKind: string;
+}
 /** What routes.legalAngles needs: the run's domain, and its system and size when known. */
 export interface RunAngleConstraintsInput {
   readonly domain: Extract<EditCommand, { type: "route_run" }>["domain"]; readonly systemKind?: string; readonly size?: RunSize;
@@ -16276,13 +19112,18 @@ export interface ViewSettingsReport {
   };
   readonly detailLevel: DetailLevel | null; readonly visualStyle: "wireframe" | "hidden_line" | "shaded" | "shaded_edges" | "realistic" | null; readonly surfaceColors: "material" | "gray"; readonly cutFill: "solid" | "material"; readonly embeddedBeyond: boolean;
   readonly offsetStackedRuns: boolean; readonly stackedRunSpacingMm: number; readonly stackedRunCallout: boolean;
-  readonly hiddenCategories: readonly ViewCategory[]; readonly hiddenElementIds: readonly string[]; readonly halftoneElementIds: readonly string[]; readonly hatchedElementIds: readonly string[];
+  readonly hiddenCategories: readonly ViewCategory[]; readonly hiddenElementIds: readonly string[]; readonly halftoneElementIds: readonly string[]; readonly fullInkElementIds: readonly string[]; readonly hatchedElementIds: readonly string[];
   readonly installStatusFilter: ViewInstallStatusFilter | null;
   readonly categoryOverrides: Readonly<Record<string, ViewCategoryOverride>>;
 }
 export interface StandardNoteSetSummary {
   readonly id: string; readonly discipline: "electrical" | "mechanical" | "plumbing" | "fire_protection" | "architecture" | "structure" | "civil";
   readonly title: string; readonly codeBasis: string; readonly noteCount: number; readonly firstNote: string;
+}
+/** What decides an element's tone in a view (documents.elementInk). A null tone with rule "hidden": the view doesn't show it. */
+export interface ElementInk {
+  readonly tone: "ink" | "halftone" | null;
+  readonly rule: "full_ink" | "halftone_elements" | "group_or_phase" | "install_status" | "category" | "discipline" | "default" | "hidden";
 }
 /** excludeNumbers: 1-based numbers of the set's notes to leave out. */
 export interface FormatStandardNoteOptions { readonly title?: string; readonly extraNotes?: readonly string[]; readonly excludeNumbers?: readonly number[] }
@@ -16533,12 +19374,221 @@ export interface LoadScenariosResult {
   readonly reviewedModel: { readonly id: string; readonly revision: number };
 }
 export interface PlaceLoadScenariosOptions { readonly id?: string; readonly title?: string; readonly textSize?: Measure }
+export type NemaMotorCodeLetter =
+  | "A"
+  | "B"
+  | "C"
+  | "D"
+  | "E"
+  | "F"
+  | "G"
+  | "H"
+  | "J"
+  | "K"
+  | "L"
+  | "M"
+  | "N"
+  | "P"
+  | "R"
+  | "S"
+  | "T"
+  | "U"
+  | "V";
+export type MotorStarterType =
+  | "dol"
+  | "part_winding"
+  | "autotransformer_80"
+  | "autotransformer_65"
+  | "soft_starter"
+  | "wye_delta"
+  | "autotransformer_50"
+  | "vfd";
+export interface MotorStartingVdSpec {
+  readonly motor_hp: number;
+  readonly system_voltage_v: number;
+  readonly nema_code_letter?: NemaMotorCodeLetter;
+  readonly motor_fla_a?: number;
+  readonly lra_multiplier?: number;
+  readonly locked_rotor_amps?: number;
+  readonly starting_pf?: number;
+  readonly starter_type?: MotorStarterType;
+  readonly current_limit_pct?: number;
+  readonly vfd_current_factor?: number;
+  readonly transformer_kva: number;
+  readonly transformer_z_pct?: number;
+  readonly transformer_xr_ratio?: number;
+  readonly utility_fault_mva?: number;
+  readonly utility_xr_ratio?: number;
+  readonly pre_existing_load_kva?: number;
+  readonly pre_existing_load_pf?: number;
+  readonly feeder_length_ft?: number;
+  readonly feeder_r_ohm_per_kft?: number;
+  readonly feeder_x_ohm_per_kft?: number;
+  readonly parallel_sets?: number;
+  readonly shared_lighting_bus?: boolean;
+  readonly max_bus_dip_pct?: number;
+  readonly max_terminal_dip_pct?: number;
+  readonly min_starting_torque_ratio?: number;
+  readonly motor_label?: string;
+}
+export interface MotorStartingImpedanceSummary {
+  readonly rOhm: number;
+  readonly xOhm: number;
+  readonly zOhm: number;
+}
+export interface MotorStarterComparisonRow {
+  readonly starterType: MotorStarterType;
+  readonly label: string;
+  readonly lineCurrentFactor: number;
+  readonly torqueFactor: number;
+  readonly startingPf: number;
+  readonly startingKvaRated: number;
+  readonly startingCurrentRatedA: number;
+  readonly actualStartingCurrentA: number;
+  readonly startingKvaActual: number;
+  readonly busVoltagePu: number;
+  readonly busVoltageDipPct: number;
+  readonly incrementalBusDipPct: number;
+  readonly terminalVoltagePu: number;
+  readonly terminalVoltagePct: number;
+  readonly terminalVoltageDipPct: number;
+  readonly effectiveTorqueRatio: number;
+  readonly kvaBaseBusDipPct: number;
+  readonly busDipPass: boolean;
+  readonly terminalDipPass: boolean;
+  readonly torquePass: boolean;
+  readonly status: "PASS" | "FAIL";
+}
+export interface MotorStartingVdResult {
+  readonly runKey: string;
+  readonly status: "PASS" | "FAIL";
+  readonly motorFlaA: number;
+  readonly lockedRotorKva: number;
+  readonly lockedRotorAmps: number;
+  readonly lraToFlaRatio: number;
+  readonly starterType: MotorStarterType;
+  readonly startingKvaRated: number;
+  readonly startingCurrentRatedA: number;
+  readonly actualStartingCurrentA: number;
+  readonly busVoltageDipPct: number;
+  readonly incrementalBusDipPct: number;
+  readonly terminalVoltageDipPct: number;
+  readonly terminalVoltagePct: number;
+  readonly effectiveTorqueRatio: number;
+  readonly kvaBaseBusDipPct: number;
+  readonly recommendedStarter: MotorStarterType | null;
+  readonly limits: {
+    readonly sharedLightingBus: boolean;
+    readonly maxBusDipPct: number;
+    readonly maxTerminalDipPct: number;
+    readonly minTerminalVoltagePct: number;
+    readonly minStartingTorqueRatio: number | null;
+  };
+  readonly impedances: {
+    readonly utility: MotorStartingImpedanceSummary;
+    readonly transformer: MotorStartingImpedanceSummary;
+    readonly sourceTotal: MotorStartingImpedanceSummary;
+    readonly feeder: MotorStartingImpedanceSummary;
+    readonly motorStarting: MotorStartingImpedanceSummary;
+    readonly transformerScKva: number;
+    readonly preExistingLoadKva: number;
+    readonly preStartBusVoltagePu: number;
+  };
+  readonly starterComparison: readonly MotorStarterComparisonRow[];
+  readonly warnings: readonly string[];
+  readonly assumptions: readonly string[];
+}
+export interface MotorStartingVdBlockSpec {
+  readonly sheet: string;
+  readonly at: { readonly x: Measure; readonly y: Measure };
+  readonly inputs: MotorStartingVdSpec;
+  readonly title?: string;
+  readonly mark?: string;
+  readonly id?: string;
+  readonly textSize?: Measure;
+}
+export interface MotorStartingVdBlockResult {
+  readonly itemId: string;
+  readonly template: "electrical.motor_starting_vd";
+  readonly options: Readonly<Record<string, string>>;
+  readonly result: MotorStartingVdResult;
+}
 export interface RecordLoadScenarioDraftOptions {
   readonly decidedBy: string;
   readonly determinationId?: string;
   readonly publicNote?: string;
   readonly privateNote?: string;
   readonly confidence?: "high" | "medium" | "low";
+}
+
+export type LightningLocationClass = "surrounded_taller" | "surrounded_equal" | "isolated" | "hilltop";
+export type LightningConstructionClass =
+  | "steel_frame_metal_roof"
+  | "reinforced_concrete"
+  | "masonry_combustible_roof"
+  | "wood_frame_metal_roof"
+  | "wood_frame_combustible_roof";
+export type LightningContentsClass =
+  | "low_value_nonflammable"
+  | "standard"
+  | "high_value_combustible"
+  | "exceptional_or_hazardous";
+export type LightningOccupancyClass = "unoccupied" | "normally_occupied" | "difficult_to_evacuate";
+export type LightningConsequenceClass =
+  | "continuity_not_required"
+  | "continuity_required"
+  | "environmental_hazard";
+export type LightningSystemClass = "class_i" | "class_ii";
+export type LightningConductorMaterial = "copper" | "aluminum";
+
+/** Inputs for electrical.lightningNfpa780 (NFPA 780-2023 Annex L & Ch. 4). */
+export interface LightningNfpa780Spec {
+  readonly structureName?: string;
+  readonly basis?: string;
+  /** Length Measure (e.g. units.ft(200)) or positive number in feet. */
+  readonly length: Measure | number;
+  /** Length Measure (e.g. units.ft(120)) or positive number in feet. */
+  readonly width: Measure | number;
+  /** Length Measure (e.g. units.ft(40)) or positive number in feet. */
+  readonly height: Measure | number;
+  readonly flashDensityNg: number;
+  readonly locationClass?: LightningLocationClass;
+  readonly locationFactorC1?: number;
+  readonly constructionClass?: LightningConstructionClass;
+  readonly constructionFactorC2?: number;
+  readonly contentsClass?: LightningContentsClass;
+  readonly contentsFactorC3?: number;
+  readonly occupancyClass?: LightningOccupancyClass;
+  readonly occupancyFactorC4?: number;
+  readonly consequenceClass?: LightningConsequenceClass;
+  readonly consequenceFactorC5?: number;
+  readonly hazardousContents?: boolean;
+  readonly lpsProvided?: boolean;
+  readonly systemClass?: LightningSystemClass;
+  readonly conductorMaterial?: LightningConductorMaterial;
+  readonly conductorSizeCmil?: number;
+  readonly downConductorsProvided?: number;
+  /** Length Measure (e.g. units.in(12)) or positive number in inches. */
+  readonly airTerminalHeight?: Measure | number;
+  /** Length Measure (e.g. units.ft(20)) or positive number in feet. */
+  readonly perimeterTerminalSpacing?: Measure | number;
+  /** Length Measure (e.g. units.ft(45)) or positive number in feet. */
+  readonly midRoofTerminalSpacing?: Measure | number;
+  /** Length Measure (e.g. units.ft(1.5)) or non-negative number in feet. */
+  readonly edgeSetback?: Measure | number;
+  readonly spdProvided?: boolean;
+  readonly potentialEqualizationBonded?: boolean;
+}
+
+/** Inputs for electrical.lightningNfpa780Block: same as LightningNfpa780Spec plus optional sheet title mark. */
+export interface LightningNfpa780BlockSpec extends LightningNfpa780Spec {
+  readonly mark?: string;
+}
+
+/** Live calculation sheet block payload ready for documents.placeCalcBlock. */
+export interface LightningNfpa780Block {
+  readonly template: "electrical.lightning_nfpa780";
+  readonly options: Readonly<Record<string, string | number | boolean>>;
 }
 /** Chapter 9 fill is separate from the current-carrying screen. Neither verifies final ampacity. */
 /** One currency. Per-metre material rates include no waste. Labor is on installed length. */
@@ -16737,6 +19787,100 @@ export interface WirewayFillSpec {
   readonly targetPct?: number;
 }
 
+export type ElectrodeConfig = "VCB" | "VCBB" | "HCB" | "VOA" | "HOA";
+export type ArcFlashEquipmentClass = "lv_panelboard_shallow" | "lv_panelboard_deep" | "lv_mcc" | "lv_switchgear" | "cable_junction_box" | "mv_switchgear_5kv" | "mv_mcc_5kv" | "mv_switchgear_15kv" | "mv_mcc_15kv" | "open_air";
+export type ArcRatingDecision = "verify_reduced_duration" | "assess_task" | "match_incident_energy";
+export type ArcFlashProjectStatus = "not_set" | "verify_reduced_duration" | "within" | "exceeded";
+export type EnclosureType = "typical" | "shallow" | "open_air";
+export interface ArcFlashEnclosureDetail {
+  readonly type: EnclosureType;
+  readonly heightMm: number | null;
+  readonly widthMm: number | null;
+  readonly depthMm: number | null;
+  readonly heightCapped: boolean;
+  readonly widthCapped: boolean;
+  readonly height1In: number | null;
+  readonly width1In: number | null;
+  readonly eesIn: number | null;
+  readonly cf: number;
+  readonly source: "explicit" | "table_8_default" | "open_air";
+}
+export interface ArcFlashCaseResult {
+  readonly arcingCurrentKa: number;
+  readonly arcDurationMs: number;
+  readonly incidentEnergyJCm2: number;
+  readonly incidentEnergyCalCm2: number;
+  readonly afbMm: number;
+  readonly afbIn: number;
+  readonly afbFt: number;
+}
+export interface ArcFlashIeee1584Detail {
+  readonly equipmentLabel: string | null;
+  readonly equipmentClass: ArcFlashEquipmentClass | null;
+  readonly vOcKv: number;
+  readonly iBfKa: number;
+  readonly electrodeConfig: ElectrodeConfig;
+  readonly gapMm: number;
+  readonly gapSource: "explicit" | "table_8_default";
+  readonly workingDistanceMm: number;
+  readonly workingDistanceSource: "explicit" | "table_8_default";
+  readonly enclosure: ArcFlashEnclosureDetail;
+  readonly iArc600Ka: number;
+  readonly iArc2700Ka: number | null;
+  readonly iArc14300Ka: number | null;
+  readonly varCf: number;
+  readonly reducedDurationAssumedSame: boolean;
+  readonly nominal: ArcFlashCaseResult;
+  readonly reduced: ArcFlashCaseResult;
+  readonly governingCase: "nominal" | "reduced";
+  readonly governing: ArcFlashCaseResult;
+  readonly boundaryCase: "nominal" | "reduced";
+  readonly boundary: ArcFlashCaseResult;
+  readonly ratingDecision: ArcRatingDecision;
+  readonly minimumArcRatingCalCm2: number | null;
+  readonly exceeds40Cal: boolean;
+  readonly limitCalCm2: number | null;
+  readonly projectLimitStatus: ArcFlashProjectStatus;
+}
+export interface ArcFlashIeee1584Spec {
+  readonly equipment_label?: string;
+  readonly v_oc_kv: number;
+  readonly i_bf_ka: number;
+  readonly electrode_config: ElectrodeConfig;
+  readonly equipment_class?: ArcFlashEquipmentClass;
+  readonly gap_mm?: number;
+  readonly working_distance_mm?: number;
+  readonly enclosure_height_mm?: number;
+  readonly enclosure_width_mm?: number;
+  readonly enclosure_depth_mm?: number;
+  readonly arc_duration_ms: number;
+  readonly reduced_arc_duration_ms?: number;
+  readonly transformer_kva?: number;
+  readonly max_incident_energy_cal_cm2?: number;
+}
+export interface ArcFlashIeee1584Result {
+  readonly calc: "electrical.arc_flash_ieee1584";
+  readonly projectLimitStatus: ArcFlashProjectStatus;
+  readonly exceeds40Cal: boolean;
+  readonly ratingDecision: ArcRatingDecision;
+  readonly minimumArcRatingCalCm2: number | null;
+  readonly boundaryCase: "nominal" | "reduced";
+  readonly governingCase: "nominal" | "reduced";
+  readonly incidentEnergyCalCm2: number;
+  readonly afbMm: number;
+  readonly detail: ArcFlashIeee1584Detail;
+  readonly calculation: RunResult;
+}
+export interface ArcFlashIeee1584BlockSpec extends ArcFlashIeee1584Spec {
+  readonly mark?: string;
+  readonly title?: string;
+}
+export interface ArcFlashIeee1584BlockOptions {
+  readonly template: "electrical.arc_flash_ieee1584";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number>>;
+}
+
 /** What is in one outlet, device or junction box, for electrical.boxFill. Give 0 or an empty list for a part that isn't there. */
 export interface BoxFillSpec {
   readonly box?: string;
@@ -16755,6 +19899,112 @@ export interface BoxFillSpec {
   /** Left out, the project's recorded electrical code decides. */
   readonly necEdition?: "2020" | "2023";
 }
+export type GroundGridBodyWeight = "50kg" | "70kg";
+export type GroundGridConductorMaterial = "copper_annealed" | "copper_clad_steel_40" | "copper_clad_steel_30";
+export type GroundGridStatus = "PASS" | "FAIL";
+/** Inputs for IEEE Std 80-2013 AC substation and commercial grounding grid evaluation (electrical.groundGridIeee80 / electrical.groundGridIeee80Block). */
+export interface GroundGridIeee80Spec {
+  readonly mark?: string;
+  readonly lx_m: number;
+  readonly ly_m: number;
+  readonly d_m: number;
+  readonly h_m: number;
+  readonly n_rods?: number;
+  readonly lr_m?: number;
+  readonly rho_ohm_m: number;
+  readonly rho_s_ohm_m?: number;
+  readonly hs_m?: number;
+  readonly if_a: number;
+  readonly sf?: number;
+  readonly df?: number;
+  readonly xr_ratio?: number;
+  readonly freq_hz?: 50 | 60;
+  readonly tf_s: number;
+  readonly cp?: number;
+  readonly body_weight?: GroundGridBodyWeight;
+  readonly conductor_material?: GroundGridConductorMaterial;
+  readonly d_cond_mm?: number;
+  readonly cond_area_mm2?: number;
+  readonly ta_c?: number;
+}
+export interface GroundGridIeee80Result {
+  readonly mark: string | null;
+  readonly status: GroundGridStatus;
+  readonly failedChecks: readonly string[];
+  readonly advisories: readonly string[];
+  readonly lxM: number;
+  readonly lyM: number;
+  readonly dM: number;
+  readonly hM: number;
+  readonly areaM2: number;
+  readonly perimeterM: number;
+  readonly nxConductors: number;
+  readonly nyConductors: number;
+  readonly lcM: number;
+  readonly nRods: number;
+  readonly lrSingleM: number;
+  readonly lrTotalM: number;
+  readonly ltM: number;
+  readonly rhoOhmM: number;
+  readonly rhoSOhmM: number;
+  readonly effectiveSurfaceRhoOhmM: number;
+  readonly hsM: number;
+  readonly cs: number;
+  readonly bodyWeight: GroundGridBodyWeight;
+  readonly kBody: number;
+  readonly tfS: number;
+  readonly etouchV: number;
+  readonly estepV: number;
+  readonly ifA: number;
+  readonly sf: number;
+  readonly cp: number;
+  readonly df: number;
+  readonly dfSource: "given" | "xr_ratio" | "default";
+  readonly xrRatio: number | null;
+  readonly freqHz: 50 | 60;
+  readonly taOffsetS: number | null;
+  readonly igA: number;
+  readonly conductorMaterial: GroundGridConductorMaterial;
+  readonly conductorMaterialLabel: string;
+  readonly taC: number;
+  readonly dCondMm: number;
+  readonly condAreaMm2: number;
+  readonly amm2Min: number;
+  readonly conductorUtilization: number;
+  readonly conductorOk: boolean;
+  readonly rgOhm: number;
+  readonly gprV: number;
+  readonly na: number;
+  readonly nb: number;
+  readonly nc: number;
+  readonly nd: number;
+  readonly nEffective: number;
+  readonly kii: number;
+  readonly kh: number;
+  readonly km: number;
+  readonly ki: number;
+  readonly lmM: number;
+  readonly emV: number;
+  readonly touchUtilization: number;
+  readonly touchOk: boolean;
+  readonly ks: number;
+  readonly lsM: number;
+  readonly esV: number;
+  readonly stepUtilization: number;
+  readonly stepOk: boolean;
+  readonly gprExceedsEtouch: boolean;
+  readonly rgExceeds5Ohm: boolean;
+}
+export interface GroundGridIeee80CheckResult {
+  readonly calc: "electrical.ground_grid_ieee80";
+  readonly status: GroundGridStatus;
+  readonly detail: GroundGridIeee80Result;
+  readonly calculation: RunResult;
+}
+export interface GroundGridIeee80BlockResult {
+  readonly template: "electrical.ground_grid_ieee80";
+  readonly options: Readonly<Record<string, string | number>>;
+}
 /** Defaults: id disc-<equipment id>, mark SD-<equipment mark>, a non-fused NEMA 3R/1 switch for ratingA (30 A), 900 mm to the side of the equipment at its height. */
 export interface InsertDisconnectSpec {
   readonly disconnectId?: string; readonly mark?: string; readonly typeId?: string; readonly fused?: boolean;
@@ -16768,6 +20018,146 @@ export interface InsertDisconnectResult {
   readonly disconnectId: string; readonly mark: string; readonly typeId: string; readonly upstreamLinkId: string | null; readonly downstreamLinkId: string;
   /** The unit moved off a shared circuit, or the switch's fuses or breaker differ from the rating. */
   readonly notes: readonly string[];
+}
+export type LpdCodeEdition = "ashrae_90_1_2022" | "ashrae_90_1_2019" | "iecc_2021";
+export type LpdBuildingType = "office" | "retail" | "school_university" | "hospital" | "healthcare_clinic" | "warehouse" | "manufacturing" | "hotel_motel" | "dining_cafeteria" | "multifamily" | "gymnasium" | "library" | "parking_garage" | "workshop" | "automotive_facility" | "convention_center" | "courthouse" | "fire_station" | "museum" | "religious_building";
+export type LpdSpaceType = "office_enclosed" | "office_open_plan" | "conference_meeting" | "corridor" | "lobby" | "restroom" | "mechanical_electrical_room" | "stairway" | "classroom_lecture" | "dining_cafeteria" | "kitchen_food_prep" | "storage_active" | "storage_inactive" | "retail_sales_area" | "exam_treatment_room" | "patient_room" | "laboratory" | "workshop" | "warehouse_fine_material" | "warehouse_medium_bulky" | "loading_dock_interior" | "lounge_breakroom" | "copy_print_room" | "server_room_data" | "gymnasium_playing" | "parking_garage_area";
+export type LpdAdditionalAllowanceCategory = "retail_display" | "decorative" | "videoconferencing" | "rcr_adjustment" | "other";
+export interface LpdFixtureSpec {
+  readonly label: string; readonly count: number; readonly wattsEach: number;
+}
+export interface LpdAllowanceOverrideSpec {
+  readonly value: number; readonly source: string;
+}
+export interface LpdAdditionalAllowanceSpec {
+  readonly value: number; readonly source: string; readonly category: LpdAdditionalAllowanceCategory;
+}
+export interface LpdSpaceSpec {
+  readonly id: string; readonly name: string; readonly spaceType: LpdSpaceType; readonly area: Measure | number;
+  readonly connectedWatts?: number; readonly fixtures?: readonly LpdFixtureSpec[];
+  readonly allowanceOverride?: LpdAllowanceOverrideSpec; readonly rcr?: number;
+  readonly additionalAllowance?: LpdAdditionalAllowanceSpec;
+}
+export interface LpdPafCreditSpec {
+  readonly spaceId: string; readonly factor: number; readonly controlType: string; readonly source: string;
+  readonly controlledWatts?: number;
+}
+export interface LpdComplianceSpec {
+  readonly edition: LpdCodeEdition; readonly method: "building_area" | "space_by_space"; readonly projectName?: string;
+  readonly buildingType?: LpdBuildingType; readonly area?: Measure | number; readonly connectedWatts?: number;
+  readonly fixtures?: readonly LpdFixtureSpec[]; readonly allowanceOverride?: LpdAllowanceOverrideSpec;
+  readonly spaces?: readonly LpdSpaceSpec[]; readonly pafCredits?: readonly LpdPafCreditSpec[];
+}
+export interface LpdComplianceBlockSpec extends LpdComplianceSpec {
+  readonly sheet: string; readonly at: { readonly x: Measure; readonly y: Measure };
+  readonly id?: string; readonly title?: string; readonly caption?: string; readonly textSize?: Measure;
+}
+export type BatterySystemMode = "dc_stationary" | "ac_ups";
+export type BatteryChemistry = "vlra_agm" | "vla_flooded" | "nicd" | "lithium_lfp";
+export type BatteryUpsStatus = "PASS" | "FAIL";
+export interface BatteryDutyPeriodSpec {
+  readonly duration_min: number;
+  readonly load_a: number;
+}
+export interface BatteryUpsIeee485Spec {
+  readonly mark?: string;
+  readonly mode: BatterySystemMode;
+  readonly chemistry: BatteryChemistry;
+  readonly nominal_v?: number;
+  readonly dc_bus_v?: number;
+  readonly ups_load_kw?: number;
+  readonly ups_load_pf?: number;
+  readonly inverter_efficiency?: number;
+  readonly load_a?: number;
+  readonly load_kw?: number;
+  readonly runtime_min?: number;
+  readonly periods?: readonly BatteryDutyPeriodSpec[];
+  readonly min_system_v?: number;
+  readonly max_system_v?: number;
+  readonly eod_v_per_cell?: number;
+  readonly float_v_per_cell?: number;
+  readonly ambient_temp_f?: number;
+  readonly design_margin?: number;
+  readonly aging_factor?: number;
+  readonly recharge_hours?: number;
+  readonly recharge_efficiency_factor?: number;
+  readonly continuous_dc_load_a?: number;
+  readonly parallel_strings?: number;
+  readonly provided_ah_per_string?: number;
+}
+export interface BatteryDutySectionResult {
+  readonly section: number;
+  readonly durationMin: number;
+  readonly cumulativeMin: number;
+  readonly loadA: number;
+  readonly rawAhCumulative: number;
+  readonly uncorrectedAh: number;
+}
+export interface BatteryUpsIeee485Result {
+  readonly status: BatteryUpsStatus;
+  readonly failedChecks: readonly string[];
+  readonly warnings: readonly string[];
+  readonly mark: string | null;
+  readonly mode: BatterySystemMode;
+  readonly chemistry: BatteryChemistry;
+  readonly chemistryLabel: string;
+  readonly governingStandard: string;
+  readonly nominalV: number;
+  readonly minSystemV: number;
+  readonly maxSystemV: number;
+  readonly eodVPerCell: number;
+  readonly floatVPerCell: number;
+  readonly nCellsMin: number;
+  readonly nCellsMax: number;
+  readonly nCellsSelected: number;
+  readonly windowConflict: boolean;
+  readonly floatBusV: number;
+  readonly eodBusV: number;
+  readonly upsLoadKw: number | null;
+  readonly upsLoadKva: number | null;
+  readonly upsLoadPf: number | null;
+  readonly inverterEfficiency: number | null;
+  readonly peukertK: number;
+  readonly totalDurationMin: number;
+  readonly iDcA: number;
+  readonly ahRaw: number;
+  readonly governingSection: number;
+  readonly sections: readonly BatteryDutySectionResult[];
+  readonly ahUncorrected: number;
+  readonly ambientTempF: number;
+  readonly ktFactor: number;
+  readonly designMargin: number;
+  readonly agingFactor: number;
+  readonly combinedDeratingFactor: number;
+  readonly ahRequired: number;
+  readonly parallelStrings: number;
+  readonly parallelStringsWarning: boolean;
+  readonly ahPerStringRequired: number;
+  readonly recommendedAhPerString: number;
+  readonly providedAhPerString: number | null;
+  readonly providedAhTotal: number | null;
+  readonly capacityUtilization: number | null;
+  readonly capacityOk: boolean;
+  readonly rechargeHours: number;
+  readonly rechargeEfficiencyFactor: number;
+  readonly continuousDcLoadA: number;
+  readonly chargerAmpsMin: number;
+  readonly chargerStandardA: number;
+  readonly heatRejectionWatts: number;
+  readonly heatRejectionBtuh: number;
+  readonly emitsHydrogen: boolean;
+  readonly qVentCfm: number;
+  readonly ventilationBasis: string;
+}
+export interface BatteryUpsIeee485CheckResult {
+  readonly calc: "electrical.battery_ups_ieee485";
+  readonly status: BatteryUpsStatus;
+  readonly detail: BatteryUpsIeee485Result;
+  readonly calculation: RunResult;
+}
+export interface BatteryUpsIeee485BlockResult {
+  readonly template: "electrical.battery_ups_ieee485";
+  readonly options: Readonly<Record<string, string | number>>;
 }
 /** outfall: the outfall or sewer manhole's id or mark; omit it to check every outfall. */
 /** Fall per horizontal run. The source identifies the design detail or the adopted criterion. */
@@ -16790,6 +20180,8 @@ export interface DrainFallReport {
   readonly planMm: number;
   readonly modelledDropMm: number;
   readonly modelledRatio: number | null;
+  /** The slope its IFC file drew a drain at (fall over plan), when that is under what its system asks for; else null. An edit can change its slope, but never to flatter than this. */
+  readonly importedRatio: number | null;
   readonly design: { readonly ratio: number; readonly source: string } | null;
   readonly minimum: { readonly ratio: number; readonly source: string } | null;
   readonly designAgainstMinimum: "meets" | "short" | "unknown";
@@ -16809,6 +20201,16 @@ export interface PipeGradeChainEnd {
   readonly segmentId: string; readonly end: "start" | "end";
   readonly centreline: { readonly before: Measure; readonly after: Measure };
   readonly invert: { readonly before: Measure; readonly after: Measure } | null;
+}
+/** routes.reconnectBranch: what it changed. */
+export interface ReconnectedBranch {
+  /** How far the branch moved up (more than 0) or down, mm. */
+  readonly by: number;
+  readonly movedIds: readonly string[]; readonly stretchedIds: readonly string[]; readonly removedIds: readonly string[]; readonly addedIds: readonly string[];
+  /** The fitting that joins them now. */
+  readonly takeoffId: string;
+  /** Ends this leaves open that were not open before. */
+  readonly opens: readonly { readonly elementId: string; readonly port: string; readonly label: string }[];
 }
 /** routes.deleteRun and routes.previewDelete: the run by one of prefix, handle, segment or ids. */
 export interface DeleteRunSpec {
@@ -16851,6 +20253,236 @@ export interface OutfallAuditSummary {
 export interface OutfallReport {
   readonly ok: boolean; readonly outfalls: readonly OutfallAuditSummary[]; readonly totalBranches: number;
   readonly findingCount: number; readonly findings: readonly OutfallReportFinding[]; readonly issues: readonly string[];
+}
+export type WaterHeaterBuildingType = "apartment" | "club" | "gymnasium" | "hospital" | "hotel" | "industrial" | "office" | "school" | "restaurant_full" | "restaurant_fast";
+export type WaterHeaterFixtureType = "lavatory_private" | "lavatory_public" | "shower" | "kitchen_sink" | "pantry_sink" | "service_sink" | "mop_basin" | "dishwasher" | "clothes_washer" | "bathtub" | "foot_basin" | "pot_sink" | "pre_rinse_spray" | "custom";
+export type WaterHeaterFuelType = "gas_condensing" | "gas_non_condensing" | "electric_resistance" | "heat_pump" | "steam_or_boiler_indirect";
+export type WaterHeaterRedundancy = "N" | "N+1" | "2x67%" | "3x50%";
+export type WaterHeaterDemandMode = "fixture_count" | "direct_peak" | "demand_profile";
+export type WaterHeaterSizingMode = "balanced" | "fixed_storage" | "fixed_recovery";
+export interface WaterHeaterFixtureSpec {
+  readonly fixtureType: WaterHeaterFixtureType;
+  readonly quantity: number;
+  readonly label?: string;
+  readonly gphEach?: number;
+}
+export interface WaterHeaterDemandIntervalSpec {
+  readonly label?: string;
+  readonly durationHours: number;
+  readonly demandGph: number;
+}
+export interface WaterHeaterProposedSpec {
+  readonly storageGal?: number;
+  readonly recoveryGph?: number;
+  readonly inputMbh?: number;
+  readonly inputKw?: number;
+}
+export interface WaterHeaterSizingSpec {
+  readonly buildingType?: WaterHeaterBuildingType;
+  readonly fixtures?: readonly WaterHeaterFixtureSpec[];
+  readonly peakDemandGph?: number;
+  readonly demandProfile?: readonly WaterHeaterDemandIntervalSpec[];
+  readonly durationHours?: number;
+  readonly demandFactor?: number;
+  readonly storageFactor?: number;
+  readonly usableStorageFraction?: number;
+  readonly storageTankGal?: number;
+  readonly heaterRecoveryGph?: number;
+  readonly coldWaterTempF?: number;
+  readonly storageTempF?: number;
+  readonly deliveryTempF?: number;
+  readonly recirculationLossBtuh?: number;
+  readonly standbyLossBtuh?: number;
+  readonly standbyLossPct?: number;
+  readonly fuelType?: WaterHeaterFuelType;
+  readonly efficiency?: number;
+  readonly cop?: number;
+  readonly gasHeatingValueBtuPerCf?: number;
+  readonly voltageV?: number;
+  readonly phase?: 1 | 3;
+  readonly powerFactor?: number;
+  readonly redundancy?: WaterHeaterRedundancy;
+  readonly activeUnits?: number;
+  readonly proposed?: WaterHeaterProposedSpec;
+}
+export interface WaterHeaterFixtureLine {
+  readonly fixtureType: WaterHeaterFixtureType;
+  readonly label: string;
+  readonly quantity: number;
+  readonly gphEach: number;
+  readonly gphTotal: number;
+  readonly source: "ashrae_table_7" | "user_override";
+}
+export interface WaterHeaterProfileIntervalResult {
+  readonly index: number;
+  readonly label: string;
+  readonly durationHours: number;
+  readonly rawDemandGph: number;
+  readonly storageDemandGph: number;
+  readonly storageVolumeGal: number;
+}
+export interface WaterHeaterRedundancyBreakdown {
+  readonly arrangement: WaterHeaterRedundancy;
+  readonly totalUnits: number;
+  readonly activeUnits: number;
+  readonly standbyUnits: number;
+  readonly perUnitShare: number;
+  readonly totalInstalledFactor: number;
+  readonly firmCapacityPct: number;
+  readonly perUnitRecoveryGph: number;
+  readonly perUnitStorageGal: number;
+  readonly perUnitOutputMbh: number;
+  readonly perUnitInputMbh: number;
+  readonly perUnitInputKw: number;
+  readonly perUnitGasCfh: number | null;
+  readonly perUnitElectricAmps: number | null;
+  readonly totalInstalledInputMbh: number;
+  readonly totalInstalledInputKw: number;
+}
+export interface WaterHeaterProposedCheck {
+  readonly proposedStorageGal: number | null;
+  readonly proposedUsableStorageGal: number | null;
+  readonly proposedRecoveryGph: number | null;
+  readonly proposedRecoveryDerivedFromInput: boolean;
+  readonly proposedInputMbh: number | null;
+  readonly proposedInputKw: number | null;
+  readonly proposedFirstHourGal: number | null;
+  readonly proposedPeakPeriodDeliveryGal: number | null;
+  readonly requiredPeakPeriodDemandGal: number;
+  readonly firstHourUtilization: number | null;
+  readonly firstHourPass: boolean | null;
+  readonly recoveryUtilization: number | null;
+  readonly recoveryPass: boolean | null;
+  readonly storageUtilization: number | null;
+  readonly storagePass: boolean | null;
+  readonly inputUtilization: number | null;
+  readonly inputPass: boolean | null;
+  readonly pass: boolean;
+}
+export interface WaterHeaterSizingResult {
+  readonly demandMode: WaterHeaterDemandMode;
+  readonly sizingMode: WaterHeaterSizingMode;
+  readonly buildingType: WaterHeaterBuildingType | null;
+  readonly buildingLabel: string | null;
+  readonly fixtures: readonly WaterHeaterFixtureLine[];
+  readonly demandProfile: readonly WaterHeaterProfileIntervalResult[];
+  readonly governingWindowLabel: string;
+  readonly durationHours: number;
+  readonly grossDemandGph: number;
+  readonly demandFactor: number;
+  readonly demandFactorSource: string;
+  readonly storageFactor: number | null;
+  readonly storageFactorSource: string | null;
+  readonly probableMaxDemandGph: number;
+  readonly coldWaterTempF: number;
+  readonly storageTempF: number;
+  readonly deliveryTempF: number | null;
+  readonly tempRiseF: number;
+  readonly hotWaterFraction: number;
+  readonly storageDemandGph: number;
+  readonly usableStorageFraction: number;
+  readonly requiredStorageGal: number;
+  readonly usableStorageGal: number;
+  readonly requiredRecoveryGph: number;
+  readonly firstHourDeliveryGal: number;
+  readonly recoveryOutputBtuh: number;
+  readonly recirculationLossBtuh: number;
+  readonly standbyLossBtuh: number;
+  readonly standbyLossPct: number | null;
+  readonly totalOutputBtuh: number;
+  readonly totalOutputMbh: number;
+  readonly totalOutputKw: number;
+  readonly fuelType: WaterHeaterFuelType;
+  readonly fuelLabel: string;
+  readonly efficiencyOrCop: number;
+  readonly isHeatPumpCop: boolean;
+  readonly factorSource: string;
+  readonly totalInputBtuh: number;
+  readonly totalInputMbh: number;
+  readonly totalInputKw: number;
+  readonly gasHeatingValueBtuPerCf: number;
+  readonly gasInputCfh: number | null;
+  readonly voltageV: number | null;
+  readonly phase: 1 | 3 | null;
+  readonly powerFactor: number | null;
+  readonly electricAmps: number | null;
+  readonly redundancy: WaterHeaterRedundancyBreakdown;
+  readonly proposedCheck: WaterHeaterProposedCheck | null;
+  readonly pass: boolean | null;
+}
+export interface WaterHeaterSizingReport {
+  readonly calc: "plumbing.water_heater_sizing";
+  readonly pass: boolean | null;
+  readonly detail: WaterHeaterSizingResult;
+  readonly warnings: readonly string[];
+  readonly errors: readonly string[];
+  readonly calculation: RunResult;
+}
+export interface PlaceWaterHeaterSizingOptions {
+  readonly id?: string;
+  readonly title?: string;
+  readonly mark?: string;
+  readonly textSize?: Measure;
+}
+export type MedgasServiceId = "oxygen" | "medical_air" | "nitrous_oxide" | "carbon_dioxide" | "nitrogen" | "instrument_air" | "medical_vacuum" | "wagd";
+export type MedgasTubeType = "type_l" | "type_k";
+export type MedgasSegmentRole = "main_or_branch" | "drop";
+export type MedgasSpaceType = "operating_room" | "icu_ccu" | "recovery_pacu" | "patient_room" | "emergency_trauma" | "exam_treatment";
+export type AstmB819NominalIn = 0.5 | 0.75 | 1 | 1.25 | 1.5 | 2 | 2.5 | 3 | 4;
+export type MedgasServiceMode = "pressure" | "vacuum";
+export type MedgasStatus = "PASS" | "FAIL";
+export interface MedgasZoneSpec {
+  readonly label?: string; readonly space_type: MedgasSpaceType; readonly outlet_count: number;
+  readonly flow_per_outlet_lpm?: number; readonly flow_per_outlet_scfm?: number; readonly diversity_factor?: number;
+}
+export interface MedgasPipeSizingSpec {
+  readonly mark?: string; readonly service: MedgasServiceId; readonly tube_type?: MedgasTubeType; readonly segment_role?: MedgasSegmentRole;
+  readonly design_flow_scfm?: number; readonly zones?: readonly MedgasZoneSpec[];
+  readonly actual_length_ft?: number; readonly fitting_allowance_factor?: number; readonly equiv_length_ft?: number;
+  readonly operating_pressure_psig?: number; readonly operating_vacuum_in_hg?: number;
+  readonly allowable_loss_psi?: number; readonly allowable_loss_in_hg?: number; readonly max_velocity_fpm?: number;
+  readonly provided_nominal_in?: AstmB819NominalIn; readonly temperature_f?: number; readonly barometric_in_hg?: number;
+}
+export interface MedgasZoneSummary {
+  readonly label: string; readonly spaceType: MedgasSpaceType; readonly outletCount: number;
+  readonly flowPerOutletScfm: number; readonly flowPerOutletLpm: number; readonly connectedScfm: number;
+  readonly diversityFactor: number; readonly diversitySource: "override" | "aspe_schedule"; readonly designScfm: number;
+}
+export interface MedgasTubeCandidate {
+  readonly nominalIn: AstmB819NominalIn; readonly nominalLabel: string; readonly insideDiameterIn: number;
+  readonly velocityFpm: number; readonly reynolds: number; readonly frictionFactor: number;
+  readonly lossPsi: number; readonly lossInHg: number; readonly lossPrimary: number;
+  readonly lossUtilization: number; readonly velocityUtilization: number; readonly choked: boolean;
+  readonly meetsMinSize: boolean; readonly meetsLoss: boolean; readonly meetsVelocity: boolean; readonly compliant: boolean;
+}
+export interface MedgasPipeSizingDetail {
+  readonly mark: string | null; readonly service: MedgasServiceId; readonly serviceSymbol: string; readonly serviceLabel: string;
+  readonly mode: MedgasServiceMode; readonly colorCode: string; readonly operatingBandLabel: string;
+  readonly tubeType: MedgasTubeType; readonly segmentRole: MedgasSegmentRole;
+  readonly specificGravity: number; readonly dynamicViscosityCp: number; readonly temperatureF: number; readonly barometricInHg: number;
+  readonly operatingPressurePsig: number | null; readonly operatingVacuumInHg: number | null;
+  readonly operatingAbsPsia: number; readonly operatingAbsInHg: number; readonly operatingDensityLbFt3: number;
+  readonly allowableLossPsi: number | null; readonly allowableLossInHg: number | null; readonly allowableLossPrimary: number;
+  readonly lossUnit: "psi" | "inHg"; readonly maxVelocityFpm: number;
+  readonly minCodeNominalIn: AstmB819NominalIn; readonly minCodeNominalLabel: string;
+  readonly actualLengthFt: number | null; readonly fittingAllowanceFactor: number | null; readonly equivLengthFt: number;
+  readonly zones: readonly MedgasZoneSummary[]; readonly totalOutlets: number;
+  readonly connectedFlowScfm: number; readonly designFlowScfm: number; readonly effectiveDiversity: number; readonly designFlowAcfm: number;
+  readonly providedNominalIn: AstmB819NominalIn | null; readonly recommendedNominalIn: AstmB819NominalIn | null; readonly recommendedNominalLabel: string | null;
+  readonly evaluatedNominalIn: AstmB819NominalIn; readonly evaluatedNominalLabel: string; readonly insideDiameterIn: number;
+  readonly velocityFpm: number; readonly reynolds: number; readonly frictionFactor: number;
+  readonly lossPsi: number; readonly lossInHg: number; readonly lossPrimary: number;
+  readonly lossUtilization: number; readonly velocityUtilization: number;
+  readonly terminalPressurePsig: number | null; readonly terminalVacuumInHg: number | null;
+  readonly choked: boolean; readonly tubePressureRatingOk: boolean;
+  readonly meetsMinSize: boolean; readonly meetsLoss: boolean; readonly meetsVelocity: boolean;
+  readonly status: MedgasStatus; readonly failedChecks: readonly string[]; readonly candidates: readonly MedgasTubeCandidate[];
+}
+export interface MedgasPipeSizingResult {
+  readonly calc: "plumbing.medgas_pipe_sizing"; readonly status: MedgasStatus; readonly detail: MedgasPipeSizingDetail; readonly calculation: RunResult;
+}
+export interface MedgasPipeSizingBlockResult {
+  readonly template: "plumbing.medgas_pipe_sizing"; readonly options: Readonly<Record<string, string | number>>;
 }
 /** A row of the person's fixture table: from this occupant load up, this many of each group (wc, lavatory, or their own). */
 export interface FixtureTableRow { readonly fromOccupants: number; readonly required: Readonly<Record<string, number>> }
@@ -16914,6 +20546,223 @@ export interface ServiceDemandReport {
   readonly issues: readonly { readonly severity: "error" | "warning" | "info"; readonly message: string }[];
   readonly table: { readonly columns: ReadonlyArray<{ readonly key: string; readonly label: string; readonly align?: "left" | "center" | "right" }>; readonly rows: ReadonlyArray<Readonly<Record<string, string>>>; readonly footerNotes: readonly string[] };
   readonly tableViewId: string | null; readonly viewportId: string | null;
+}
+export interface IrrigationPlanSpec {
+  /** In the order the controller runs them. */
+  readonly zones: readonly IrrigationZoneSpec[];
+  /** The part the water comes from, and what it is stated to give. */
+  readonly supply?: { readonly partId: string; readonly flow?: Measure; readonly source: string };
+  readonly controller?: { readonly stations?: number; readonly windowMinutes?: number; readonly source: string };
+  /** Walls, slabs, zones and parts the pipes must stay away from, seen from above. */
+  readonly keepClear?: readonly { readonly id: string; readonly distance: Measure; readonly source: string }[];
+  /** How far apart the throw is looked at. Default 300 mm. */
+  readonly spacing?: Measure;
+}
+export interface IrrigationPlan {
+  readonly zones: readonly IrrigationZone[];
+  readonly cycleMinutes: number | null;
+  readonly overWindow: boolean | null;
+  readonly stationsShort: number | null;
+  readonly tooClose: readonly IrrigationClearance[];
+  readonly spacingMm: number;
+  /** What this doesn't check: pressure, pipe sizes, even watering, backflow and local approval. */
+  readonly notVerified: readonly string[];
+}
+export interface IrrigationZoneSpec {
+  /** A zone with an outline round what is watered. */
+  readonly zoneId: string;
+  /** The placed part that opens this zone, with a pipe joined to each end. */
+  readonly valveId?: string;
+  readonly heads?: readonly IrrigationHeadSpec[];
+  readonly drip?: readonly IrrigationDripSpec[];
+  readonly runMinutes?: number;
+  /** Where the run time comes from. Needed with \`runMinutes\`. */
+  readonly runSource?: string;
+}
+export interface IrrigationZone {
+  readonly zoneId: string;
+  readonly name: string;
+  readonly areaM2: number;
+  readonly valveId: string | null;
+  /** The way from its valve back to the supply. */
+  readonly supply: "connected" | "behind_valve" | "not_reached" | "not_checked";
+  readonly devices: readonly IrrigationDevice[];
+  /** Null when any device states no flow. */
+  readonly demandLPerMin: number | null;
+  /** Null when no head states its throw. Drip lines are never given a wetted area. */
+  readonly throw: IrrigationThrow | null;
+  readonly runMinutes: number | null;
+  readonly litresPerRun: number | null;
+  readonly overSupply: boolean | null;
+  /** Minutes from the start of the cycle. */
+  readonly run: { readonly fromMin: number; readonly toMin: number } | null;
+}
+export interface IrrigationClearance { readonly runId: string; readonly zoneId: string; readonly obstacleId: string; readonly apartMm: number; readonly neededMm: number; readonly crosses: boolean; readonly source: string }
+/** Heads of one zone that share a product, for \`civil.irrigationPlan(ctx, spec)\`. Leave out what the product data doesn't say: it is listed as unknown. */
+export interface IrrigationHeadSpec {
+  /** Placed parts. Each is taken to throw along its own rotation (0 degrees is east). */
+  readonly ids: readonly string[];
+  readonly flow?: Measure;
+  /** How far it throws. */
+  readonly radius?: Measure;
+  /** How wide it throws, degrees, half to each side of where it faces. 360 for a full circle. */
+  readonly arcDeg?: number;
+  /** The least pressure the product asks for. Shown, never checked. */
+  readonly minPressure?: Measure;
+  /** Where these figures come from: a product sheet and its edition. */
+  readonly source: string;
+}
+/** Drip lines of one zone that share a product. */
+export interface IrrigationDripSpec {
+  /** The pipe runs that are the drip line. */
+  readonly ids: readonly string[];
+  /** What one emitter gives. */
+  readonly emitterFlow?: Measure;
+  readonly emitterSpacing?: Measure;
+  readonly minPressure?: Measure;
+  readonly source: string;
+}
+export interface IrrigationDevice {
+  readonly id: string;
+  readonly kind: "head" | "drip";
+  readonly feed: IrrigationFeed;
+  readonly valveIds: readonly string[];
+  readonly flowLPerMin: number | null;
+  readonly unknown: readonly IrrigationUnknown[];
+  /** The part of a head's stated throw that a wall, column or floor hides from it. */
+  readonly blockedM2: number | null;
+  readonly minPressureKPa: number | null;
+  readonly source: string;
+}
+export interface IrrigationThrow {
+  /** Zone area reached by stated throws of heads connected to this valve. Null without a valve or complete throws. Supply and pressure are separate checks. */
+  readonly valveConnectedM2: number | null;
+  readonly coveredM2: number;
+  readonly uncoveredM2: number;
+  /** Reached by two heads or more. */
+  readonly overlapM2: number;
+  /** Outside the zone. */
+  readonly outsideM2: number;
+  /** False when some heads state no throw or arc. */
+  readonly complete: boolean;
+}
+/** \`connected\`: by its own zone's valve. \`other_valve\`: by another zone's. \`no_valve\`: by the supply with no valve between. \`loose\`: no pipe joins it. \`not_reached\`: its pipe comes to no valve. \`not_checked\`: the zone names no valve. */
+export type IrrigationFeed = "connected" | "other_valve" | "no_valve" | "loose" | "not_reached" | "not_checked";
+export type IrrigationUnknown = "flow" | "radius" | "arc" | "pressure" | "emitter_flow" | "emitter_spacing";
+
+export type RainwaterMonthName = "Jan" | "Feb" | "Mar" | "Apr" | "May" | "Jun" | "Jul" | "Aug" | "Sep" | "Oct" | "Nov" | "Dec";
+export type RainwaterRoofSurface = "metal_standing_seam" | "membrane_tpo_epdm" | "asphalt_shingle" | "gravel_ballasted" | "green_roof";
+export interface RainwaterHarvestingSpec {
+  readonly catchment_area_sf: number;
+  readonly roof_surface?: RainwaterRoofSurface;
+  readonly runoff_coeff?: number;
+  readonly filter_efficiency?: number;
+  readonly first_flush_gal_per_1000sf?: number;
+  readonly storm_events_per_month?: number | readonly number[];
+  readonly monthly_rainfall_in: readonly number[];
+  readonly monthly_demand_gal?: readonly number[];
+  readonly toilet_urinal_gpd?: number;
+  readonly cooling_tower_makeup_gpd?: number;
+  readonly irrigation_monthly_gal?: readonly number[];
+  readonly operating_days_per_month?: number;
+  readonly cistern_capacity_gal?: number;
+  readonly drought_reserve_days?: number;
+  readonly usable_fraction?: number;
+  readonly initial_storage_fraction?: number;
+  readonly target_potable_offset_pct?: number;
+  readonly makeup_supply_gpm?: number;
+}
+export interface RainwaterMonthlyBalanceRow {
+  readonly month: RainwaterMonthName;
+  readonly rainfallIn: number;
+  readonly stormEvents: number;
+  readonly grossHarvestGal: number;
+  readonly firstFlushDivertedGal: number;
+  readonly inflowGal: number;
+  readonly demandGal: number;
+  readonly startStorageGal: number;
+  readonly rainwaterUsedGal: number;
+  readonly potableMakeupGal: number;
+  readonly overflowGal: number;
+  readonly endStorageGal: number;
+}
+export interface RainwaterComplianceNote {
+  readonly code: string;
+  readonly topic: string;
+  readonly requirement: string;
+}
+export interface RainwaterHarvestingDetail {
+  readonly catchmentAreaSf: number;
+  readonly roofSurface: RainwaterRoofSurface | null;
+  readonly roofSurfaceLabel: string;
+  readonly runoffCoeff: number;
+  readonly runoffCoeffSource: "explicit" | "roof_surface";
+  readonly filterEfficiency: number;
+  readonly firstFlushGalPer1000Sf: number;
+  readonly firstFlushGal: number;
+  readonly operatingDaysPerMonth: number;
+  readonly demandMode: "monthly_array" | "structured_end_uses";
+  readonly hasIndoorFlushing: boolean;
+  readonly hasCoolingTower: boolean;
+  readonly hasIrrigation: boolean;
+  readonly cisternSizingMode: "provided" | "auto_sized";
+  readonly providedCisternGal: number | null;
+  readonly droughtReserveDays: number;
+  readonly usableFraction: number;
+  readonly droughtReserveNetGal: number;
+  readonly massCurveNetGal: number;
+  readonly recommendedNetGal: number;
+  readonly recommendedCisternGal: number;
+  readonly activeCisternGal: number;
+  readonly usableStorageGal: number;
+  readonly initialStorageFraction: number;
+  readonly year1EndStorageGal: number;
+  readonly year2StartStorageGal: number;
+  readonly year2EndStorageGal: number;
+  readonly periodicStartStorageGal: number;
+  readonly periodicEndStorageGal: number;
+  readonly annualRainfallIn: number;
+  readonly annualGrossHarvestGal: number;
+  readonly annualFirstFlushDivertedGal: number;
+  readonly annualYieldGal: number;
+  readonly annualDemandGal: number;
+  readonly annualRainwaterUsedGal: number;
+  readonly annualPotableMakeupGal: number;
+  readonly annualOverflowGal: number;
+  readonly potableOffsetPct: number;
+  readonly captureEfficiencyPct: number;
+  readonly peakDeficitMonth: RainwaterMonthName | "None";
+  readonly peakDeficitGal: number;
+  readonly peakOverflowMonth: RainwaterMonthName | "None";
+  readonly peakOverflowGal: number;
+  readonly targetPotableOffsetPct: number | null;
+  readonly offsetTargetPass: boolean | null;
+  readonly peakMonthDemandGal: number;
+  readonly requiredMakeupGpm: number;
+  readonly makeupSupplyGpm: number | null;
+  readonly makeupSupplyPass: boolean | null;
+  readonly pass: boolean;
+  readonly months: readonly RainwaterMonthlyBalanceRow[];
+  readonly complianceNotes: readonly RainwaterComplianceNote[];
+}
+export interface RainwaterHarvestingResult {
+  readonly calc: "plumbing.rainwater_harvesting";
+  readonly pass: boolean;
+  readonly potableOffsetPct: number;
+  readonly captureEfficiencyPct: number;
+  readonly recommendedCisternGal: number;
+  readonly activeCisternGal: number;
+  readonly detail: RainwaterHarvestingDetail;
+  readonly calculation: RunResult;
+}
+export interface RainwaterHarvestingBlockSpec extends RainwaterHarvestingSpec {
+  readonly mark?: string;
+  readonly title?: string;
+}
+export interface RainwaterHarvestingBlockOptions {
+  readonly template: "plumbing.rainwater_harvesting";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number>>;
 }
 export interface WaterFlowTestSpec {
   readonly staticPsi: number; readonly residualPsi: number; readonly testGpm: number;
@@ -17222,6 +21071,62 @@ export interface WetTreeReport {
   };
 }
 
+/** One case: the minimum pressures to try on this system's sprinkler types. Everything else stays as modeled. */
+export interface WetCaseSpec {
+  readonly label: string;
+  readonly minimums: readonly { readonly typeId: string; readonly minimumPsi: number }[];
+}
+
+export interface WetCasesSpec {
+  readonly systemId: string;
+  readonly cases: readonly WetCaseSpec[];
+  /** Digest from an earlier answer. A model that has changed since is refused. */
+  readonly snapshotDigest?: string;
+}
+
+export interface WetSystemsSpec {
+  /** Each system once, in the order to answer. */
+  readonly systemIds: readonly string[];
+  /** Digest from an earlier answer. A model that has changed since is refused. */
+  readonly snapshotDigest?: string;
+}
+
+export type WetCaseRow = { readonly label: string; readonly refused: string } | {
+  readonly label: string;
+  readonly report: WetTreeReport;
+  /** Change from the first row. Null on the first row, or when the first row refused. */
+  readonly delta: {
+    readonly entryPsi: number; readonly totalGpm: number;
+    readonly availablePsi: number | null; readonly marginPsi: number | null; readonly governingChanged: boolean;
+  } | null;
+  /** Change per psi, when one sprinkler's own type moved and nothing else did. */
+  readonly sensitivity: {
+    readonly headId: string; readonly typeId: string; readonly fromPsi: number; readonly toPsi: number;
+    readonly entryPsiPerPsi: number; readonly gpmPerPsi: number; readonly marginPsiPerPsi: number | null;
+  } | null;
+  /** Why there is no change per psi. OUT_OF_RANGE: the step was too small to measure, or the change per psi too large for a number. */
+  readonly withheld: "NO_MINIMUM_CHANGED" | "SHARED_TYPE" | "SEVERAL_CHANGES" | "BASELINE_REFUSED" | "OUT_OF_RANGE" | null;
+};
+
+export interface WetCasesReport {
+  readonly systemId: string;
+  /** The working model's digest. Each case's own is in its report. */
+  readonly snapshotDigest: string;
+  /** The model as it is, then each case in order. */
+  readonly rows: readonly WetCaseRow[];
+}
+
+/** Each system's own study. There is no total: the systems may or may not share a supply. */
+export interface WetSystemsReport {
+  readonly modelId: string;
+  readonly revision: number;
+  readonly snapshotDigest: string;
+  readonly rows: readonly (
+    | { readonly systemId: string; readonly report: WetTreeReport; readonly refused?: undefined }
+    | { readonly systemId: string; readonly refused: string; readonly report?: undefined }
+  )[];
+}
+
 export interface IndirectWasteReviewSpec {
   readonly segment: string;
   readonly end: "start" | "end";
@@ -17242,6 +21147,252 @@ export type IndirectWasteReview = {
   readonly outsideDiameter: Measure; readonly diameterSource: "catalog" | "supplied";
   readonly gap: Measure; readonly edgeMargin: Measure; readonly offsetX: Measure; readonly offsetY: Measure;
 });
+
+export type ExpansionTankSystemMode = "potable_dhw" | "hydronic_closed";
+export type ExpansionTankFluid = "water" | "propylene_glycol" | "ethylene_glycol";
+export type ExpansionTankPipeMaterial = "steel" | "copper" | "none";
+export type ExpansionTankType = "diaphragm_bladder" | "plain_steel";
+export type ExpansionTankReliefStatus = "ok" | "tight_margin" | "fail" | "not_checked";
+export interface ExpansionTankSizingSpec {
+  readonly system_mode: ExpansionTankSystemMode;
+  readonly system_volume_gal?: number;
+  readonly heater_volume_gal?: number;
+  readonly piping_volume_gal?: number;
+  readonly fluid?: ExpansionTankFluid;
+  readonly glycol_pct?: number;
+  readonly t_min_f: number;
+  readonly t_max_f: number;
+  readonly pipe_material?: ExpansionTankPipeMaterial;
+  readonly tank_type?: ExpansionTankType;
+  readonly p_fill_psig?: number;
+  readonly p_max_psig: number;
+  readonly static_height_ft?: number;
+  readonly min_top_psig?: number;
+  readonly relief_valve_psig?: number;
+  readonly relief_elevation_diff_ft?: number;
+  readonly elevation_ft?: number;
+  readonly safety_factor_pct?: number;
+  readonly selected_tank_gal?: number;
+  readonly selected_acceptance_gal?: number;
+}
+export interface ExpansionTankSizingDetail {
+  readonly systemMode: ExpansionTankSystemMode;
+  readonly fluid: ExpansionTankFluid;
+  readonly glycolPct: number;
+  readonly pipeMaterial: ExpansionTankPipeMaterial;
+  readonly tankType: ExpansionTankType;
+  readonly systemVolumeGal: number;
+  readonly heaterVolumeGal: number | null;
+  readonly pipingVolumeGal: number | null;
+  readonly tMinF: number;
+  readonly tMaxF: number;
+  readonly deltaTF: number;
+  readonly densityMinLbFt3: number;
+  readonly densityMaxLbFt3: number;
+  readonly specificVolumeMinFt3Lb: number;
+  readonly specificVolumeMaxFt3Lb: number;
+  readonly fluidExpansionFraction: number;
+  readonly waterReferenceExpansionFraction: number;
+  readonly glycolExpansionMultiplier: number;
+  readonly pipeAlphaPerF: number;
+  readonly pipeExpansionFraction: number;
+  readonly netExpansionFraction: number;
+  readonly netExpansionGal: number;
+  readonly elevationFt: number;
+  readonly atmosphericPressurePsia: number;
+  readonly staticHeightFt: number | null;
+  readonly minTopPsig: number | null;
+  readonly staticHeadPsig: number | null;
+  readonly minFillFromStaticPsig: number | null;
+  readonly fillPressureComputedFromStatic: boolean;
+  readonly staticHeadPass: boolean | null;
+  readonly pFillPsig: number;
+  readonly pMaxPsig: number;
+  readonly pFillPsia: number;
+  readonly pMaxPsia: number;
+  readonly recommendedPrechargePsig: number;
+  readonly baseAcceptanceFactor: number;
+  readonly acceptanceFactor: number;
+  readonly plainSteelAirAllowanceGal: number;
+  readonly safetyFactorPct: number;
+  readonly requiredAcceptanceGal: number;
+  readonly requiredTankGalUnfactored: number;
+  readonly requiredTankGal: number;
+  readonly reliefValvePsig: number | null;
+  readonly reliefElevationDiffFt: number;
+  readonly reliefElevationPressurePsig: number;
+  readonly pressureAtReliefValvePsig: number;
+  readonly maxAllowableAtTankPsig: number | null;
+  readonly reliefValveMarginPct: number | null;
+  readonly reliefValveStatus: ExpansionTankReliefStatus;
+  readonly reliefValvePass: boolean | null;
+  readonly selectedTankGal: number | null;
+  readonly selectedAcceptanceGal: number | null;
+  readonly tankVolumeUtilization: number | null;
+  readonly acceptanceUtilization: number | null;
+  readonly tankVolumePass: boolean | null;
+  readonly acceptanceVolumePass: boolean | null;
+  readonly passes: boolean | null;
+}
+export interface ExpansionTankSizingResult {
+  readonly calc: "plumbing.expansion_tank_sizing";
+  readonly passes: boolean | null;
+  readonly reliefValveStatus: ExpansionTankReliefStatus;
+  readonly detail: ExpansionTankSizingDetail;
+  readonly calculation: RunResult;
+}
+export interface ExpansionTankSizingBlockSpec extends ExpansionTankSizingSpec {
+  readonly mark?: string;
+  readonly title?: string;
+}
+export interface ExpansionTankSizingBlockOptions {
+  readonly template: "plumbing.expansion_tank_sizing";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number>>;
+}
+export type BoosterSystemType = "flush_valve" | "flush_tank";
+export type BoosterArrangement = "simplex" | "duplex_50_50" | "duplex_100_100" | "triplex_50_50_50" | "triplex_33_33_33";
+export type BoosterSizingStatus = "PASS" | "REVIEW";
+export interface BoosterPumpSizingSpec {
+  readonly mark?: string;
+  readonly design_flow_gpm?: number;
+  readonly total_wsfu?: number;
+  readonly system_type?: BoosterSystemType;
+  readonly min_suction_psi: number;
+  readonly max_suction_psi?: number;
+  readonly pump_elevation_ft?: number;
+  readonly suction_friction_loss_psi?: number;
+  readonly highest_fixture_elevation_ft: number;
+  readonly min_fixture_residual_psi?: number;
+  readonly meter_loss_psi?: number;
+  readonly rpz_loss_psi?: number;
+  readonly piping_friction_loss_psi?: number;
+  readonly safety_margin_psi?: number;
+  readonly lowest_fixture_elevation_ft?: number;
+  readonly max_allowed_pressure_psi?: number;
+  readonly arrangement?: BoosterArrangement;
+  readonly pump_efficiency?: number;
+  readonly motor_efficiency?: number;
+  readonly service_factor_margin?: number;
+  readonly site_elevation_ft?: number;
+  readonly water_temp_f?: number;
+  readonly npshr_ft?: number;
+  readonly npsh_margin_ft?: number;
+  readonly min_cycle_minutes?: number;
+  readonly low_flow_shutdown_gpm?: number;
+  readonly cut_in_psi?: number;
+  readonly cut_out_psi?: number;
+  readonly precharge_psi?: number;
+}
+export interface BoosterPumpSizingDetail {
+  readonly mark: string | null;
+  readonly status: BoosterSizingStatus;
+  readonly flowSource: "explicit_gpm" | "hunter_wsfu";
+  readonly totalWsfu: number | null;
+  readonly systemType: BoosterSystemType | null;
+  readonly designFlowGpm: number;
+  readonly minSuctionPsi: number;
+  readonly maxSuctionPsi: number;
+  readonly pumpElevationFt: number;
+  readonly suctionFrictionLossPsi: number;
+  readonly minSuctionAtPumpPsi: number;
+  readonly highestFixtureElevationFt: number;
+  readonly staticHeadPsi: number;
+  readonly minFixtureResidualPsi: number;
+  readonly meterLossPsi: number;
+  readonly rpzLossPsi: number;
+  readonly pipingFrictionLossPsi: number;
+  readonly safetyMarginPsi: number;
+  readonly requiredDischargePsi: number;
+  readonly boostRequired: boolean;
+  readonly boostPsi: number;
+  readonly tdhFt: number;
+  readonly lowestFixtureElevationFt: number;
+  readonly maxAllowedPressurePsi: number;
+  readonly maxStaticLowestPsi: number;
+  readonly overpressurePsi: number;
+  readonly prvRequired: boolean;
+  readonly prvThresholdElevationFt: number | null;
+  readonly pressureZoneRecommendation: string;
+  readonly arrangement: BoosterArrangement;
+  readonly arrangementLabel: string;
+  readonly totalPumps: number;
+  readonly dutyPumps: number;
+  readonly standbyPumps: number;
+  readonly pumpFlowGpm: number;
+  readonly firmCapacityGpm: number;
+  readonly pumpEfficiency: number;
+  readonly motorEfficiency: number;
+  readonly serviceFactorMargin: number;
+  readonly whpPerPump: number;
+  readonly bhpPerPump: number;
+  readonly requiredMotorHp: number;
+  readonly selectedMotorHp: number | null;
+  readonly motorInputKwPerPump: number;
+  readonly totalDutyKw: number;
+  readonly siteElevationFt: number;
+  readonly waterTempF: number;
+  readonly atmosphericPressurePsi: number;
+  readonly vaporPressurePsi: number;
+  readonly npshaFt: number;
+  readonly npshrFt: number;
+  readonly npshMarginRequiredFt: number;
+  readonly cavitationMarginFt: number;
+  readonly cavitationOk: boolean;
+  readonly minCycleMinutes: number;
+  readonly tankCycleFlowGpm: number;
+  readonly cutInPsi: number;
+  readonly cutOutPsi: number;
+  readonly prechargePsi: number;
+  readonly tankAcceptanceFactor: number;
+  readonly tankDrawdownGal: number;
+  readonly tankTotalGal: number;
+  readonly warnings: readonly string[];
+}
+export interface BoosterPumpSizingRun {
+  readonly calc: "plumbing.booster_pump_sizing";
+  readonly status: BoosterSizingStatus;
+  readonly detail: BoosterPumpSizingDetail;
+  readonly calculation: RunResult;
+}
+export interface BoosterPumpSizingBlockResult {
+  readonly template: "plumbing.booster_pump_sizing";
+  readonly options: Readonly<Record<string, string | number>>;
+}
+export type PrvWaterHammerPipeMaterial = "copper_l" | "copper_k" | "sch40_steel" | "pex" | "cpvc";
+
+/** Inputs for plumbing.prvWaterHammer (ASPE / IPC §604.8, §604.9, §607.3 & PDI-WH 201). */
+export interface PrvWaterHammerSpec {
+  readonly stationLabel?: string;
+  readonly basis?: string;
+  readonly inletStatic: Measure | number;
+  readonly inletResidual: Measure | number;
+  readonly outletSetpoint?: Measure | number;
+  readonly peakFlow: Measure | number;
+  readonly lowFlow?: Measure | number;
+  readonly waterTemp?: Measure | number;
+  readonly pipeMaterial: PrvWaterHammerPipeMaterial;
+  readonly branchDiameter: Measure | number;
+  readonly fixtureUnitsWsfu?: number;
+  readonly quickClosingFixtureCount?: number;
+  readonly branchLength?: Measure | number;
+  readonly closureTimeS?: number;
+  readonly maxTransient?: Measure | number;
+  readonly twoStageProvided?: boolean;
+  readonly arresterProvided?: boolean;
+  readonly arresterDistance?: Measure | number;
+}
+
+/** Inputs for plumbing.prvWaterHammerBlock: same as PrvWaterHammerSpec plus optional sheet title mark. */
+export interface PrvWaterHammerBlockSpec extends PrvWaterHammerSpec {
+  readonly mark?: string;
+}
+
+/** Live calculation sheet block payload ready for documents.placeCalcBlock. */
+export interface PrvWaterHammerBlock {
+  readonly template: "plumbing.prv_water_hammer";
+  readonly options: Readonly<Record<string, string | number>>;
+}
 
 export interface ExpansionTankSpec {
   readonly tank: string;
@@ -17509,6 +21660,7 @@ export interface FireHydraulicsSegmentOutput {
   readonly basis: string;
 }
 export interface FireHydraulicsSupplyOutput {
+  readonly exponent: 1.85;
   readonly staticPsi: number;
   readonly residualPsi: number;
   readonly testFlowGpm: number;
@@ -17521,13 +21673,15 @@ export interface FireHydraulicsSupplyOutput {
   readonly marginPsi: number;
   readonly safetyMarginPsi: number;
   readonly utilization: number | null;
-  readonly status: "PASS" | "FAIL";
+  /** UNVERIFIED when the margin holds only by extrapolating past testFlowGpm. */
+  readonly status: "PASS" | "FAIL" | "UNVERIFIED";
   readonly extrapolated: boolean;
   readonly source: string;
 }
 export interface FireHydraulicsResult {
   readonly runKey: string;
-  readonly status: "PASS" | "FAIL";
+  /** PASS only when the supply margin passes and every head, on the remote branch and on added equivalent branch lines, gets its design density and minimum pressure; supply.status is the supply margin alone. */
+  readonly status: FireHydraulicsSupplyOutput["status"];
   readonly remoteHeadPressurePsi: number;
   readonly remoteHeadFlowGpm: number;
   readonly branchFlowGpm: number;
@@ -17705,6 +21859,427 @@ export interface FireHydraulicsBlockResult {
   readonly options: Readonly<Record<string, string>>;
   readonly result: FireHydraulicsResult;
 }
+export type CompressedAirDryerType = "refrigerated" | "desiccant_heatless" | "none";
+export type CompressedAirControlMode = "load_unload" | "modulating" | "vsd";
+export type CompressedAirStatus = "PASS" | "FAIL";
+export interface CompressedAirReceiverSpec {
+  readonly mark?: string;
+  readonly peak_demand_scfm?: number;
+  readonly average_demand_scfm?: number;
+  readonly compressor_capacity_scfm?: number;
+  readonly duty_cycle_fraction?: number;
+  readonly max_duty_cycle_fraction?: number;
+  readonly leakage_allowance_fraction?: number;
+  readonly future_growth_factor?: number;
+  readonly dryer_type?: CompressedAirDryerType;
+  readonly dryer_purge_fraction?: number;
+  readonly control_mode?: CompressedAirControlMode;
+  readonly gal_per_scfm_override?: number;
+  readonly receiver_pressure_psig?: number;
+  readonly min_system_pressure_psig?: number;
+  readonly atmospheric_pressure_psia?: number;
+  readonly storage_time_min?: number;
+  readonly provided_receiver_gal?: number;
+  readonly distribution_pipe_id_in: number;
+  readonly equivalent_length_ft: number;
+  readonly air_temperature_f?: number;
+  readonly max_velocity_fps?: number;
+  readonly max_friction_loss_psi?: number;
+}
+export interface CompressedAirReceiverChecksOutput {
+  readonly dutyCycleOk: boolean;
+  readonly receiverVolumeOk: boolean;
+  readonly headerVelocityOk: boolean;
+  readonly headerFrictionOk: boolean;
+}
+export interface CompressedAirReceiverResult {
+  readonly runKey: string;
+  readonly status: CompressedAirStatus;
+  readonly pass: boolean;
+  readonly mark: string | null;
+  readonly demandMode: "average_and_peak" | "peak_burst_with_compressor";
+  readonly designAverageScfm: number | null;
+  readonly designPeakScfm: number;
+  readonly dryerType: CompressedAirDryerType;
+  readonly dryerPurgeScfm: number;
+  readonly dryerRatedScfm: number;
+  readonly requiredCompressorScfm: number;
+  readonly effectiveCompressorScfm: number;
+  readonly netCompressorScfm: number;
+  readonly actualDutyCycleFraction: number | null;
+  readonly surgeDeficitScfm: number;
+  readonly controlMode: CompressedAirControlMode;
+  readonly galPerScfmFactor: number;
+  readonly surgeReceiverCuft: number;
+  readonly surgeReceiverGal: number;
+  readonly controlFloorReceiverGal: number;
+  readonly requiredReceiverCuft: number;
+  readonly requiredReceiverGal: number;
+  readonly governingReceiverBasis: "surge_storage" | "control_cycling_floor";
+  readonly recommendedReceiverGal: number | null;
+  readonly parallelTanksRecommended: number;
+  readonly providedReceiverGal: number | null;
+  readonly evaluatedReceiverGal: number;
+  readonly receiverUtilization: number;
+  readonly headerAcfm: number;
+  readonly headerVelocityFps: number;
+  readonly maxVelocityFps: number;
+  readonly headerFrictionPsi: number;
+  readonly maxFrictionLossPsi: number;
+  readonly compressionRatio: number;
+  readonly specificScfmPerBhp: number;
+  readonly estimatedCompressorBhp: number;
+  readonly checks: CompressedAirReceiverChecksOutput;
+  readonly failedChecks: readonly string[];
+  readonly warnings: readonly string[];
+  readonly assumptions: readonly string[];
+}
+export interface CompressedAirReceiverBlockSpec {
+  readonly sheet: string;
+  readonly at: { readonly x: Measure; readonly y: Measure };
+  readonly inputs: CompressedAirReceiverSpec;
+  readonly title?: string;
+  readonly mark?: string;
+  readonly id?: string;
+  readonly textSize?: Measure;
+}
+export interface CompressedAirReceiverBlockResult {
+  readonly itemId: string;
+  readonly template: "plumbing.compressed_air_receiver";
+  readonly options: Readonly<Record<string, string>>;
+  readonly result: CompressedAirReceiverResult;
+}
+
+export type SumpServiceType = "sewage_ejector" | "clear_water_sump";
+export type SumpPumpArrangement = "simplex" | "duplex";
+export type SumpDischargePipeIn = 1.5 | 2 | 2.5 | 3 | 4 | 6;
+export type SumpDischargeMaterial = "sch40_pvc" | "cast_iron" | "sch40_steel" | "copper_l";
+export interface SumpEjectorPumpSpec {
+  readonly service_type: SumpServiceType;
+  readonly inflow_gpm?: number;
+  readonly drainage_fixture_units_dfu?: number;
+  readonly subsoil_area_sf?: number;
+  readonly subsoil_rate_gpm_per_1000sf?: number;
+  readonly elevator_pit_count?: number;
+  readonly average_inflow_gpm?: number;
+  readonly pump_arrangement?: SumpPumpArrangement;
+  readonly pump_design_gpm?: number;
+  readonly serves_water_closet?: boolean;
+  readonly is_grinder_pump?: boolean;
+  readonly discharge_pipe_in: SumpDischargePipeIn;
+  readonly discharge_material?: SumpDischargeMaterial;
+  readonly static_lift_ft: number;
+  readonly discharge_length_ft: number;
+  readonly minor_loss_k_total?: number;
+  readonly pit_diameter_in?: number;
+  readonly inlet_invert_below_rim_ft: number;
+  readonly drawdown_depth_ft?: number;
+  readonly bottom_dead_depth_ft?: number;
+  readonly alarm_clearance_ft?: number;
+  readonly max_starts_per_hour?: number;
+  readonly pump_efficiency?: number;
+  readonly motor_efficiency?: number;
+  readonly has_check_valve?: boolean;
+  readonly has_isolation_valve?: boolean;
+  readonly has_gas_tight_cover?: boolean;
+  readonly has_dedicated_vent?: boolean;
+  readonly has_high_water_alarm?: boolean;
+}
+export interface SumpComplianceCheckOutput {
+  readonly code: string;
+  readonly label: string;
+  readonly citation: string;
+  readonly required: string;
+  readonly actual: string;
+  readonly status: "PASS" | "FAIL" | "WARN";
+  readonly message: string;
+}
+export interface SumpEjectorPumpResult {
+  readonly runKey: string;
+  readonly status: "PASS" | "FAIL";
+  readonly serviceType: SumpServiceType;
+  readonly pumpArrangement: SumpPumpArrangement;
+  readonly peakInflowGpm: number;
+  readonly averageInflowGpm: number;
+  readonly pumpDesignGpm: number;
+  readonly dischargeVelocityFps: number;
+  readonly frictionLossFt: number;
+  readonly minorLossFt: number;
+  readonly tdhFt: number;
+  readonly hydraulicBhp: number;
+  readonly motorHp: number;
+  readonly electricalKw: number;
+  readonly pitDiameterIn: number;
+  readonly pitAreaSqft: number;
+  readonly workingVolumeGal: number;
+  readonly minWorkingVolumeGal: number;
+  readonly minWorkingVolumeSimplexGal: number;
+  readonly minWorkingVolumeDuplexGal: number;
+  readonly totalPitDepthFt: number;
+  readonly minCycleTimeSimplexMin: number;
+  readonly minCycleTimeDuplexMin: number;
+  readonly worstCaseStartsSimplexPerHr: number;
+  readonly worstCaseStartsDuplexPerHr: number;
+  readonly worstCaseStartsPerHr: number;
+  readonly minRunTimeMin: number;
+  readonly detentionMin: number;
+  readonly checks: readonly SumpComplianceCheckOutput[];
+  readonly failures: readonly string[];
+  readonly warnings: readonly string[];
+  readonly assumptions: readonly string[];
+}
+export interface SumpEjectorPumpBlockSpec {
+  readonly sheet: string;
+  readonly at: { readonly x: Measure; readonly y: Measure };
+  readonly inputs: SumpEjectorPumpSpec;
+  readonly title?: string;
+  readonly mark?: string;
+  readonly id?: string;
+  readonly textSize?: Measure;
+}
+export type OilInterceptorServiceMode =
+  | "parking_garage"
+  | "repair_garage"
+  | "car_wash"
+  | "hydraulic_elevator"
+  | "industrial_wash_bay"
+  | "custom";
+export interface OilInterceptorSpec {
+  readonly service_mode?: OilInterceptorServiceMode;
+  readonly drained_area_sqft?: number;
+  readonly design_flow_gpm?: number;
+  readonly floor_drain_count?: number;
+  readonly floor_drain_gpm_each?: number;
+  readonly hose_station_count?: number;
+  readonly hose_station_gpm_each?: number;
+  readonly additional_flow_gpm?: number;
+  readonly elevator_oil_reservoir_gal?: number;
+  readonly oil_sg?: number;
+  readonly water_temp_f?: number;
+  readonly droplet_diameter_microns?: number;
+  readonly turbulence_factor?: number;
+  readonly min_retention_min?: number;
+  readonly sediment_storage_pct?: number;
+  readonly min_oil_storage_pct?: number;
+  readonly provided_volume_gal?: number;
+  readonly provided_oil_storage_gal?: number;
+  readonly liquid_depth_in?: number;
+  readonly water_seal_in?: number;
+  readonly vent_diameter_in?: number;
+  readonly length_ft?: number;
+  readonly width_ft?: number;
+  readonly surface_area_ft2?: number;
+  readonly aspect_ratio_l_to_w?: number;
+  readonly coalescing_plate_pack?: boolean;
+  readonly coalescing_area_factor?: number;
+}
+export interface OilInterceptorCheckRow {
+  readonly key: string;
+  readonly label: string;
+  readonly provided: string;
+  readonly required: string;
+  readonly pass: boolean;
+  readonly basis: string;
+}
+export interface OilInterceptorChecks {
+  readonly volumeOk: boolean;
+  readonly depthOk: boolean;
+  readonly waterSealOk: boolean;
+  readonly retentionOk: boolean;
+  readonly stokesSurfaceOk: boolean;
+  readonly horizontalVelocityOk: boolean;
+  readonly oilStorageOk: boolean;
+  readonly ventOk: boolean;
+  readonly overallPass: boolean;
+}
+export interface OilInterceptorResult {
+  readonly runKey: string;
+  readonly status: "PASS" | "FAIL";
+  readonly serviceMode: OilInterceptorServiceMode;
+  readonly serviceLabel: string;
+  readonly flowSource: "explicit" | "derived";
+  readonly designFlowGpm: number;
+  readonly designFlowCfm: number;
+  readonly drainedAreaSqft: number;
+  readonly ipcMinVolumeFt3: number;
+  readonly ipcMinVolumeGal: number;
+  readonly stokesRiseVelocityFpm: number;
+  readonly requiredSurfaceAreaFt2: number;
+  readonly providedSurfaceAreaFt2: number;
+  readonly horizontalVelocityFpm: number;
+  readonly maxHorizontalVelocityFpm: number;
+  readonly effectiveLiquidVolumeGal: number;
+  readonly actualRetentionMin: number;
+  readonly requiredVolumeGal: number;
+  readonly governingVolumeBasis: "ipc_area" | "retention_time" | "stokes_surface" | "elevator_oil_reservoir";
+  readonly recommendedStandardSizeGal: number;
+  readonly volumeAutoSelected: boolean;
+  readonly evaluatedVolumeGal: number;
+  readonly requiredOilStorageGal: number;
+  readonly providedOilStorageGal: number;
+  readonly checks: OilInterceptorChecks;
+  readonly checkRows: readonly OilInterceptorCheckRow[];
+  readonly warnings: readonly string[];
+  readonly assumptions: readonly string[];
+}
+export interface OilInterceptorBlockSpec {
+  readonly sheet: string;
+  readonly at: { readonly x: Measure; readonly y: Measure };
+  readonly inputs: OilInterceptorSpec;
+  readonly title?: string;
+  readonly mark?: string;
+  readonly id?: string;
+  readonly textSize?: Measure;
+}
+export interface SumpEjectorPumpBlockResult {
+  readonly itemId: string;
+  readonly template: "plumbing.sump_ejector_pump";
+  readonly options: Readonly<Record<string, string>>;
+  readonly result: SumpEjectorPumpResult;
+}
+export interface OilInterceptorBlockResult {
+  readonly itemId: string;
+  readonly template: "plumbing.oil_interceptor";
+  readonly options: Readonly<Record<string, string>>;
+  readonly result: OilInterceptorResult;
+}
+
+export type NacWireAwg = "18" | "16" | "14" | "12" | "10";
+export type NacCircuitClass = "class_b" | "class_a";
+export type NacCalculationMethod = "point_to_point" | "lumped_end_of_line";
+export type NacFeedDirection = "outgoing_feed" | "return_feed";
+export type NacComplianceStatus = "PASS" | "FAIL";
+export interface NacSegmentSpec {
+  readonly label: string;
+  readonly distance_from_prev_ft: number;
+  readonly appliance_count?: number;
+  readonly current_per_appliance_a: number;
+}
+export interface NacVoltageDropSpec {
+  readonly mark?: string;
+  readonly circuit_class?: NacCircuitClass;
+  readonly method?: NacCalculationMethod;
+  readonly wire_awg?: NacWireAwg;
+  readonly ambient_temp_c?: number;
+  readonly panel_nominal_v?: number;
+  readonly panel_battery_min_v?: number;
+  readonly min_appliance_operating_v?: number;
+  readonly max_vd_pct?: number;
+  readonly panel_nac_rating_a?: number;
+  readonly spare_current_margin_pct?: number;
+  readonly segments?: readonly NacSegmentSpec[];
+  readonly total_run_ft?: number;
+  readonly total_alarm_current_a?: number;
+  readonly return_leg_ft?: number;
+  readonly standby_current_a?: number;
+  readonly other_alarm_current_a?: number;
+  readonly standby_hours?: number;
+  readonly alarm_minutes?: number;
+  readonly battery_safety_factor?: number;
+  readonly provided_battery_ah?: number;
+}
+export interface NacSegmentOutput {
+  readonly index: number;
+  readonly label: string;
+  readonly distanceFt: number;
+  readonly cumulativeDistanceFt: number;
+  readonly applianceCount: number;
+  readonly currentPerApplianceA: number;
+  readonly localCurrentA: number;
+  readonly cumulativeCurrentA: number;
+  readonly segmentVdV: number;
+  readonly cumulativeVdV: number;
+  readonly nodeVoltageV: number;
+  readonly nodeVoltageOk: boolean;
+}
+export interface NacWireOptionOutput {
+  readonly awg: NacWireAwg;
+  readonly resistanceOhmPerKft: number;
+  readonly worstCaseVdV: number;
+  readonly voltageDropPct: number;
+  readonly eolVoltageV: number;
+  readonly passes: boolean;
+}
+export interface NacBatterySizingOutput {
+  readonly standbyCurrentA: number;
+  readonly nacAlarmCurrentA: number;
+  readonly otherAlarmCurrentA: number;
+  readonly totalSystemAlarmCurrentA: number;
+  readonly standbyHours: number;
+  readonly alarmMinutes: number;
+  readonly batterySafetyFactor: number;
+  readonly standbyAh: number;
+  readonly alarmAh: number;
+  readonly subtotalAh: number;
+  readonly requiredBatteryAh: number;
+  readonly selectedBatteryAh: number | null;
+  readonly providedBatteryAh: number | null;
+  readonly batteryCapacityOk: boolean;
+}
+export interface NacComplianceFlagsOutput {
+  readonly eolVoltageOk: boolean;
+  readonly voltageDropPctOk: boolean;
+  readonly circuitCurrentOk: boolean;
+  readonly spareMarginOk: boolean;
+  readonly batteryCapacityOk: boolean;
+  readonly overallPass: boolean;
+}
+export interface NacVoltageDropResult {
+  readonly runKey: string;
+  readonly calc: "electrical.nac_voltage_drop";
+  readonly status: NacComplianceStatus;
+  readonly mark: string | null;
+  readonly circuitClass: NacCircuitClass;
+  readonly method: NacCalculationMethod;
+  readonly wireAwg: NacWireAwg;
+  readonly ambientTempC: number;
+  readonly resistanceOhmPerKft: number;
+  readonly panelNominalV: number;
+  readonly panelBatteryMinV: number;
+  readonly minApplianceOperatingV: number;
+  readonly maxAllowedVdV: number;
+  readonly maxVdPct: number;
+  readonly panelNacRatingA: number;
+  readonly spareCurrentMarginPct: number;
+  readonly usableCircuitLimitA: number;
+  readonly totalAppliances: number | null;
+  readonly totalAlarmCurrentA: number;
+  readonly circuitUtilizationPct: number;
+  readonly totalRunFt: number;
+  readonly returnLegFt: number | null;
+  readonly effectiveFaultLoopFt: number;
+  readonly forwardVdV: number;
+  readonly reverseVdV: number | null;
+  readonly governingFeedDirection: NacFeedDirection;
+  readonly worstCaseVdV: number;
+  readonly voltageDropPct: number;
+  readonly eolVoltageV: number;
+  readonly voltageMarginV: number;
+  readonly recommendedWireAwg: NacWireAwg | null;
+  readonly wireOptions: readonly NacWireOptionOutput[];
+  readonly segments: readonly NacSegmentOutput[];
+  readonly reverseSegments: readonly NacSegmentOutput[];
+  readonly battery: NacBatterySizingOutput;
+  readonly compliance: NacComplianceFlagsOutput;
+  readonly failedChecks: readonly string[];
+  readonly warnings: readonly string[];
+  readonly assumptions: readonly string[];
+}
+export interface NacVoltageDropBlockSpec {
+  readonly sheet: string;
+  readonly at: { readonly x: Measure; readonly y: Measure };
+  readonly inputs: NacVoltageDropSpec;
+  readonly title?: string;
+  readonly mark?: string;
+  readonly id?: string;
+  readonly textSize?: Measure;
+}
+export interface NacVoltageDropBlockResult {
+  readonly itemId: string;
+  readonly template: "electrical.nac_voltage_drop";
+  readonly options: Readonly<Record<string, string>>;
+  readonly result: NacVoltageDropResult;
+}
 
 export interface HotWaterLoopSpec {
   /** The water heater. */
@@ -17737,6 +22312,56 @@ export interface HotWaterLoopReview {
     readonly elementIds: readonly string[]; readonly message: string;
   }[];
   readonly notChecked: readonly string[];
+}
+
+export type DhwRecircNominalSizeIn = 0.5 | 0.75 | 1 | 1.25 | 1.5 | 2 | 2.5 | 3 | 4;
+export type DhwRecircPipeMaterial = "copper_l" | "copper_k" | "pex" | "cpvc" | "stainless";
+export type DhwRecircInsulationThicknessIn = 0 | 0.5 | 1 | 1.5 | 2;
+export type DhwRecircSegmentRole = "supply_main" | "supply_riser" | "return_main" | "return_riser";
+
+/** One straight pipe segment in the DHW recirculation index circuit (1-12 segments). */
+export interface DhwRecircSegmentSpec {
+  readonly id: string;
+  readonly nominalSizeIn: DhwRecircNominalSizeIn;
+  /** Length Measure (e.g. units.ft(250)) or finite number in ft. */
+  readonly length: Measure | number;
+  readonly pipeMaterial: DhwRecircPipeMaterial;
+  readonly insulationThicknessIn: DhwRecircInsulationThicknessIn;
+  readonly insulationK?: number;
+  /** Temperature Measure or finite number in degF (default 70). */
+  readonly ambientTemp?: Measure | number;
+  readonly segmentRole?: DhwRecircSegmentRole;
+}
+
+/** Inputs for plumbing.dhwRecirculationLoop (ASPE Vol. 2 / ASHRAE 90.1 / IECC C404.4). */
+export interface DhwRecircSpec {
+  readonly loopName?: string;
+  readonly basis?: string;
+  /** Temperature Measure or finite number in degF (default 140). */
+  readonly supplyTemp?: Measure | number;
+  readonly allowableDeltaTF?: number;
+  readonly fittingAllowancePct?: number;
+  /** Length Measure or finite number in ft w.c. (default 5). */
+  readonly staticBalancingLoss?: Measure | number;
+  readonly pumpEfficiency?: number;
+  readonly operatingHoursPerDay?: number;
+  readonly returnPipeSizeIn?: DhwRecircNominalSizeIn;
+  readonly returnPipeMaterial?: DhwRecircPipeMaterial;
+  readonly providedPumpGpm?: number;
+  /** Length Measure or finite number in ft w.c. */
+  readonly providedPumpHead?: Measure | number;
+  readonly segments: readonly DhwRecircSegmentSpec[];
+}
+
+/** Inputs for plumbing.dhwRecirculationLoopBlock: same as DhwRecircSpec plus optional sheet mark. */
+export interface DhwRecircBlockSpec extends DhwRecircSpec {
+  readonly mark?: string;
+}
+
+/** Live calculation sheet block payload ready for documents.placeCalcBlock. */
+export interface DhwRecircBlock {
+  readonly template: "plumbing.dhw_recirculation_loop";
+  readonly options: Readonly<Record<string, string | number>>;
 }
 
 export interface TrapArmSpec {
@@ -18365,6 +22990,12 @@ export interface AnalyticalSurface {
   readonly subSurfaces: readonly AnalyticalSubSurface[];
   /** Openings in the roof over the room that are counted as roof. Empty: nothing is in it, and the element is the roof. Unstated: what is in it states no SHGC or U-value. Partly: this much is beside the part that does. Ceiling: a ceiling closes the room off from this much of it. Unresolved: what other parts leave of a part that states one can't be worked out. */
   readonly roofedOpenings?: readonly { readonly hostElementId: string; readonly elementId: string; readonly reason: "empty" | "unstated" | "partly" | "ceiling" | "unresolved"; readonly areaM2: number }[];
+  /** Roof openings behind clouds and soffits. Use these areas for room air boundaries. The main fields retain the thermal view. */
+  readonly behindPartialCeilings?: {
+    readonly netAreaM2: number;
+    readonly subSurfaces: readonly AnalyticalSubSurface[];
+    readonly roofedOpenings: NonNullable<AnalyticalSurface["roofedOpenings"]>;
+  };
 }
 export interface SpaceAnalyticalBoundaries {
   readonly spaceId: string;
@@ -18373,6 +23004,8 @@ export interface SpaceAnalyticalBoundaries {
   readonly spaceRole: SpaceRole;
   readonly levelId?: string;
   readonly verticalBounds: SpaceVerticalBounds;
+  /** Present for multiple valid outlines, in room ID order. */
+  readonly outlineBounds?: readonly SpaceVerticalBounds[];
   readonly surfaces: readonly AnalyticalSurface[];
   readonly closureFluxM2: number;
   readonly watertight: boolean;
@@ -18489,6 +23122,29 @@ export interface SurveyControlReview {
   readonly notInList: readonly string[];
   readonly partChecks: readonly SurveyControlPartCheck[];
   readonly partCounts: Readonly<Record<SurveyControlPartStatus, number>>;
+}
+export interface BenchmarkTerrainCheckSpec {
+  readonly surface: string;
+  /** The height datum the terrain's source states. A surface doesn't store its own. */
+  readonly terrainDatum: string;
+  readonly tolerance: Measure;
+}
+export interface BenchmarkTerrainRow {
+  readonly benchmarkId: string; readonly name: string;
+  readonly status: "agrees" | "differs" | "not_comparable";
+  /** Heights above the site's datum. differenceMm is terrain minus benchmark. */
+  readonly benchmarkMm: number; readonly terrainMm: number | null; readonly differenceMm: number | null;
+  readonly reason: string | null;
+}
+export interface BenchmarkTerrainReport {
+  readonly surfaceId: string; readonly siteDatum: string | null; readonly terrainDatum: string; readonly toleranceMm: number;
+  /** Height of project zero above the site's datum, which every terrain height was read from. */
+  readonly projectZeroMm: number;
+  /** Where each datum came from and what ties the terrain to it. Print it with the rows. */
+  readonly basis: string;
+  readonly rows: readonly BenchmarkTerrainRow[];
+  readonly counts: Readonly<Record<"agrees" | "differs" | "not_comparable", number>>;
+  readonly note: string;
 }
 export interface SurfaceElevationSpec {
   readonly x: Measure; readonly y: Measure;
@@ -19194,6 +23850,320 @@ export interface ExportDuctBlanksSpec {
   readonly fileName?: string;
 }
 
+export interface ShearPlateFabricationSpec {
+  /** A level steel beam. Its section, place and grade come from the model. */
+  readonly beam: string;
+  /** The steel columns at the beam's start and end. */
+  readonly startColumn: string;
+  readonly endColumn: string;
+  /** Where the connection's sizes come from, such as a drawing or calculation. Printed in the report. */
+  readonly source: string;
+  readonly columnFace: "flange";
+  /** The side of the beam's web the plates are on, as a direction in plan: \`{ x: -1, y: 0 }\` is west. */
+  readonly plateSide: { readonly x: number; readonly y: number };
+  readonly plate: { readonly thickness: Measure; readonly width: Measure; readonly height: Measure; readonly grade: string; readonly topBelowBeamTop: Measure };
+  readonly bolts: {
+    readonly diameter: Measure; readonly hole: Measure; readonly grade: string; readonly length: Measure; readonly rows: number; readonly pitch: Measure;
+    /** From the plate's top and bottom edges to the nearest bolt. */
+    readonly verticalEdge: Measure;
+    readonly lineFromColumn: Measure; readonly firstBelowBeamTop: Measure;
+  };
+  readonly weld: { readonly type: "fillet_both_sides"; readonly size: Measure };
+  /** Between the column's face and the beam's end. */
+  readonly beamEndGap: Measure;
+  /** Needed only where the model states no grade. One that disagrees with the model is refused. */
+  readonly beamGrade?: string;
+  readonly columnGrade?: string;
+  readonly drawingUnits: "feet_inches" | "millimeters";
+  readonly paper: "ARCH-D" | "ANSI-B" | "ANSI-C" | "ANSI-D" | "A3" | "A2";
+  readonly label?: string;
+  readonly fileName?: string;
+}
+
+export interface ShearPlateFabricationReport {
+  readonly status: "NOT FOR FABRICATION";
+  readonly note: string;
+  /** Marks are provisional: they can change the next time the files are made. */
+  readonly pieces: readonly { readonly provisionalMark: string; readonly piece: "beam" | "plate"; readonly profile: string; readonly grade: string; readonly quantity: number; readonly lengthMm: number; readonly weightKg: number }[];
+  readonly bolts: { readonly count: number; readonly diameterMm: number; readonly lengthMm: number; readonly grade: string };
+  readonly checks: readonly { readonly check: string; readonly passed: true }[];
+  readonly warnings: readonly string[];
+  /** What nobody has checked. Read it to the person before they use the files. */
+  readonly notCovered: readonly string[];
+  readonly files: readonly string[];
+}
+
+/**
+ * How a joint's bolts go in and are tightened, as the shop or its tool's data sheet says. Nothing here has a default: a part of the
+ * check with an input missing reads NOT CHECKED. No wrench or socket is known to the kit, so never guess one.
+ */
+export interface BoltAccess {
+  /** The side the bolt is pushed in from, where its head ends up. */
+  readonly headSide?: "plate" | "beam_web";
+  /** Across the corners. */
+  readonly headAcross?: Measure; readonly headHeight?: Measure; readonly nutAcross?: Measure; readonly nutHeight?: Measure; readonly washerAcross?: Measure; readonly washerThickness?: Measure;
+  /** Free space wanted around and behind the bolt, nut and washers while they go in. */
+  readonly insertClearance?: Measure;
+  /** Which end the tool turns. */
+  readonly turned?: "nut" | "head";
+  /** The space the tool takes, from the end it turns outward, as up to five round lengths, and the free space it needs around and behind it. */
+  readonly tool?: { readonly name?: string; readonly source?: { readonly basis: "manufacturer_data" | "shop_envelope" | "synthetic_example"; readonly document: string; readonly revision: string }; readonly steps?: readonly { readonly diameter: Measure; readonly length: Measure }[]; readonly radialClearance?: Measure; readonly axialClearance?: Measure };
+  /** Which steel is up when these bolts go in. Without it, other steel in the way reads NOT CHECKED, since no erection sequence is assumed. */
+  readonly steelInPlace?: "whole_job" | "this_joint";
+}
+
+/** One single-plate design. Every size is needed before a joint is ready. What is left out is listed, never assumed. */
+export interface SinglePlateSpecification {
+  /** \`single_plate\`, or one of the other kinds below. Any kind that is not covered makes its joints \`unsupported\`. */
+  readonly kind: "single_plate" | (string & {});
+  readonly support?: "column_flange" | "column_web" | "girder_web";
+  /** \`top\` cuts the beam's top corner away at a girder's web and needs the three sizes below. No other cope is covered. */
+  readonly cope?: "none" | "top";
+  /** In from the beam's own end. */
+  readonly copeLength?: Measure;
+  /** Down from the beam's top. */
+  readonly copeDepth?: Measure;
+  /** Of the cope's inside corner. */
+  readonly copeRadius?: Measure;
+  /** The document the sizes come from and its revision, never a person. */
+  readonly design?: { readonly basis: "external_design" | "synthetic_example"; readonly document: string; readonly revision: string };
+  readonly plateThickness?: Measure;
+  /** Out from the face the plate is welded to. */
+  readonly plateWidth?: Measure;
+  readonly plateHeight?: Measure;
+  readonly plateGrade?: string;
+  readonly plateTopBelowBeamTop?: Measure;
+  readonly boltDiameter?: Measure;
+  readonly holeDiameter?: Measure;
+  readonly boltGrade?: string;
+  readonly boltLength?: Measure;
+  readonly boltRows?: number;
+  readonly boltPitch?: Measure;
+  /** From the plate's top and bottom edges to the nearest bolt. */
+  readonly boltVerticalEdge?: Measure;
+  /** From the face the plate is welded to, to the bolts. */
+  readonly boltLineFromSupport?: Measure;
+  readonly firstBoltBelowBeamTop?: Measure;
+  readonly weldType?: "fillet_both_sides";
+  readonly weldSize?: Measure;
+  /** From the support's nearest steel to the beam's end: a column's flange, or the tips of the flanges beside a web. */
+  readonly beamEndGap?: Measure;
+  /** What the design says of the fasteners beside their size. Anything left out is printed as not stated and listed. */
+  readonly fastening?: {
+    readonly holeType?: "standard" | "oversize"; readonly nutsPerBolt?: number; readonly nutGrade?: string; readonly washersPerBolt?: number; readonly washerGrade?: string;
+    /** Which side the washer is on, and how the bolts are tightened, in the document's words. */
+    readonly washerPlace?: string; readonly installation?: string;
+    /** What the check of the room to put the bolts in and tighten them needs. Without it every joint reads NOT CHECKED. */
+    readonly access?: BoltAccess;
+  };
+}
+
+/** What every bolted connection beside a single plate states. No size is worked out from a load, and none has a default. */
+export interface BoltedConnectionDesign {
+  /** The document the sizes come from and its revision, never a person. */
+  readonly design?: { readonly basis: "external_design" | "synthetic_example"; readonly document: string; readonly revision: string };
+  readonly boltDiameter?: Measure; readonly holeDiameter?: Measure; readonly boltGrade?: string;
+  readonly fastening?: SinglePlateSpecification["fastening"];
+}
+/** A plate welded square across a beam's end in the shop and bolted to a column in the field, two bolts to a row. */
+export interface EndPlateSpecification extends BoltedConnectionDesign {
+  readonly kind: "end_plate"; readonly support?: "column_flange" | "column_web";
+  readonly plateThickness?: Measure; readonly plateWidth?: Measure; readonly plateHeight?: Measure; readonly plateGrade?: string;
+  /** How far the plate stands above the beam's top. It hangs below the bottom by whatever is left of its height. */
+  readonly plateAboveBeam?: Measure;
+  readonly boltLength?: Measure; readonly boltRows?: number; readonly boltPitch?: Measure; readonly boltGauge?: Measure;
+  /** Has to equal the space below the last row, the one arrangement covered. */
+  readonly firstRowBelowPlateTop?: Measure;
+  readonly weldType?: "fillet_all_around"; readonly weldSize?: Measure;
+}
+/** Two angles bolted to a beam's web in the shop, one on each side, and to a support in the field. */
+export interface ClipAngleSpecification extends BoltedConnectionDesign {
+  readonly kind: "clip_angles"; readonly support?: "column_flange" | "column_web" | "girder_web";
+  readonly angle?: { readonly name: string; readonly legOnBeam: Measure; readonly legOnSupport: Measure; readonly thickness: Measure; /** Of the curve between the legs. */ readonly rootRadius: Measure };
+  readonly angleGrade?: string;
+  /** Has to equal its rows, pitch and two vertical edges. */
+  readonly angleLength?: Measure;
+  readonly angleTopBelowBeamTop?: Measure; readonly boltRows?: number; readonly boltPitch?: Measure; readonly boltVerticalEdge?: Measure;
+  /** From the support's face to the bolts in the beam. */
+  readonly beamBoltsFromSupport?: Measure;
+  /** From the beam's web to the bolts in the support. */
+  readonly supportBoltsFromWeb?: Measure;
+  readonly beamBoltLength?: Measure; readonly supportBoltLength?: Measure; readonly beamEndGap?: Measure;
+}
+/** A plate on each flange with a single plate on the web, welded to a column's flange in the shop and bolted to the beam in the field. */
+export interface MomentPlateSpecification extends BoltedConnectionDesign {
+  readonly kind: "moment_plates"; readonly support?: "column_flange";
+  /** The \`single_plate\` in the same \`specifications\` that joins the web. */
+  readonly webSpecification?: string;
+  readonly plateThickness?: Measure; readonly plateWidth?: Measure;
+  /** Out from the column's flange. */
+  readonly plateLength?: Measure;
+  readonly plateGrade?: string; readonly boltLength?: Measure;
+  /** Along the beam, in two lines. */
+  readonly boltRows?: number;
+  readonly boltPitch?: Measure; readonly boltGauge?: Measure; readonly firstBoltFromBeamEnd?: Measure; readonly boltEndEdge?: Measure;
+  readonly weldType?: "fillet_both_sides"; readonly weldSize?: Measure;
+}
+/** Two pieces of one section end to end, with a plate on each flange and one on each side of the web, all bolted in the field. It goes in \`splices\`. */
+export interface SplicePlateSpecification extends BoltedConnectionDesign {
+  readonly kind: "splice_plates";
+  /** Between the two ends. Zero where they bear. */
+  readonly endGap?: Measure;
+  readonly plateGrade?: string;
+  /** Each length has to equal the gap, edges and pitches it is made of. Rows are on each side of the joint. */
+  readonly flangePlateThickness?: Measure; readonly flangePlateWidth?: Measure; readonly flangePlateLength?: Measure;
+  readonly flangeBoltRows?: number; readonly flangeBoltPitch?: Measure; readonly flangeBoltGauge?: Measure; readonly flangeBoltEdge?: Measure; readonly flangeBoltLength?: Measure;
+  readonly webPlateThickness?: Measure; readonly webPlateHeight?: Measure; readonly webPlateLength?: Measure;
+  readonly webBoltRows?: number; readonly webBoltColumns?: number; readonly webBoltPitch?: Measure; readonly webBoltColumnPitch?: Measure; readonly webBoltEdge?: Measure; readonly webBoltLength?: Measure;
+}
+
+/** A base plate under a column, with four rods set in concrete by others. */
+export interface BasePlateSpecification {
+  readonly kind: "base_plate";
+  readonly design?: { readonly basis: "external_design" | "synthetic_example"; readonly document: string; readonly revision: string };
+  /** What the foot of the column in the model is. With \`plate_underside\` the shaft is cut back by the plate's thickness. */
+  readonly modelFoot?: "plate_underside" | "plate_top";
+  readonly plateThickness?: Measure;
+  /** Along the column's depth. */
+  readonly plateLength?: Measure;
+  /** Across the column's flanges. */
+  readonly plateWidth?: Measure;
+  readonly plateGrade?: string;
+  readonly holeDiameter?: Measure;
+  readonly rodDiameter?: Measure;
+  readonly rodGrade?: string;
+  readonly rodSpacingAlongDepth?: Measure;
+  readonly rodSpacingAcross?: Measure;
+  /** Above the top of the plate. */
+  readonly rodProjection?: Measure;
+  /** Below the underside of the grout. */
+  readonly rodEmbedment?: Measure;
+  readonly groutThickness?: Measure;
+  /** A square plate washer on each rod, shipped loose. */
+  readonly washerSize?: Measure;
+  readonly washerThickness?: Measure;
+  readonly washerHole?: Measure;
+  readonly weldType?: "fillet_all_around";
+  readonly weldSize?: Measure;
+  /** What the design says of the rods beside their size. Anything left out is printed as not stated and listed. */
+  readonly rodHardware?: { readonly nutsPerRod?: number; /** Of these, how many go under the plate, to level it. */ readonly nutsUnderPlate?: number; readonly nutGrade?: string; /** How the plate is set and leveled, in the document's words. */ readonly setting?: string };
+}
+
+/** The \`job-record.json\` of the last ZIP, whole and unchanged. */
+export type SteelFrameJobRecord = Readonly<Record<string, unknown>>;
+
+export interface SteelFrameJob {
+  /** Beams and columns, 250 at most. Their place, section and grade come from the model. */
+  readonly members: readonly string[];
+  /** The designs somebody supplied, by name. */
+  readonly specifications?: Readonly<Record<string, SinglePlateSpecification | EndPlateSpecification | ClipAngleSpecification | MomentPlateSpecification | SplicePlateSpecification | BasePlateSpecification>>;
+  /** Which design goes at which beam end. Leave it out and the report lists every joint and what it needs. */
+  readonly joints?: readonly { readonly beam: string; readonly end: "start" | "end"; readonly specification: string }[];
+  /** Which two members a \`splice_plates\` design joins end to end. */
+  readonly splices?: readonly { readonly members: readonly [string, string]; readonly specification: string }[];
+  /** The shop's own preferences and where they come from. They never override a design's size. */
+  readonly fabricator?: {
+    readonly source?: string;
+    /** The side of the beam's web the plate is on, for someone at the support looking along the beam. */
+    readonly plateSide?: "left_from_support" | "right_from_support";
+    readonly drawingUnits?: "feet_inches" | "millimeters";
+    readonly paper?: "ARCH-D" | "ANSI-B" | "ANSI-C" | "ANSI-D" | "A3" | "A2";
+  };
+  /**
+   * Members that are no wide flange from Mutiny's catalog need no more than an outline and a label: a channel, angle, tube or made-up wide
+   * flange drawn with its rounded corners is read from the model. This adds what a model lacks.
+   */
+  readonly shapes?: {
+    /** A steel catalogue in Mutiny's own format, with only the rows this job uses. It gives a labelled shape its published weight and the curves its outline lacks, and has to agree with the outline. */
+    readonly catalogue?: unknown;
+    /** A name for a member whose own record has none, by its ID. */
+    readonly members?: Readonly<Record<string, string>>;
+    /** Which wall a tube named only by its designation is made with. */
+    readonly tubeWall?: "design" | "nominal";
+  };
+  /** Beams made with plain ends, whose connections are not in this job. The report says so. */
+  readonly plainEnds?: readonly string[];
+  /** \`in_this_job\` needs a base plate in \`bases\` for every column. \`not_in_this_job\` leaves every column's base detail out and says so. */
+  readonly columnBases?: "in_this_job" | "not_in_this_job";
+  /** Which base plate goes under which column. */
+  readonly bases?: readonly { readonly column: string; readonly specification: string }[];
+  /** What the model does not know, for the title block of every sheet. Left out, a cell reads NOT STATED. Nobody can be named as having checked or approved. */
+  readonly titleBlock?: { readonly project?: string; readonly job?: string; readonly drawnBy?: string };
+  /** The revision these files are given out as. Marks are then kept, and the ZIP carries \`job-record.json\` for the next issue. */
+  readonly issue?: { readonly revision: string; readonly date: string; readonly note: string };
+  /** The name the model keeps this job's issues under, such as \`"Frame 1"\`. The export then adds one edit that saves this issue in the model, and goes on from the last one by itself. Needs \`issue\`, \`"struct.fabrication_issue"\` in \`reads.kinds\`, and steel that is already saved. */
+  readonly keepAs?: string;
+  /** Only for a job with no issue in the model yet: the record from the last ZIP. Marks stay with their steel, an unchanged sheet keeps its revision, and the report says what changed. */
+  readonly previous?: SteelFrameJobRecord;
+  /** Needed only where the model states no grade. One that disagrees with the model is refused. */
+  readonly beamGrade?: string;
+  readonly columnGrade?: string;
+}
+export interface SteelFrameExport extends SteelFrameJob {
+  /** \`complete_job\` writes nothing until every joint is ready. \`ready_pieces\` leaves out every member at a joint that is not, and says PARTIAL. */
+  readonly output: "complete_job" | "ready_pieces";
+  readonly label?: string;
+  readonly fileName?: string;
+}
+
+export interface SteelFrameFabricationReport {
+  readonly status: "NOT FOR FABRICATION";
+  readonly note: string;
+  /** True when every joint and member is ready. */
+  readonly complete: boolean;
+  /** Inputs the whole job still needs. */
+  readonly missing: readonly string[];
+  /** Three separate statements: whether its geometry can be made, what the design's document is, and that nothing is released. */
+  readonly joints: readonly {
+    /** The beam and its end, such as \`B1:start\`. */
+    readonly id: string; readonly beam: string; readonly end: "start" | "end"; readonly support: string | null; readonly position: string | null; readonly specification: string | null;
+    readonly geometry: "ready" | "missing_input" | "unsupported" | "blocked"; readonly engineering: string; readonly release: "not_released"; readonly reasons: readonly string[];
+    /** Whether the bolts have room to go in and be tightened, for the stated sizes only. A FAIL makes the joint \`blocked\`. Null until the joint has its geometry. */
+    readonly boltAccess: {
+      readonly result: "PASS" | "FAIL" | "NOT CHECKED"; readonly scenario: string; readonly method: string | null; readonly envelope: string | null;
+      /** The worst bolt's answer to each question. Room is in mm. */
+      readonly answers: readonly { readonly question: "fit" | "entry" | "nut" | "tool"; readonly bolt: number; readonly result: "PASS" | "FAIL" | "NOT CHECKED"; readonly why: string; readonly radial: { readonly required: number; readonly available: number; readonly atLeast: boolean } | null; readonly axial: { readonly required: number; readonly available: number; readonly atLeast: boolean } | null; readonly part: string | null; readonly side: "plate" | "beam_web" | null; readonly next: string | null }[];
+    } | null;
+  }[];
+  readonly members: readonly { readonly id: string; readonly name: string; readonly state: "included" | "withheld"; readonly reasons: readonly string[] }[];
+  /** Without an issue, marks are provisional: they can change the next time the files are made. */
+  readonly pieces: readonly { readonly provisionalMark: string; readonly piece: string; readonly profile: string; readonly grade: string; readonly quantity: number; readonly lengthMm: number; readonly weightKg: number }[];
+  readonly assemblies: readonly { readonly provisionalMark: string; readonly pieces: readonly string[]; readonly quantity: number; readonly weightKg: number }[];
+  readonly bases: readonly { readonly id: string; readonly column: string; readonly specification: string | null; readonly geometry: "ready" | "missing_input" | "unsupported"; readonly engineering: string; readonly release: "not_released"; readonly reasons: readonly string[] }[];
+  readonly totals: { readonly pieces: number; readonly weightKg: number; readonly bolts: number; readonly anchorRods: number; readonly holes: number; readonly weldLengthMm: number };
+  /** Every drawing with its number, revision and file. */
+  readonly drawings: readonly { readonly number: string; readonly title: string; readonly kind: string; readonly revision: string; readonly date: string; readonly state: string; readonly file: string; /** The main view's scale and its share of the sheet's drawing room, measured on the PDF. */ readonly layout: { readonly scale: string; readonly width: number; readonly height: number; readonly verdict: string } }[];
+  /** What a person has to know before using the files, each named by what it is about. */
+  readonly exceptions: readonly { readonly kind: string; readonly about: string; readonly says: string }[];
+  /** With \`previous\`: what is different from the files given out before. Otherwise null. */
+  readonly changes: {
+    readonly from: string; readonly to: string;
+    readonly members: readonly { readonly id: string; readonly change: "new" | "changed" | "unchanged" | "removed"; readonly what: readonly string[] }[];
+    readonly marks: readonly { readonly mark: string; readonly change: "new" | "changed" | "unchanged" | "removed"; readonly what: readonly string[] }[];
+    /** Joints whose bolts have another answer, or other room around them, than before. */
+    readonly boltAccess: readonly { readonly joint: string; readonly from: string; readonly to: string }[];
+    readonly files: readonly { readonly name: string; readonly change: "new" | "changed" | "unchanged" | "removed"; readonly revision: string | null; readonly previous: string | null }[];
+  } | null;
+  readonly checks: readonly { readonly check: string; readonly passed: true }[];
+  readonly warnings: readonly string[];
+  /** What nobody has checked. Read it to the person before they use the files. */
+  readonly notCovered: readonly string[];
+  readonly files: readonly string[];
+}
+
+/** A job the model keeps for its 3D fabrication view. */
+export interface SteelFrameKeptJob { readonly id: string; readonly name: string; readonly members: readonly string[]; readonly specifications: readonly string[] }
+
+/** The issues of a job that the model keeps, oldest first: what each gave out, and from which model revision. */
+export interface SteelFrameIssue {
+  readonly id: string; readonly revision: string; readonly date: string; readonly note: string; readonly modelRevision: number;
+  /** Every drawing as it stood at that issue, with its own revision. */
+  readonly drawings: readonly { readonly number: string; readonly revision: string; readonly date: string }[];
+  /** Every member with the marks it had. */
+  readonly members: readonly { readonly id: string; readonly mark: string; readonly assembly: string }[];
+  readonly files: readonly { readonly name: string; readonly revision: string; readonly sha384: string }[];
+}
+
 export interface FabricDuctOutletsSpec extends FabricDuctBodySpec {
   readonly staticPressure: Measure | number;
   /** One row of equal outlets at each clock position. */
@@ -19273,7 +24243,702 @@ export interface DwellingVentilationSpec {
   readonly adjustments?: readonly DwellingVentilationAdjustment[];
 }
 
+export type Ashrae621OccupancyCategory =
+  | "office_space"
+  | "conference_meeting"
+  | "reception_areas"
+  | "lobby_main_entry"
+  | "corridor"
+  | "classroom_ages_9_plus"
+  | "lecture_classroom"
+  | "computer_lab"
+  | "library"
+  | "retail_sales"
+  | "restaurant_dining"
+  | "cafeteria_fast_food"
+  | "kitchen_cooking"
+  | "gymnasium_sports_arena"
+  | "health_club_aerobics"
+  | "hotel_bedroom_living"
+  | "auditorium_seating"
+  | "museum_galleries"
+  | "warehouse_storage"
+  | "shipping_receiving"
+  | "science_lab"
+  | "medical_exam_room"
+  | "multipurpose_assembly"
+  | "break_room"
+  | "electrical_mechanical_room"
+  | "telephone_data_entry";
+
+export type Ashrae621AirDistribution =
+  | "ceiling_cool_supply"
+  | "ceiling_warm_supply_low_deltaT"
+  | "ceiling_warm_supply_high_deltaT_ceiling_return"
+  | "floor_cool_supply_ceiling_return"
+  | "floor_warm_supply_floor_return"
+  | "makeup_supply_opposite_exhaust"
+  | "makeup_supply_near_exhaust";
+
+export type Ashrae621SystemType = "single_zone" | "dedicated_100_oa" | "multi_zone_recirculating";
+
+export type Ashrae621EvMethod = "appendix_a" | "simplified" | "simplified_table_6_5";
+
+export interface Ashrae621CustomRatesSpec {
+  readonly rpCfmPerPerson: number;
+  readonly raCfmPerSqft: number;
+  readonly source: string;
+  readonly airClass?: 1 | 2 | 3 | 4;
+}
+
+export interface Ashrae621VrpZoneSpec {
+  readonly zoneId: string;
+  readonly name: string;
+  readonly occupancyCategory?: Ashrae621OccupancyCategory;
+  readonly customRates?: Ashrae621CustomRatesSpec;
+  readonly areaFt2: number;
+  readonly occupants?: number;
+  readonly occupantSource?: "explicit" | "table_default";
+  readonly airDistribution?: Ashrae621AirDistribution;
+  readonly ezOverride?: number;
+  readonly ezSource?: string;
+  readonly primaryAirflowVpzCfm?: number;
+  readonly primaryAirFractionEp?: number;
+  readonly secondaryRecirculationEr?: number;
+}
+
+export interface Ashrae621VrpSpec {
+  readonly systemType: Ashrae621SystemType;
+  readonly systemLabel?: string;
+  readonly evMethod?: Ashrae621EvMethod;
+  readonly systemPopulation?: number;
+  readonly occupantDiversityD?: number;
+  readonly systemPrimaryAirflowVpsCfm?: number;
+  readonly designOaIntakeCfm?: number;
+  readonly zones: readonly Ashrae621VrpZoneSpec[];
+}
+
+export interface Ashrae621VrpBlockSpec extends Ashrae621VrpSpec {
+  readonly mark?: string;
+}
+
+export interface Ashrae621VrpBlock {
+  readonly template: "mech.ashrae621_vrp";
+  readonly options: Readonly<Record<string, string | number>>;
+}
+export type CoolingTowerType = "open_axial" | "open_centrifugal" | "closed_axial";
+export type CoolingTowerRedundancy = "none" | "n_plus_1";
+
+/** Inputs for mechanical.coolingTowerSizing (mech.cooling_tower_sizing). */
+export interface CoolingTowerSizingSpec {
+  readonly chiller_tons?: number;
+  readonly heat_rejection_btuh_per_ton?: number;
+  readonly heat_rejection_btuh?: number;
+  readonly heat_rejection_mbtuh?: number;
+  readonly ewt_f: number;
+  readonly lwt_f: number;
+  readonly wet_bulb_f: number;
+  readonly flow_gpm?: number;
+  readonly cells?: number;
+  readonly redundancy?: CoolingTowerRedundancy;
+  readonly evap_latent_fraction?: number;
+  readonly drift_rate_pct?: number;
+  readonly cycles_of_concentration?: number;
+  readonly makeup_tds_ppm?: number;
+  readonly max_basin_tds_ppm?: number;
+  readonly peak_hours_per_day?: number;
+  readonly tower_type?: CoolingTowerType;
+  readonly fan_hp_total?: number;
+  readonly piping_draindown_gal?: number;
+  readonly basin_volume_gal?: number;
+  readonly basin_surge_minutes?: number;
+}
+
+/** Structured detail returned by mechanical.coolingTowerSizing. */
+export interface CoolingTowerSizingDetail {
+  readonly capacityMode: "chiller_tons" | "heat_rejection_btuh" | "heat_rejection_mbtuh";
+  readonly chillerTons: number | null;
+  readonly heatRejectionBtuhPerTon: number | null;
+  readonly heatRejectionBtuh: number;
+  readonly heatRejectionMbtuh: number;
+  readonly ctiNominalTons: number;
+  readonly ewtF: number;
+  readonly lwtF: number;
+  readonly wetBulbF: number;
+  readonly rangeF: number;
+  readonly approachF: number;
+  readonly effectivenessPct: number;
+  readonly thermalFlowGpm: number;
+  readonly designFlowGpm: number;
+  readonly flowDeviationPct: number | null;
+  readonly dutyCells: number;
+  readonly standbyCells: number;
+  readonly installedCells: number;
+  readonly redundancy: CoolingTowerRedundancy;
+  readonly flowPerCellGpm: number;
+  readonly heatRejectionPerCellBtuh: number;
+  readonly evapLatentFraction: number;
+  readonly evaporationGpm: number;
+  readonly evaporationConservativeGpm: number;
+  readonly driftRatePct: number;
+  readonly driftGpm: number;
+  readonly targetCoc: number;
+  readonly effectiveCoc: number;
+  readonly maxDriftLimitedCoc: number | null;
+  readonly driftLimited: boolean;
+  readonly blowdownGpm: number;
+  readonly makeupGpm: number;
+  readonly makeupGph: number;
+  readonly peakHoursPerDay: number;
+  readonly makeupGpd: number;
+  readonly recommendedMakeupPipeIn: number;
+  readonly makeupPipeVelocityFps: number;
+  readonly makeupTdsPpm: number | null;
+  readonly maxBasinTdsPpm: number | null;
+  readonly maxTdsCoc: number | null;
+  readonly basinTdsPpm: number | null;
+  readonly waterChemistryPass: boolean | null;
+  readonly towerType: CoolingTowerType;
+  readonly fanHpTotal: number | null;
+  readonly fanGpmPerHp: number | null;
+  readonly ashrae901MinGpmPerHp: number;
+  readonly fanPowerPass: boolean | null;
+  readonly basinSurgeMinutes: number;
+  readonly basinOperatingReserveGal: number;
+  readonly pipingDraindownGal: number | null;
+  readonly requiredBasinVolumeGal: number;
+  readonly basinVolumeGal: number | null;
+  readonly basinMarginGal: number | null;
+  readonly basinPass: boolean | null;
+  readonly passes: boolean;
+}
+
+/** Return value of mechanical.coolingTowerSizing. */
+export interface CoolingTowerSizingResult {
+  readonly calc: "mech.cooling_tower_sizing";
+  readonly passes: boolean;
+  readonly detail: CoolingTowerSizingDetail;
+  readonly calculation: RunResult;
+}
+
+/** Inputs for mechanical.coolingTowerBlock, ready for documents.placeCalcBlock. */
+export interface CoolingTowerBlockSpec extends CoolingTowerSizingSpec {
+  readonly mark?: string;
+  readonly title?: string;
+}
+
+/** Template, title, and flat options returned by mechanical.coolingTowerBlock. */
+export interface CoolingTowerBlockOptions {
+  readonly template: "mech.cooling_tower_sizing";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number>>;
+}
+export type ChillerType = "air_cooled_with_condenser" | "water_cooled_positive_displacement" | "water_cooled_centrifugal";
+export type ChillerRedundancy = "N" | "N+1" | "2x67%" | "3x50%";
+export type ChillerCompliancePath = "path_a" | "path_b";
+export type ChillerRatingBasis = "IPLV" | "NPLV";
+export type ChillerEfficiencyInputMode = "direct_kw_per_ton" | "direct_eer" | "four_point_kw_per_ton" | "four_point_eer";
+export interface ChillerPlantSizingSpec {
+  readonly design_cooling_tons?: number;
+  readonly design_cooling_mbh?: number;
+  readonly diversity_factor?: number;
+  readonly redundancy?: ChillerRedundancy;
+  readonly chiller_count?: number;
+  readonly per_chiller_tons?: number;
+  readonly chiller_type: ChillerType;
+  readonly compliance_path?: ChillerCompliancePath;
+  readonly full_load_kw_per_ton?: number;
+  readonly iplv_kw_per_ton?: number;
+  readonly full_load_eer?: number;
+  readonly iplv_eer?: number;
+  readonly kw_per_ton_100?: number;
+  readonly kw_per_ton_75?: number;
+  readonly kw_per_ton_50?: number;
+  readonly kw_per_ton_25?: number;
+  readonly eer_100?: number;
+  readonly eer_75?: number;
+  readonly eer_50?: number;
+  readonly eer_25?: number;
+  readonly chw_supply_f?: number;
+  readonly chw_return_f?: number;
+  readonly glycol_pct?: number;
+  readonly cw_entering_f?: number;
+  readonly cw_leaving_f?: number;
+  readonly ambient_db_f?: number;
+  readonly power_factor?: number;
+  readonly voltage_v?: number;
+}
+export interface ChillerPlantAshrae901Limit {
+  readonly chillerType: ChillerType;
+  readonly capacityBracket: string;
+  readonly compliancePath: ChillerCompliancePath;
+  readonly metric: "eer" | "kw_per_ton";
+  readonly flLimit: number;
+  readonly iplvLimit: number;
+}
+export interface ChillerPlantGlycolProperties {
+  readonly glycolPct: number;
+  readonly specificGravity: number;
+  readonly specificHeatBtuLbF: number;
+  readonly fluidFactor: number;
+}
+export interface ChillerPlantDetail {
+  readonly grossDesignTons: number;
+  readonly grossDesignMbh: number;
+  readonly diversityFactor: number;
+  readonly netDesignTons: number;
+  readonly netDesignMbh: number;
+  readonly redundancy: ChillerRedundancy;
+  readonly activeChillers: number;
+  readonly standbyChillers: number;
+  readonly totalChillers: number;
+  readonly perChillerTons: number;
+  readonly installedCapacityTons: number;
+  readonly firmCapacityTons: number;
+  readonly firmCapacityRatio: number;
+  readonly installedCapacityRatio: number;
+  readonly capacityAdequate: boolean;
+  readonly chillerType: ChillerType;
+  readonly compliancePath: ChillerCompliancePath;
+  readonly efficiencyInputMode: ChillerEfficiencyInputMode;
+  readonly ratingBasis: ChillerRatingBasis;
+  readonly fullLoadKwPerTon: number;
+  readonly iplvKwPerTon: number;
+  readonly fullLoadEer: number;
+  readonly iplvEer: number;
+  readonly fullLoadCop: number;
+  readonly iplvCop: number;
+  readonly partLoadPointsKwPerTon: { readonly load100: number; readonly load75: number; readonly load50: number; readonly load25: number } | null;
+  readonly limit: ChillerPlantAshrae901Limit;
+  readonly flPasses: boolean;
+  readonly iplvPasses: boolean;
+  readonly passes: boolean;
+  readonly perChillerKw: number;
+  readonly peakKw: number;
+  readonly installedKw: number;
+  readonly powerFactor: number | null;
+  readonly voltageV: number | null;
+  readonly perChillerKva: number | null;
+  readonly peakKva: number | null;
+  readonly perChillerAmps3Ph: number | null;
+  readonly peakAmps3Ph: number | null;
+  readonly chwSupplyF: number;
+  readonly chwReturnF: number;
+  readonly chwDeltaTF: number;
+  readonly glycol: ChillerPlantGlycolProperties;
+  readonly chwGpmPerTon: number;
+  readonly perChillerChwGpm: number;
+  readonly plantChwGpm: number;
+  readonly heatRejBtuhPerTon: number;
+  readonly perChillerHeatRejMbh: number;
+  readonly plantHeatRejMbh: number;
+  readonly cwEnteringF: number | null;
+  readonly cwLeavingF: number | null;
+  readonly cwDeltaTF: number | null;
+  readonly cwGpmPerTon: number | null;
+  readonly perChillerCwGpm: number | null;
+  readonly plantCwGpm: number | null;
+  readonly ambientDbF: number | null;
+  readonly highAmbientDerateApplies: boolean;
+}
+export interface ChillerPlantSizingResult {
+  readonly calc: "mech.chiller_plant";
+  readonly passes: boolean;
+  readonly flPasses: boolean;
+  readonly iplvPasses: boolean;
+  readonly ratingBasis: ChillerRatingBasis;
+  readonly detail: ChillerPlantDetail;
+  readonly calculation: RunResult;
+}
+export interface ChillerPlantBlockSpec extends ChillerPlantSizingSpec {
+  readonly mark?: string;
+  readonly title?: string;
+}
+export interface ChillerPlantBlockOptions {
+  readonly template: "mech.chiller_plant";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number>>;
+}
+export type BoilerType = "gas_condensing_hw" | "gas_non_condensing_hw" | "gas_steam" | "oil_hw" | "electric_hw";
+export type PlantRedundancyMode = "N" | "N+1" | "2x67%" | "3x50%" | "custom";
+export type BoilerEfficiencyMetric = "AFUE" | "Et" | "Ec" | "N/A";
+export type BoilerEfficiencyCheckStatus = "PASS" | "FAIL" | "N/A";
+export interface BoilerSizingSpec {
+  readonly design_load_mbh: number;
+  readonly piping_pickup_factor?: number;
+  readonly dhw_indirect_load_mbh?: number;
+  readonly snowmelt_load_mbh?: number;
+  readonly redundancy?: PlantRedundancyMode;
+  readonly boiler_count?: number;
+  readonly per_boiler_output_mbh?: number;
+  readonly boiler_type: BoilerType;
+  readonly thermal_efficiency?: number;
+  readonly elevation_ft?: number;
+  readonly altitude_derate_pct_per_1000ft?: number;
+  readonly supply_water_temp_f?: number;
+  readonly return_water_temp_f?: number;
+  readonly delta_t_f?: number;
+  readonly glycol_pct?: number;
+  readonly fluid_sg?: number;
+  readonly fluid_cp?: number;
+  readonly steam_pressure_psig?: number;
+  readonly steam_hfg_btu_lb?: number;
+  readonly gas_hhv_btu_cf?: number;
+  readonly oil_hhv_btu_gal?: number;
+  readonly voltage?: number;
+  readonly turndown_ratio?: number;
+  readonly min_building_load_mbh?: number;
+}
+export interface BoilerSizingDetail {
+  readonly boilerType: BoilerType;
+  readonly boilerTypeLabel: string;
+  readonly redundancy: PlantRedundancyMode;
+  readonly designLoadMbh: number;
+  readonly pipingPickupFactor: number;
+  readonly dhwIndirectLoadMbh: number;
+  readonly snowmeltLoadMbh: number;
+  readonly totalNetLoadMbh: number;
+  readonly grossOutputMbh: number;
+  readonly activeBoilers: number;
+  readonly standbyBoilers: number;
+  readonly totalBoilers: number;
+  readonly perBoilerOutputMbh: number;
+  readonly perBoilerOutputSpecified: boolean;
+  readonly installedCapacityMbh: number;
+  readonly firmCapacityMbh: number;
+  readonly installedCoverageRatio: number;
+  readonly firmCoverageRatio: number;
+  readonly capacityPass: boolean;
+  readonly thermalEfficiency: number;
+  readonly thermalEfficiencyDefaulted: boolean;
+  readonly minEfficiencyRequired: number | null;
+  readonly efficiencyMetric: BoilerEfficiencyMetric;
+  readonly efficiencyBracket: string;
+  readonly efficiencyCheck: BoilerEfficiencyCheckStatus;
+  readonly elevationFt: number;
+  readonly altitudeDeratePctPer1000Ft: number;
+  readonly altitudeDerateFactor: number;
+  readonly perBoilerSiteInputMbh: number;
+  readonly perBoilerSeaLevelInputMbh: number;
+  readonly plantSiteInputMbh: number;
+  readonly plantSeaLevelInputMbh: number;
+  readonly perBoilerBhp: number;
+  readonly plantInstalledBhp: number;
+  readonly gasHhvBtuCf: number | null;
+  readonly perBoilerGasCfh: number | null;
+  readonly plantGasCfh: number | null;
+  readonly oilHhvBtuGal: number | null;
+  readonly perBoilerOilGph: number | null;
+  readonly plantOilGph: number | null;
+  readonly perBoilerElectricKw: number | null;
+  readonly plantElectricKw: number | null;
+  readonly voltageV: number | null;
+  readonly perBoilerAmps3Ph: number | null;
+  readonly plantAmps3Ph: number | null;
+  readonly supplyWaterTempF: number | null;
+  readonly returnWaterTempF: number | null;
+  readonly deltaTF: number | null;
+  readonly glycolPct: number | null;
+  readonly fluidSg: number | null;
+  readonly fluidCp: number | null;
+  readonly perBoilerFlowGpm: number | null;
+  readonly plantDesignFlowGpm: number | null;
+  readonly plantInstalledFlowGpm: number | null;
+  readonly condensingRisk: boolean | null;
+  readonly steamPressurePsig: number | null;
+  readonly steamHfgBtuLb: number | null;
+  readonly perBoilerSteamLbHr: number | null;
+  readonly plantDesignSteamLbHr: number | null;
+  readonly perBoilerCondensateGph: number | null;
+  readonly plantCondensateGph: number | null;
+  readonly turndownRatio: number;
+  readonly turndownDefaulted: boolean;
+  readonly minSingleBoilerOutputMbh: number;
+  readonly plantEffectiveTurndown: number;
+  readonly minBuildingLoadMbh: number | null;
+  readonly shortCyclingRisk: boolean | null;
+  readonly passes: boolean;
+}
+export interface BoilerSizingCheckResult {
+  readonly calc: "mech.boiler_sizing";
+  readonly passes: boolean;
+  readonly efficiencyCheck: BoilerEfficiencyCheckStatus;
+  readonly detail: BoilerSizingDetail;
+  readonly calculation: RunResult;
+}
+export interface BoilerSizingBlockSpec extends BoilerSizingSpec {
+  readonly mark?: string;
+  readonly title?: string;
+}
+export interface BoilerSizingBlockOptions {
+  readonly template: "mech.boiler_sizing";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number>>;
+}
+export type ErvDeviceType = "enthalpy_wheel" | "enthalpy_core" | "sensible_plate" | "heat_pipe" | "runaround_loop";
+export type AshraeClimateZone =
+  | "0A" | "0B" | "1A" | "1B" | "2A" | "2B"
+  | "3A" | "3B" | "3C" | "4A" | "4B" | "4C"
+  | "5A" | "5B" | "5C" | "6A" | "6B" | "7" | "8";
+export type ErvCodeComplianceStatus = "PASS" | "FAIL" | "NOT_REQUIRED" | "NOT_EVALUATED";
+export type ErvOverallStatus = ErvCodeComplianceStatus;
+export interface ErvSeasonConditionSpec {
+  readonly oa_db_f: number; readonly oa_wb_f?: number; readonly oa_rh_pct?: number;
+  readonly ea_db_f: number; readonly ea_wb_f?: number; readonly ea_rh_pct?: number;
+}
+export interface ErvPsychrometricSizingSpec {
+  readonly mark?: string; readonly device_type: ErvDeviceType;
+  readonly oa_cfm: number; readonly ea_cfm?: number; readonly supply_cfm?: number;
+  readonly elevation_ft?: number;
+  readonly sensible_effectiveness: number; readonly latent_effectiveness?: number;
+  readonly eatr_pct?: number; readonly oacf?: number;
+  readonly cooling?: ErvSeasonConditionSpec; readonly heating?: ErvSeasonConditionSpec;
+  readonly climate_zone?: AshraeClimateZone; readonly operating_hours_per_year?: number;
+  readonly min_err_override?: number; readonly frost_threshold_f?: number;
+  readonly oa_pd_inwg?: number; readonly ea_pd_inwg?: number;
+  readonly fan_efficiency?: number; readonly motor_efficiency?: number;
+}
+export interface ErvAirStateIp {
+  readonly db_f: number; readonly wb_f: number; readonly dp_f: number; readonly rh_pct: number;
+  readonly w_lb_lb: number; readonly w_gr_lb: number; readonly h_btu_lb: number;
+  readonly rho_da_lb_ft3: number; readonly rho_moist_lb_ft3: number; readonly v_ft3_lb: number;
+}
+export interface ErvSeasonResult {
+  readonly season: "cooling" | "heating";
+  readonly oa: ErvAirStateIp; readonly ea: ErvAirStateIp; readonly sa: ErvAirStateIp; readonly la: ErvAirStateIp;
+  readonly oa_mass_lb_hr: number; readonly ea_mass_lb_hr: number; readonly mass_flow_ratio_cmin_cmax: number;
+  readonly sensible_factor_ip: number; readonly total_factor_ip: number;
+  readonly err_apparent: number; readonly err_net: number;
+  readonly sensible_mbh: number; readonly latent_mbh: number; readonly total_mbh: number;
+  readonly total_tons: number; readonly total_kw_th: number;
+  readonly unrecovered_oa_mbh: number; readonly coil_load_reduction_pct: number | null; readonly exhaust_condensate_lb_hr: number;
+}
+export interface ErvFrostResult {
+  readonly evaluated: boolean; readonly frost_threshold_f: number;
+  readonly la_db_f: number | null; readonly ea_dp_f: number | null;
+  readonly exhaust_condensation: boolean; readonly frost_risk: boolean;
+  readonly frost_free_oa_db_f: number | null; readonly preheat_mbh: number;
+  readonly mitigation_options: readonly string[];
+}
+export interface ErvCodeCheckResult {
+  readonly evaluated: boolean; readonly climate_zone: AshraeClimateZone | null;
+  readonly operating_hours_per_year: number; readonly table: "Table 6.5.6.1-1" | "Table 6.5.6.1-2" | null;
+  readonly oa_fraction_pct: number; readonly oa_band_label: string | null;
+  readonly threshold_cfm: number | null; readonly recovery_required: boolean | null;
+  readonly required_min_err: number | null; readonly governing_err: number;
+  readonly governing_season: "cooling" | "heating"; readonly status: ErvCodeComplianceStatus;
+}
+export interface ErvFanBalanceResult {
+  readonly oa_pd_inwg: number; readonly ea_pd_inwg: number;
+  readonly fan_efficiency: number; readonly motor_efficiency: number;
+  readonly oa_fan_penalty_kw: number; readonly ea_fan_penalty_kw: number; readonly fan_penalty_kw: number;
+  readonly peak_recovered_kw_th: number; readonly peak_recovered_tons: number; readonly recovery_cop: number;
+}
+export interface ErvPsychrometricSizingDetail {
+  readonly mark: string | null; readonly device_type: ErvDeviceType; readonly device_label: string;
+  readonly oa_cfm: number; readonly ea_cfm: number; readonly supply_cfm: number;
+  readonly oa_fraction_pct: number; readonly net_oa_cfm: number; readonly intake_oa_cfm: number;
+  readonly elevation_ft: number; readonly barometric_pressure_psia: number; readonly barometric_pressure_pa: number;
+  readonly sensible_effectiveness: number; readonly latent_effectiveness: number;
+  readonly eatr_pct: number; readonly oacf: number;
+  readonly cooling: ErvSeasonResult | null; readonly heating: ErvSeasonResult | null;
+  readonly frost: ErvFrostResult; readonly code_check: ErvCodeCheckResult; readonly fan_balance: ErvFanBalanceResult;
+  readonly status: ErvOverallStatus; readonly failed_checks: readonly string[];
+}
+export interface ErvPsychrometricSizingResult {
+  readonly calc: "mech.erv_psychrometric_sizing";
+  readonly status: ErvOverallStatus;
+  readonly detail: ErvPsychrometricSizingDetail;
+  readonly calculation: RunResult;
+}
+export interface ErvPsychrometricBlockResult {
+  readonly template: "mech.erv_psychrometric_sizing";
+  readonly options: Readonly<Record<string, string | number>>;
+}
+
 export type DryerElbowConstruction = "smooth" | "mitered" | "gored";
+
+export type Ashrae901FanSystemType = "constant_volume" | "variable_volume";
+export type Ashrae901FanComplianceOption = "option1_nameplate_hp" | "option2_bhp";
+export type Ashrae901FanPowerStandard = "ashrae_90_1_2022" | "iecc_2021";
+export type Ashrae901FanRole = "supply" | "return" | "relief" | "exhaust" | "series_fan_powered_box";
+export type Ashrae901FanDriveType = "direct" | "belt";
+export type Ashrae901FanPowerStatus = "PASS" | "FAIL" | "NOT_CHECKED";
+export type Ashrae901PressureDropAdjustmentKind =
+  | "fully_ducted_return_or_exhaust"
+  | "return_exhaust_airflow_control"
+  | "exhaust_filters_scrubbers_particulate"
+  | "particulate_filtration_merv9_12"
+  | "particulate_filtration_merv13_15"
+  | "particulate_filtration_merv16_hepa"
+  | "carbon_gas_phase_filtration"
+  | "biosafety_cabinet_or_fume_hood"
+  | "energy_recovery_device"
+  | "coil_runaround_loop"
+  | "evaporative_humidifier_cooler"
+  | "sound_attenuation_section"
+  | "deduction_systems_without_central_heating"
+  | "deduction_systems_without_central_cooling"
+  | "deduction_systems_with_electric_resistance_heat";
+export interface Ashrae901PressureDropAdjustmentSpec {
+  readonly kind: Ashrae901PressureDropAdjustmentKind;
+  readonly cfm_d?: number;
+  readonly label?: string;
+  readonly laboratory_high_plume?: boolean;
+  readonly pressure_drop_inwg?: number;
+  readonly clean_filter_pd_inwg?: number;
+  readonly erv_effectiveness?: number;
+  readonly airstreams?: 1 | 2;
+}
+export interface Ashrae901FanSpec {
+  readonly name: string;
+  readonly role: Ashrae901FanRole;
+  readonly airflow_cfm: number;
+  readonly total_static_pressure_inwg?: number;
+  readonly bhp?: number;
+  readonly nameplate_hp?: number;
+  readonly fan_total_efficiency?: number;
+  readonly drive_type?: Ashrae901FanDriveType;
+  readonly drive_efficiency?: number;
+  readonly motor_efficiency?: number;
+  readonly has_vfd?: boolean;
+  readonly vfd_efficiency?: number;
+}
+export interface Ashrae901FanPowerSpec {
+  readonly system_name?: string;
+  readonly standard?: Ashrae901FanPowerStandard;
+  readonly system_type: Ashrae901FanSystemType;
+  readonly compliance_option: Ashrae901FanComplianceOption;
+  readonly design_supply_cfm: number;
+  readonly pressure_drop_adjustments?: readonly Ashrae901PressureDropAdjustmentSpec[];
+  readonly fans?: readonly Ashrae901FanSpec[];
+}
+export interface Ashrae901PressureDropAdjustmentRow {
+  readonly index: number;
+  readonly kind: Ashrae901PressureDropAdjustmentKind;
+  readonly label: string;
+  readonly pdPerAirstreamInWg: number;
+  readonly airstreams: number;
+  readonly effectivePdInWg: number;
+  readonly cfmD: number;
+  readonly cfmDDefaulted: boolean;
+  readonly adjustmentBhp: number;
+  readonly isDeduction: boolean;
+  readonly basis: string;
+}
+export interface Ashrae901FanPowerFanRow {
+  readonly index: number;
+  readonly name: string;
+  readonly role: Ashrae901FanRole;
+  readonly airflowCfm: number;
+  readonly totalStaticPressureInWg: number | null;
+  readonly fanTotalEfficiency: number | null;
+  readonly driveType: Ashrae901FanDriveType;
+  readonly driveEfficiency: number;
+  readonly driveEfficiencyDefaulted: boolean;
+  readonly bhp: number | null;
+  readonly bhpSource: "explicit" | "calculated" | "not_given";
+  readonly nameplateHp: number | null;
+  readonly motorEfficiency: number | null;
+  readonly motorEfficiencySource: "explicit" | "nema_premium_default" | "fractional_default" | "not_applicable";
+  readonly motorReferenceHp: number | null;
+  readonly hasVfd: boolean;
+  readonly vfdEfficiency: number;
+  readonly electricalKw: number | null;
+}
+export interface Ashrae901FanPowerDetail {
+  readonly systemName: string | null;
+  readonly standard: Ashrae901FanPowerStandard;
+  readonly systemType: Ashrae901FanSystemType;
+  readonly complianceOption: Ashrae901FanComplianceOption;
+  readonly designSupplyCfm: number;
+  readonly baseFactor: number;
+  readonly baseAllowableHp: number;
+  readonly positiveCreditBhp: number;
+  readonly deductionBhp: number;
+  readonly computedAdjustmentABhp: number;
+  readonly appliedAdjustmentABhp: number;
+  readonly allowableHp: number;
+  readonly adjustments: readonly Ashrae901PressureDropAdjustmentRow[];
+  readonly fans: readonly Ashrae901FanPowerFanRow[];
+  readonly totalBhp: number | null;
+  readonly totalNameplateHp: number | null;
+  readonly actualHp: number | null;
+  readonly totalElectricalKw: number | null;
+  readonly wPerCfm: number | null;
+  readonly utilization: number | null;
+  readonly marginHp: number | null;
+  readonly passes: boolean | null;
+  readonly status: Ashrae901FanPowerStatus;
+  readonly smallSystemExempt: boolean | null;
+}
+export interface Ashrae901FanPowerResult {
+  readonly calc: "mech.ashrae901_fan_power";
+  readonly passes: boolean | null;
+  readonly status: Ashrae901FanPowerStatus;
+  readonly allowableHp: number;
+  readonly actualHp: number | null;
+  readonly utilization: number | null;
+  readonly detail: Ashrae901FanPowerDetail;
+  readonly calculation: RunResult;
+}
+export interface Ashrae901FanPowerBlockSpec extends Ashrae901FanPowerSpec {
+  readonly mark?: string;
+  readonly title?: string;
+}
+export interface Ashrae901FanPowerBlockOptions {
+  readonly template: "mech.ashrae901_fan_power";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number>>;
+}
+export type HydronicGlycolType = "ethylene" | "propylene";
+export type HydronicGlycolBasis = "volume" | "weight";
+export type HydronicGlycolApplication = "chilled_water" | "heating_water" | "condenser_water" | "snowmelt" | "heat_recovery";
+export type HydronicGlycolProtectionMode = "freeze" | "burst";
+export type HydronicGlycolStatus = "PASS" | "WARN" | "FAIL";
+export type HydronicFreezeCheckStatus = "not_checked" | "pass" | "warn" | "fail";
+export interface HydronicGlycolDeratingSpec {
+  readonly mark?: string; readonly glycol_type: HydronicGlycolType; readonly concentration_pct: number;
+  readonly concentration_basis?: HydronicGlycolBasis; readonly mean_fluid_temp_f: number;
+  readonly load_btuh?: number; readonly load_mbh?: number; readonly delta_t_f: number;
+  readonly base_water_head_ft?: number; readonly pump_efficiency?: number; readonly min_ambient_f?: number;
+  readonly safety_margin_f?: number; readonly protection_mode?: HydronicGlycolProtectionMode;
+  readonly cold_start_temp_f?: number; readonly system_volume_gal?: number; readonly application?: HydronicGlycolApplication;
+}
+export interface HydronicColdStartCheck {
+  readonly tempF: number; readonly frozen: boolean; readonly sg: number; readonly muCp: number; readonly nuCst: number;
+  readonly waterRefTempF: number; readonly waterRefNuCst: number; readonly headFactor: number; readonly glycolHeadFt: number | null;
+  readonly etaCorrection: number; readonly etaGlycol: number; readonly bhpGlycol: number | null; readonly bhpRatio: number; readonly bhpIncreasePct: number;
+}
+export interface HydronicGlycolCharge {
+  readonly systemVolumeGal: number; readonly pureGlycolGal: number; readonly deionizedWaterGal: number;
+  readonly drums55Gal: number; readonly drums55GalExact: number; readonly expansionFactorVsWater: number;
+}
+export interface HydronicGlycolDeratingDetail {
+  readonly mark: string | null; readonly application: HydronicGlycolApplication; readonly glycolType: HydronicGlycolType;
+  readonly concentrationBasis: HydronicGlycolBasis; readonly concentrationInputPct: number; readonly concentrationVolPct: number; readonly concentrationWtPct: number;
+  readonly meanFluidTempF: number; readonly waterRefTempF: number; readonly loadBtuh: number; readonly loadMbh: number; readonly deltaTF: number;
+  readonly freezePointF: number; readonly burstPointF: number; readonly sg: number; readonly cpBtuLbF: number;
+  readonly muCp: number; readonly nuCst: number; readonly kBtuHrFtF: number; readonly prandtl: number; readonly waterRefNuCst: number;
+  readonly waterFluidFactor: number; readonly glycolFluidFactor: number; readonly gpmWater: number; readonly gpmGlycol: number; readonly flowRatio: number;
+  readonly tubesideHeatTransferRatio: number; readonly coilCapacityFactor: number; readonly coilCapacityDeratePct: number;
+  readonly effectiveCoilCapacityBtuh: number; readonly requiredCoilOversizeFactor: number;
+  readonly headFactor: number; readonly baseWaterHeadFt: number | null; readonly glycolHeadFt: number | null;
+  readonly pumpEfficiencyWater: number; readonly etaCorrection: number; readonly pumpEfficiencyGlycol: number;
+  readonly bhpWater: number | null; readonly bhpGlycol: number | null; readonly bhpRatio: number; readonly bhpIncreasePct: number;
+  readonly coldStart: HydronicColdStartCheck | null; readonly charge: HydronicGlycolCharge | null;
+  readonly minAmbientF: number | null; readonly safetyMarginF: number; readonly protectionMode: HydronicGlycolProtectionMode;
+  readonly freezeMarginF: number | null; readonly burstMarginF: number | null; readonly freezeCheckStatus: HydronicFreezeCheckStatus;
+  readonly operatingAboveFreeze: boolean; readonly lowInhibitorWarning: boolean; readonly highConcentrationWarning: boolean;
+  readonly status: HydronicGlycolStatus; readonly failedChecks: readonly string[]; readonly warnings: readonly string[];
+}
+export interface HydronicGlycolDeratingResult {
+  readonly calc: "mech.hydronic_glycol_derating"; readonly status: HydronicGlycolStatus;
+  readonly detail: HydronicGlycolDeratingDetail; readonly calculation: RunResult;
+}
+export interface HydronicGlycolBlockResult {
+  readonly template: "mech.hydronic_glycol_derating"; readonly options: Readonly<Record<string, string | number>>;
+}
 
 /** One dryer exhaust duct and the length rule it is held to, for mechanical.dryerExhaustLength. */
 export interface DryerExhaustSpec {
@@ -19308,6 +24973,53 @@ export interface DryerExhaustSpec {
   readonly piecesDiameter?: Measure;
   /** Between the dryer and the exhaust duct. 0 for none. Leave it out if it is flexible duct at the start of route. */
   readonly transitionDuct?: Measure;
+}
+
+/** Supported ISO 14644-1 cleanroom classes for mechanical.cleanroomIso14644. */
+export type CleanroomIsoClass = 5 | 6 | 7 | 8;
+
+/** Inputs for mechanical.cleanroomIso14644 (ISO 14644-1 / IEST-RP-CC012 / ASHRAE Ch. 19). */
+export interface CleanroomIso14644Spec {
+  readonly roomName?: string;
+  readonly basis?: string;
+  readonly isoClass: CleanroomIsoClass;
+  /** Area Measure (e.g. units.of("area", 1200, "ft2")) or finite number in ft2. */
+  readonly floorArea: Measure | number;
+  /** Length Measure (e.g. units.ft(10)) or finite number in ft. */
+  readonly ceilingHeight: Measure | number;
+  readonly targetAch?: number;
+  /** Airflow Measure (flow_air) or finite number in cfm. */
+  readonly processExhaust?: Measure | number;
+  readonly occupants?: number;
+  /** Airflow Measure (flow_air) or finite number in cfm/person. */
+  readonly oaPerPerson?: Measure | number;
+  /** Pressure Measure (e.g. units.of("pressure", 12.5, "Pa")) or finite number in in. w.g. */
+  readonly targetPressureDiff?: Measure | number;
+  readonly doorCount?: number;
+  /** Length Measure or finite number in ft. */
+  readonly doorPerimeterCrack?: Measure | number;
+  /** Length Measure (e.g. units.in(0.125)) or finite number in inches. */
+  readonly doorCrackWidth?: Measure | number;
+  /** Velocity Measure or finite number in fpm. */
+  readonly filterFaceVelocity?: Measure | number;
+  /** Area Measure or finite number in ft2. */
+  readonly ffuModuleArea?: Measure | number;
+  /** Airflow Measure (flow_air) or finite number in cfm. */
+  readonly providedSupply?: Measure | number;
+  readonly providedFfuCount?: number;
+  /** Airflow Measure (flow_air) or finite number in cfm. */
+  readonly providedMakeupAir?: Measure | number;
+}
+
+/** Inputs for mechanical.cleanroomIso14644Block: same as CleanroomIso14644Spec plus optional sheet title mark. */
+export interface CleanroomIso14644BlockSpec extends CleanroomIso14644Spec {
+  readonly mark?: string;
+}
+
+/** Live calculation sheet block payload ready for documents.placeCalcBlock. */
+export interface CleanroomIso14644Block {
+  readonly template: "mech.cleanroom_iso14644";
+  readonly options: Readonly<Record<string, string | number>>;
 }
 
 /** One envelope layer ordered from interior to exterior, for mechanical.condensationRisk. */
@@ -19459,12 +25171,535 @@ export interface DataCenterCoolingSpec {
 export interface DataCenterCoolingBlockSpec extends DataCenterCoolingSpec {
   readonly mark?: string;
 }
+export type KitchenHoodType =
+  | "type_i_wall_canopy"
+  | "type_i_single_island"
+  | "type_i_double_island"
+  | "type_i_eyebrow"
+  | "type_i_backshelf"
+  | "type_ii_condensate_heat";
+
+export type KitchenCookingDuty =
+  | "light_duty"
+  | "medium_duty"
+  | "heavy_duty"
+  | "extra_heavy_duty";
+
+/** Inputs for mechanical.kitchenHoodExhaust (IMC 2021 §506–§508 / NFPA 96 / ASHRAE Ch. 34). */
+export interface KitchenHoodExhaustSpec {
+  readonly hoodName?: string;
+  readonly basis?: string;
+  readonly hoodType: KitchenHoodType;
+  readonly dutyCategory: KitchenCookingDuty;
+  /** Length Measure (e.g. units.ft(12)) or finite number in ft. */
+  readonly hoodLength: Measure | number;
+  /** Length Measure (e.g. units.ft(4.5)) or finite number in ft. */
+  readonly hoodDepth: Measure | number;
+  readonly sidePanels?: boolean;
+  readonly listedExhaustCfmPerFt?: number;
+  readonly providedExhaustCfm?: number;
+  /** Length Measure (e.g. units.in(18)) or finite number in inches. */
+  readonly providedDuctWidth?: Measure | number;
+  /** Length Measure (e.g. units.in(16)) or finite number in inches. */
+  readonly providedDuctHeight?: Measure | number;
+  /** Length Measure (e.g. units.in(20)) or finite number in inches. */
+  readonly providedDuctDia?: Measure | number;
+  readonly makeupAirPct?: number;
+  readonly transferAirCfm?: number;
+  readonly directMuaCfm?: number;
+  /** Temperature Measure or finite number in degF. */
+  readonly kitchenSpaceTemp?: Measure | number;
+  /** Temperature Measure or finite number in degF. */
+  readonly muaSupplyTemp?: Measure | number;
+  /** Temperature Measure or finite number in degF. */
+  readonly outdoorWinterDb?: Measure | number;
+  /** Temperature Measure or finite number in degF. */
+  readonly outdoorSummerDb?: Measure | number;
+}
+
+/** Inputs for mechanical.kitchenHoodBlock: same as KitchenHoodExhaustSpec plus optional sheet title mark. */
+export interface KitchenHoodBlockSpec extends KitchenHoodExhaustSpec {
+  readonly mark?: string;
+}
+export type Ashrae34SafetyGroup = "A1" | "A2L" | "A2" | "A3" | "B1" | "B2L" | "B2" | "B3";
+export type Ashrae15Application = "occupied_space" | "machinery_room";
+export type Ashrae15OccupancyClass = "commercial" | "institutional" | "public_assembly" | "residential" | "industrial";
+
+/** Inputs for mechanical.ashrae15RefrigerantRcl (ASHRAE 15-2022 & ASHRAE 34-2022). */
+export interface Ashrae15RefrigerantRclSpec {
+  readonly application?: Ashrae15Application;
+  readonly spaceName?: string;
+  readonly systemName?: string;
+  readonly basis?: string;
+  readonly refrigerant: string;
+  readonly customRclLbPerKcf?: number;
+  readonly safetyGroup?: Ashrae34SafetyGroup;
+  readonly customLflLbPerKcf?: number;
+  /** ASHRAE 15 §7.6 adopted Table 7-1 charge for this dispersal volume and installation. */
+  readonly a2lMdefLb?: number;
+  /** Optional adopted Table 7-3 factor. Defaults to Addendum h. */
+  readonly a2lLflFactor?: number;
+  readonly occupancyClass?: Ashrae15OccupancyClass;
+  readonly totalChargeLb?: number;
+  readonly largestSystemChargeLb?: number;
+  readonly roomArea?: Measure | number;
+  readonly ceilingHeight?: Measure | number;
+  readonly effectiveVolume?: Measure | number;
+  readonly connectedVolume?: Measure | number;
+  readonly ductedPlenumVolume?: Measure | number;
+  readonly ductedSystem?: boolean;
+  readonly occupantCount?: number;
+  readonly providedEmergencyExhaustCfm?: number;
+  readonly providedNormalExhaustCfm?: number;
+  readonly maxLouverVelocityFpm?: number;
+}
+
+/** Inputs for mechanical.ashrae15RefrigerantRclBlock: same as Ashrae15RefrigerantRclSpec plus optional sheet title mark. */
+export interface Ashrae15RefrigerantRclBlockSpec extends Ashrae15RefrigerantRclSpec {
+  readonly mark?: string;
+}
 
 /** Live calculation sheet block payload ready for documents.placeCalcBlock. */
 export interface DataCenterCoolingBlock {
   readonly template: "mech.data_center_cooling";
   readonly title: string;
   readonly options: Readonly<Record<string, string | number | boolean>>;
+}
+export type HydronicFluidType = "water" | "propylene_glycol" | "ethylene_glycol";
+export type HydronicPipeMaterial = "steel_sch40" | "copper_type_l" | "copper_type_k" | "pvc_sch80" | "hdpe_sdr11";
+export type HydronicStandardFittingType =
+  | "elbow_90_std"
+  | "elbow_90_lr"
+  | "elbow_45"
+  | "tee_through"
+  | "tee_branch"
+  | "gate_valve"
+  | "globe_valve"
+  | "ball_valve"
+  | "butterfly_valve"
+  | "swing_check_valve"
+  | "y_strainer"
+  | "balancing_valve"
+  | "sudden_enlargement"
+  | "sudden_contraction";
+
+export type HydronicFittingSpec =
+  | { readonly type: HydronicStandardFittingType; readonly count: number; readonly beta?: number }
+  | { readonly type?: "custom"; readonly label: string; readonly k: number; readonly count: number };
+
+export interface HydronicSegmentSpec {
+  readonly id: string;
+  readonly label: string;
+  readonly flowGpm?: Measure | number;
+  readonly loadBtuh?: Measure | number;
+  readonly deltaTF?: Measure | number;
+  readonly length: Measure | number;
+  readonly nominalSizeIn: Measure | number;
+  readonly pipeMaterial?: HydronicPipeMaterial;
+  readonly fittings?: readonly HydronicFittingSpec[];
+  readonly equipmentDropFt?: Measure | number;
+  readonly equipmentDropPsi?: Measure | number;
+  readonly equipmentLabel?: string;
+  readonly maxVelocityFps?: number;
+  readonly maxHeadLossFtPer100Ft?: number;
+}
+
+export interface HydronicSuctionSpec {
+  readonly elevation?: Measure | number;
+  readonly staticHead: Measure | number;
+  readonly surfaceGaugePressurePsi?: Measure | number;
+  readonly frictionLoss?: Measure | number;
+  readonly npshr?: Measure | number;
+  readonly safetyMargin?: Measure | number;
+}
+
+export interface HydronicPumpHeadSpec {
+  readonly mark?: string;
+  readonly fluidType?: HydronicFluidType;
+  readonly glycolPct?: number;
+  readonly tempF: Measure | number;
+  readonly pipeMaterial?: HydronicPipeMaterial;
+  readonly pumpFlowGpm?: Measure | number;
+  readonly staticHeadFt?: Measure | number;
+  readonly safetyFactorPct?: number;
+  readonly pumpEfficiency?: number;
+  readonly motorEfficiency?: number;
+  readonly maxVelocityFps?: number;
+  readonly maxHeadLossFtPer100Ft?: number;
+  readonly suction?: HydronicSuctionSpec;
+  readonly segments: readonly HydronicSegmentSpec[];
+}
+
+export interface HydronicPumpHeadBlockOptions {
+  readonly id?: string;
+  readonly title?: string;
+  readonly textSize?: Measure;
+}
+export type SteamPipeSchedule = "sch40" | "sch80";
+export type SteamPressureRegime = "low_pressure" | "medium_pressure" | "high_pressure";
+export type SteamServiceType = "main" | "branch" | "riser_upflow" | "riser_counterflow";
+export type CondensateReturnType = "dry_gravity" | "wet_gravity" | "vacuum" | "pumped_condensate";
+export type SteamReturnDpGrade = 0.0625 | 0.125 | 0.25 | 0.5;
+export interface SteamPipeSizingSpec {
+  readonly inlet_psig: number;
+  readonly barometric_psia?: number;
+  readonly steam_lb_hr?: number;
+  readonly load_mbh?: number;
+  readonly schedule?: SteamPipeSchedule;
+  readonly service?: SteamServiceType;
+  readonly nominal_pipe_in?: number;
+  readonly equiv_length_ft?: number;
+  readonly fittings_pct?: number;
+  readonly max_velocity_fpm?: number;
+  readonly max_dp_psi_per_100ft?: number;
+  readonly max_total_dp_psi?: number;
+  readonly return_type?: CondensateReturnType;
+  readonly return_schedule?: SteamPipeSchedule;
+  readonly trap_downstream_psig?: number;
+  readonly return_dp_grade_psi_per_100ft?: SteamReturnDpGrade;
+  readonly return_nominal_pipe_in?: number;
+  readonly max_return_velocity_fps?: number;
+}
+export interface SaturatedSteamProperties {
+  readonly pressurePsig: number;
+  readonly pressurePsia: number;
+  readonly saturationTempF: number;
+  readonly specificVolumeVgFt3Lb: number;
+  readonly densityVaporLbFt3: number;
+  readonly specificVolumeVfFt3Lb: number;
+  readonly densityLiquidLbFt3: number;
+  readonly enthalpyLiquidHfBtuLb: number;
+  readonly latentHeatHfgBtuLb: number;
+  readonly enthalpyVaporHgBtuLb: number;
+  readonly viscosityVaporLbFtS: number;
+  readonly viscosityLiquidLbFtS: number;
+}
+export interface FlashSteamResult {
+  readonly downstreamPsig: number;
+  readonly downstreamPsia: number;
+  readonly downstreamSaturationTempF: number;
+  readonly flashFractionPct: number;
+  readonly flashSteamLbHr: number;
+  readonly flashSteamCfm: number;
+  readonly liquidCondensateLbHr: number;
+  readonly liquidCondensateGpm: number;
+}
+export interface CondensateReturnResult {
+  readonly returnType: CondensateReturnType;
+  readonly schedule: SteamPipeSchedule;
+  readonly mode: "auto_size" | "check";
+  readonly nominalPipeIn: number;
+  readonly nominalPipeLabel: string;
+  readonly internalDiameterIn: number;
+  readonly condensateMassLbHr: number;
+  readonly condensateGpm: number;
+  readonly dpGradePsiPer100Ft: SteamReturnDpGrade | null;
+  readonly tableCapacityLbHr: number | null;
+  readonly tableUtilization: number | null;
+  readonly liquidVelocityFps: number | null;
+  readonly maxLiquidVelocityFps: number | null;
+  readonly dpPsiPer100Ft: number | null;
+  readonly flashVelocityFpm: number | null;
+  readonly maxFlashVelocityFpm: number | null;
+  readonly passes: boolean;
+}
+export interface SteamPipeSizingDetail {
+  readonly mode: "auto_size" | "check";
+  readonly regime: SteamPressureRegime;
+  readonly service: SteamServiceType;
+  readonly schedule: SteamPipeSchedule;
+  readonly steam: SaturatedSteamProperties;
+  readonly loadSource: "steam_lb_hr" | "load_mbh";
+  readonly steamLbHr: number;
+  readonly loadMbh: number;
+  readonly steamVolumetricFlowCfm: number;
+  readonly baseEquivLengthFt: number;
+  readonly fittingsPct: number;
+  readonly totalEquivLengthFt: number;
+  readonly maxVelocityFpm: number;
+  readonly maxDpPsiPer100Ft: number;
+  readonly maxTotalDpPsi: number | null;
+  readonly supply: {
+    readonly nominalPipeIn: number;
+    readonly nominalPipeLabel: string;
+    readonly internalDiameterIn: number;
+    readonly velocityFpm: number;
+    readonly velocityFps: number;
+    readonly dpBabcockPsiPer100Ft: number;
+    readonly dpDarcyPsiPer100Ft: number;
+    readonly reynoldsNumber: number;
+    readonly darcyFrictionFactor: number;
+    readonly totalDpPsi: number;
+    readonly totalDpDarcyPsi: number;
+    readonly outletPsig: number;
+    readonly velocityUtilization: number;
+    readonly dpUtilization: number;
+    readonly velocityPasses: boolean;
+    readonly dpRatePasses: boolean;
+    readonly totalDpPasses: boolean;
+    readonly outletPressurePasses: boolean;
+    readonly passes: boolean;
+  };
+  readonly flash: FlashSteamResult | null;
+  readonly condensateReturn: CondensateReturnResult | null;
+  readonly passes: boolean;
+}
+export interface SteamPipeSizingResult {
+  readonly calc: "mech.steam_pipe_sizing";
+  readonly passes: boolean;
+  readonly nominalPipeIn: number;
+  readonly returnNominalPipeIn: number | null;
+  readonly detail: SteamPipeSizingDetail;
+  readonly calculation: RunResult;
+}
+export interface SteamPipeSizingBlockSpec extends SteamPipeSizingSpec {
+  readonly mark?: string;
+  readonly title?: string;
+}
+export interface SteamPipeSizingBlockOptions {
+  readonly template: "mech.steam_pipe_sizing";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number>>;
+}
+export type ChilledBeamMode = "active" | "passive";
+export type ChilledBeamCondensationRisk = "safe" | "below_margin" | "condensing";
+export type ChilledBeamStatus = "PASS" | "FAIL";
+
+/** Inputs for mechanical.chilledBeamSizing and mechanical.chilledBeamBlock. */
+export interface ChilledBeamSizingSpec {
+  readonly mark?: string;
+  readonly mode: ChilledBeamMode;
+  readonly room_db_f: number;
+  readonly room_rh_pct: number;
+  readonly elevation_ft?: number;
+  readonly space_sensible_btuh: number;
+  readonly space_latent_btuh: number;
+  readonly primary_air_cfm?: number;
+  readonly primary_air_db_f?: number;
+  readonly primary_air_dp_f?: number;
+  readonly primary_air_wb_f?: number;
+  readonly primary_air_w_gr_lb?: number;
+  readonly induction_ratio?: number;
+  readonly nozzle_static_in_wg?: number;
+  readonly ewt_f: number;
+  readonly water_delta_t_f?: number;
+  readonly min_condensation_margin_f?: number;
+  readonly beam_rated_sensible_btuh_per_ft?: number;
+  readonly beam_length_ft?: number;
+  readonly beam_count?: number;
+  readonly space_heating_btuh?: number;
+  readonly heating_ewt_f?: number;
+  readonly heating_water_delta_t_f?: number;
+  readonly heating_room_db_f?: number;
+  readonly beam_rated_heating_btuh_per_ft?: number;
+}
+
+export interface ChilledBeamHeatingDetail {
+  readonly spaceHeatingBtuh: number;
+  readonly heatingRoomDbF: number;
+  readonly heatingEwtF: number;
+  readonly heatingLwtF: number;
+  readonly heatingMwtF: number;
+  readonly heatingWaterDeltaTF: number;
+  readonly dtHeatingWaterRoomF: number;
+  readonly ratedHeatingBtuhPerFt: number;
+  readonly effectiveHeatingBtuhPerFt: number;
+  readonly installedHeatingCapacityBtuh: number;
+  readonly heatingUtilizationPct: number | null;
+  readonly heatingHwGpm: number;
+  readonly heatingBeamGpm: number;
+  readonly heatingPass: boolean;
+  readonly stratificationWarning: boolean;
+}
+
+export interface ChilledBeamDetail {
+  readonly mark: string | null;
+  readonly mode: ChilledBeamMode;
+  readonly status: ChilledBeamStatus;
+  readonly elevationFt: number;
+  readonly barometricPressurePa: number;
+  readonly altitudeFactor: number;
+  readonly sensibleFactorIp: number;
+  readonly latentFactorGrIp: number;
+  readonly latentFactorKlbIp: number;
+  readonly roomDbF: number;
+  readonly roomRhPct: number;
+  readonly roomWbF: number;
+  readonly roomDpF: number;
+  readonly wRoomGrLb: number;
+  readonly primaryAirCfm: number;
+  readonly primaryAirDbF: number | null;
+  readonly primaryAirDpF: number | null;
+  readonly primaryAirWbF: number | null;
+  readonly wPaGrLb: number | null;
+  readonly spaceLatentBtuh: number;
+  readonly qLatentPaBtuh: number;
+  readonly latentSurplusBtuh: number;
+  readonly latentBalancePass: boolean;
+  readonly resultingRoomWGrLb: number | null;
+  readonly resultingRoomDpF: number | null;
+  readonly resultingRoomRhPct: number | null;
+  readonly secondaryCondensationRisk: boolean;
+  readonly ewtF: number;
+  readonly minCondensationMarginF: number;
+  readonly condensationMarginF: number;
+  readonly condensationRisk: ChilledBeamCondensationRisk;
+  readonly condensationPass: boolean;
+  readonly spaceSensibleBtuh: number;
+  readonly qSensiblePaBtuh: number;
+  readonly qCoilReqBtuh: number;
+  readonly inductionRatio: number;
+  readonly inducedAirCfm: number;
+  readonly totalSupplyCfm: number;
+  readonly dischargeDbF: number | null;
+  readonly dischargeComfortOk: boolean;
+  readonly nozzleStaticInWg: number | null;
+  readonly waterDeltaTF: number;
+  readonly lwtF: number;
+  readonly mwtF: number;
+  readonly dtRoomWaterF: number;
+  readonly ratedSensibleBtuhPerFt: number;
+  readonly effectiveSensibleBtuhPerFt: number;
+  readonly requiredBeamFt: number;
+  readonly beamLengthFt: number;
+  readonly requiredBeamCount: number;
+  readonly providedBeamCount: number;
+  readonly beamCountAutoSized: boolean;
+  readonly providedBeamFt: number;
+  readonly installedCoilCapacityBtuh: number;
+  readonly beamUtilizationPct: number | null;
+  readonly beamSizingPass: boolean;
+  readonly totalChwGpm: number;
+  readonly beamChwGpm: number;
+  readonly heating: ChilledBeamHeatingDetail | null;
+  readonly failedChecks: readonly string[];
+  readonly advisories: readonly string[];
+}
+
+export interface ChilledBeamSizingResult {
+  readonly calc: "mech.chilled_beam_sizing";
+  readonly status: ChilledBeamStatus;
+  readonly detail: ChilledBeamDetail;
+  readonly calculation: RunResult;
+}
+
+export interface ChilledBeamBlockResult {
+  readonly template: "mech.chilled_beam_sizing";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number>>;
+}
+export interface KitchenHoodBlock {
+  readonly template: "mech.kitchen_hood_exhaust";
+  readonly options: Readonly<Record<string, string | number | boolean>>;
+}
+/** ASHRAE Smoke Control Table 4.1 stairwell enclosure wall tightness class. */
+export type StairwellWallLeakageClass = "tight" | "average" | "loose";
+
+/** Inputs for mechanical.stairwellPressurization (NFPA 92-2024 / IBC 2021 §909.20). */
+export interface StairwellPressurizationSpec {
+  readonly stairName?: string;
+  readonly basis?: string;
+  readonly stories: number;
+  readonly floorToFloor?: Measure | number;
+  readonly sprinklered?: boolean;
+  readonly stairDoorsPerFloor?: number;
+  readonly doorWidth?: Measure | number;
+  readonly doorHeight?: Measure | number;
+  readonly doorCloserForceLbf?: number;
+  readonly doorHandleSetback?: Measure | number;
+  readonly crackGap?: Measure | number;
+  readonly wallLeakageClass?: StairwellWallLeakageClass;
+  readonly wallLeakageRatio?: number;
+  readonly stairWallPerimeter?: Measure | number;
+  readonly openDoorsCount?: number;
+  readonly outdoorTemp?: Measure | number;
+  readonly indoorTemp?: Measure | number;
+  readonly targetMinDpInWc?: number;
+  readonly pressureBasis?: "nfpa92_barrier" | "ibc_stair";
+  readonly maxDoorForceLbf?: number;
+  readonly providedSupplyCfm?: number;
+  readonly multipleInjection?: boolean;
+  readonly openDoorVelocityMinFpm?: number;
+  readonly safetyFactorPct?: number;
+}
+
+/** Inputs for mechanical.stairwellPressurizationBlock: same as StairwellPressurizationSpec plus optional sheet title mark. */
+export interface StairwellPressurizationBlockSpec extends StairwellPressurizationSpec {
+  readonly mark?: string;
+}
+
+/** Live calculation sheet block payload ready for documents.placeCalcBlock. */
+export interface StairwellPressurizationBlock {
+  readonly template: "mech.stairwell_pressurization_nfpa92";
+  readonly options: Readonly<Record<string, string | number | boolean>>;
+}
+export interface Ashrae15RefrigerantRclBlock {
+  readonly template: "mech.ashrae15_refrigerant_rcl";
+  readonly options: Readonly<Record<string, string | number | boolean>>;
+}
+export type LabHoodType = "standard_vav" | "high_performance_low_flow" | "cav_bypass" | "walk_in";
+export type LabRoomPressureMode = "negative_standard" | "negative_containment" | "custom";
+
+/** One group of identical chemical fume hoods inside a laboratory. */
+export interface LabHoodGroupSpec {
+  readonly label?: string;
+  readonly hoodType: LabHoodType;
+  readonly hoodCount: number;
+  readonly nominalWidthFt: number;
+  readonly clearSashWidthFt?: number;
+  readonly interiorDepthFt?: number;
+  readonly designSashHeightIn?: number;
+  readonly minSashHeightIn?: number;
+  readonly faceVelocityFpm?: number;
+}
+
+/** Inputs for mechanical.labFumeHoodExhaust (ANSI/ASSP Z9.5 / NFPA 45 / ASHRAE Lab Guide / IMC 510). */
+export interface LabFumeHoodExhaustSpec {
+  readonly mark?: string;
+  readonly labName?: string;
+  readonly basis?: string;
+  readonly hoodGroups?: readonly LabHoodGroupSpec[];
+  readonly hoodType?: LabHoodType;
+  readonly hoodCount?: number;
+  readonly nominalWidthFt?: number;
+  readonly clearSashWidthFt?: number;
+  readonly interiorDepthFt?: number;
+  readonly designSashHeightIn?: number;
+  readonly minSashHeightIn?: number;
+  readonly faceVelocityFpm?: number;
+  readonly diversityFactor?: number;
+  readonly auxGeneralExhaustCfm?: number;
+  readonly labAreaSf: number;
+  readonly ceilingHeightFt?: number;
+  readonly minOccupiedAch?: number;
+  readonly minUnoccupiedAch?: number;
+  readonly roomPressureMode?: LabRoomPressureMode;
+  readonly minMakeupOffsetCfm?: number;
+  readonly customOffsetPct?: number;
+  readonly suppliedMakeupCfm?: number;
+  readonly headerDuctDiameterIn?: number;
+  readonly targetDuctVelocityFpm?: number;
+  readonly stackHeightAboveRoofFt?: number;
+  readonly stackDiameterIn?: number;
+  readonly bypassDilutionAirCfm?: number;
+  readonly designWindMph?: number;
+  readonly fanTotalStaticPressureInWc?: number;
+  readonly fanEfficiency?: number;
+  readonly heatingDeltaTF?: number;
+  readonly coolingDeltaTF?: number;
+  readonly coolingEnthalpyDeltaBtuLb?: number;
+}
+
+/** Inputs for mechanical.labFumeHoodExhaustBlock: same as LabFumeHoodExhaustSpec plus optional block title. */
+export interface LabFumeHoodExhaustBlockSpec extends LabFumeHoodExhaustSpec {
+  readonly title?: string;
+}
+
+/** Live calculation sheet block payload ready for documents.placeCalcBlock. */
+export interface LabFumeHoodExhaustBlock {
+  readonly template: "mech.lab_fume_hood_exhaust";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number>>;
 }
 
 export interface DuctAcousticsSpec {
@@ -20208,7 +26443,10 @@ export interface CivilTimeOfConcentrationSpec {
   readonly returnPeriodYr?: number; readonly subareas?: readonly Record<string, unknown>[];
 }
 export interface CivilStormHydraulicsSpec {
+  /** Default 10. Required with \`depths\`. */
   readonly returnPeriodYr?: number; readonly useIdf?: boolean;
+  /** The site's own rainfall depths for \`returnPeriodYr\`, in place of the built-in made-up table. A plain number is inches. */
+  readonly depths?: readonly { readonly durationMin: number; readonly depth: Measure | number }[];
   readonly tailwaterElev?: Measure | number; readonly minFreeboard?: Measure | number;
 }
 export interface CivilHec22SegmentSpec {
@@ -20264,8 +26502,87 @@ export interface CivilSheetPileWallBlock {
   readonly template: "civil.sheet_pile_wall";
   readonly options: Readonly<Record<string, string | number>>;
 }
+export interface CivilStormBlocksSpec {
+  /** Rain by block, from 0 min, all one length. Dry time is a block with no rain. A plain number is inches. */
+  readonly blocks: readonly { readonly startMin: number; readonly endMin: number; readonly depth: Measure | number }[];
+}
+export type CivilDeepFoundationType = "drilled_shaft" | "driven_pipe_closed" | "driven_concrete_square" | "driven_h_pile";
+export type CivilSoilLayerType = "clay" | "sand" | "rock_socket";
+export type CivilFoundationDesignMethod = "LRFD" | "ASD";
+export interface CivilSoilLayerSpec {
+  readonly name?: string;
+  readonly thickness: Measure | number;
+  readonly soilType: CivilSoilLayerType;
+  readonly gammaPcf: number;
+  readonly suPsf?: number;
+  readonly phiDeg?: number;
+  readonly n60?: number;
+  readonly quPsi?: number;
+  readonly downdrag?: boolean;
+}
+export interface CivilPileGroupSpec {
+  readonly rows: number;
+  readonly cols: number;
+  readonly spacingDiameters: number;
+}
+export interface CivilDeepFoundationPileSpec {
+  readonly foundationName?: string;
+  readonly basis?: string;
+  readonly foundationType: CivilDeepFoundationType;
+  readonly diameterOrWidth: Measure | number;
+  readonly embedment: Measure | number;
+  readonly groundwaterDepth?: Measure | number;
+  readonly topExclusion?: Measure | number;
+  readonly layers: readonly CivilSoilLayerSpec[];
+  readonly designMethod?: CivilFoundationDesignMethod;
+  readonly factoredCompressionKips: number;
+  readonly factoredUpliftKips?: number;
+  readonly structuralLimitKips?: number;
+  readonly group?: CivilPileGroupSpec;
+  readonly fsCompression?: number;
+  readonly fsUplift?: number;
+}
+export interface CivilDeepFoundationPileBlockSpec extends CivilDeepFoundationPileSpec {
+  readonly mark?: string;
+}
+export interface CivilDeepFoundationPileBlock {
+  readonly template: "civil.deep_foundation_pile";
+  readonly options: Readonly<Record<string, string | number>>;
+}
+export interface CivilGravitySewerSpec {
+  readonly designPopulation?: number;
+  readonly perCapitaFlowGpcd?: number;
+  readonly averageDailyFlowGpd?: number;
+  readonly infiltrationInflowGpd?: number;
+  readonly peakingFactor?: number;
+  readonly peakDesignFlowCfs?: number;
+  readonly peakDesignFlowGpm?: number;
+  readonly peakDesignFlowMgd?: number;
+  readonly pipeDiameter: Measure | number;
+  readonly slopeFtPerFt?: number;
+  readonly manningN?: number;
+  readonly maxDepthRatio?: number;
+  readonly minVelocityFps?: number;
+  readonly maxVelocityFps?: number;
+  readonly minTractiveForcePsf?: number;
+  readonly upstreamInvert?: Measure | number;
+  readonly downstreamInvert?: Measure | number;
+  readonly runLength?: Measure | number;
+  readonly coverDepth?: Measure | number;
+  readonly minCover?: Measure | number;
+  readonly dropHeight?: Measure | number;
+  readonly mark?: string;
+  readonly basis?: string;
+}
+export type CivilGravitySewerBlockSpec = CivilGravitySewerSpec;
+export interface CivilGravitySewerBlock {
+  readonly template: "civil.gravity_sewer";
+  readonly options: Readonly<Record<string, string | number>>;
+}
 export interface CivilDetentionRoutingSpec {
-  readonly area: Measure | number; readonly rainfallIn: number; readonly curveNumber: number;
+  /** Give storm (rain over time) or rainfallIn (a single burst, whose peak reads far higher), not both. */
+  readonly storm?: CivilDesignStormSpec | CivilStormBlocksSpec; readonly rainfallIn?: number;
+  readonly area: Measure | number; readonly curveNumber: number;
   readonly tcMin: number; readonly dtMin?: number;
   readonly basin: Record<string, unknown>; readonly outlets: readonly Record<string, unknown>[];
 }
@@ -20320,6 +26637,42 @@ export interface CivilBioretentionBasinResult {
 }
 export interface CivilBioretentionBasinCheckResult { readonly calc: "civil.bioretention_basin"; readonly status: CivilBioretentionStatus; readonly detail: CivilBioretentionBasinResult; readonly calculation: RunResult }
 export interface CivilBioretentionBasinBlockResult { readonly template: "civil.bioretention_basin"; readonly title: string; readonly options: Readonly<Record<string, string | number | boolean>> }
+export type CivilCulvertEntranceType =
+  | "concrete_square_edge_headwall"
+  | "concrete_groove_end_headwall"
+  | "concrete_groove_end_projecting"
+  | "cmp_headwall"
+  | "cmp_mitered_to_slope"
+  | "cmp_projecting"
+  | "box_wingwall_30_to_75"
+  | "box_wingwall_90_headwall"
+  | "box_wingwall_parallel";
+export interface CivilCulvertHydraulicsSpec {
+  readonly shape: "circular" | "box";
+  readonly barrels?: number;
+  readonly diameter?: Measure | number;
+  readonly span?: Measure | number;
+  readonly rise?: Measure | number;
+  readonly entranceType: CivilCulvertEntranceType;
+  readonly flowCfs: number;
+  readonly length: Measure | number;
+  readonly inletInvert: Measure | number;
+  readonly outletInvert: Measure | number;
+  readonly tailwaterDepth?: Measure | number;
+  readonly roadwayCrestElev: Measure | number;
+  readonly material?: "concrete" | "cmp" | "hdpe";
+  readonly manningN?: number;
+  readonly manningNSource?: string;
+  readonly maxHwToD?: number;
+  readonly minFreeboard?: Measure | number;
+  readonly maxOutletVelocityFps?: number;
+}
+export interface CivilCulvertHydraulicsBlockOptions {
+  readonly id?: string;
+  readonly title?: string;
+  readonly mark?: string;
+  readonly textSize?: Measure;
+}
 export interface CivilInletChartBoxSpec {
   readonly x: Measure; readonly y: Measure; readonly width: Measure; readonly height: Measure;
 }
@@ -20333,6 +26686,275 @@ export interface CivilFireFlowSpec {
   readonly sprinklerReductionPct?: number;
   /** Floor on the required flow. Default 1,500 gpm, or 1,000 with a sprinkler reduction. */
   readonly minFireFlowGpm?: number;
+}
+export type CivilPavementType = "flexible" | "rigid";
+export type CivilPavementLayerRole = "surface" | "base" | "subbase";
+export type CivilPavementDesignStatus = "PASS" | "FAIL";
+export interface CivilPavementLayerSpec {
+  readonly name: string;
+  readonly role: CivilPavementLayerRole;
+  readonly thickness_in: number;
+  readonly layer_coeff_a: number;
+  readonly drainage_coeff_m?: number;
+}
+export interface CivilAashtoPavementSpec {
+  readonly mark?: string;
+  readonly pavement_type: CivilPavementType;
+  readonly design_esal_w18?: number;
+  readonly initial_aadt?: number;
+  readonly truck_pct?: number;
+  readonly truck_factor?: number;
+  readonly directional_distribution?: number;
+  readonly lane_distribution?: number;
+  readonly annual_growth_rate_pct?: number;
+  readonly design_life_years?: number;
+  readonly reliability_pct: number;
+  readonly overall_std_dev_s0?: number;
+  readonly initial_serviceability_p0?: number;
+  readonly terminal_serviceability_pt?: number;
+  readonly subgrade_mr_psi?: number;
+  readonly base_mr_psi?: number;
+  readonly subbase_mr_psi?: number;
+  readonly layers?: readonly CivilPavementLayerSpec[];
+  readonly pcc_modulus_rupture_sc_psi?: number;
+  readonly pcc_elastic_modulus_ec_psi?: number;
+  readonly subgrade_k_pci?: number;
+  readonly load_transfer_j?: number;
+  readonly drainage_coeff_cd?: number;
+  readonly slab_thickness_in?: number;
+}
+export interface CivilAashtoTrafficSummary {
+  readonly mode: "direct_esal" | "traffic_growth";
+  readonly designEsalW18: number;
+  readonly log10W18: number;
+  readonly initialAadt: number | null;
+  readonly truckPct: number | null;
+  readonly truckFactor: number | null;
+  readonly directionalDistribution: number | null;
+  readonly laneDistribution: number | null;
+  readonly annualGrowthRatePct: number | null;
+  readonly designLifeYears: number | null;
+  readonly firstYearEsal: number | null;
+  readonly growthFactor: number | null;
+}
+export interface CivilAashtoFlexibleLayerResult {
+  readonly name: string;
+  readonly role: CivilPavementLayerRole;
+  readonly thicknessIn: number;
+  readonly layerCoeffA: number;
+  readonly drainageCoeffM: number;
+  readonly snContribution: number;
+}
+export interface CivilAashtoFlexibleDetail {
+  readonly subgradeMrPsi: number;
+  readonly baseMrPsi: number | null;
+  readonly subbaseMrPsi: number | null;
+  readonly snRequired: number;
+  readonly layers: readonly CivilAashtoFlexibleLayerResult[];
+  readonly layersSupplied: boolean;
+  readonly snSurfaceProvided: number;
+  readonly snBaseProvided: number;
+  readonly snSubbaseProvided: number;
+  readonly snProvided: number;
+  readonly snMargin: number;
+  readonly snUtilization: number;
+  readonly capacityW18: number;
+  readonly esalDemandCapacityRatio: number;
+  readonly totalThicknessIn: number;
+  readonly surfaceThicknessIn: number;
+  readonly baseThicknessIn: number;
+  readonly minThicknessTier: string;
+  readonly minSurfaceThicknessIn: number;
+  readonly minBaseThicknessIn: number;
+  readonly minSurfaceOk: boolean;
+  readonly minBaseOk: boolean;
+  readonly sn1RequiredOverBase: number | null;
+  readonly baseProtectionOk: boolean | null;
+  readonly sn2RequiredOverSubbase: number | null;
+  readonly subbaseProtectionOk: boolean | null;
+  readonly overallSnOk: boolean;
+  readonly recommendedSurfaceIn: number;
+  readonly recommendedBaseIn: number | null;
+}
+export interface CivilAashtoRigidDetail {
+  readonly pccModulusRuptureScPsi: number;
+  readonly pccElasticModulusEcPsi: number;
+  readonly subgradeKPci: number;
+  readonly loadTransferJ: number;
+  readonly drainageCoeffCd: number;
+  readonly domainPoleIn: number;
+  readonly branchFloorIn: number;
+  readonly minimumGoverned: boolean;
+  readonly dRequiredIn: number;
+  readonly slabThicknessSupplied: boolean;
+  readonly dEvaluatedIn: number;
+  readonly dRecommendedIn: number;
+  readonly dMarginIn: number;
+  readonly thicknessUtilization: number;
+  readonly capacityW18: number;
+  readonly esalDemandCapacityRatio: number;
+  readonly slabThicknessOk: boolean;
+  readonly maxJointSpacingFt: number;
+  readonly jointSpacingFormula: string;
+  readonly dowelBarsRecommended: boolean;
+  readonly dowelBarReason: string;
+  readonly recommendedDowelDiameterIn: number | null;
+  readonly recommendedDowelLengthIn: number | null;
+  readonly recommendedDowelSpacingIn: number | null;
+}
+export interface CivilAashtoPavementDetail {
+  readonly mark: string | null;
+  readonly pavementType: CivilPavementType;
+  readonly status: CivilPavementDesignStatus;
+  readonly failedChecks: readonly string[];
+  readonly traffic: CivilAashtoTrafficSummary;
+  readonly reliabilityPct: number;
+  readonly zr: number;
+  readonly s0: number;
+  readonly p0: number;
+  readonly pt: number;
+  readonly deltaPsi: number;
+  readonly flexible: CivilAashtoFlexibleDetail | null;
+  readonly rigid: CivilAashtoRigidDetail | null;
+  readonly disclaimer: string;
+}
+export interface CivilAashtoPavementResult {
+  readonly calc: "civil.aashto_pavement_design";
+  readonly status: CivilPavementDesignStatus;
+  readonly detail: CivilAashtoPavementDetail;
+  readonly calculation: RunResult;
+}
+export interface CivilAashtoPavementBlockResult {
+  readonly template: "civil.aashto_pavement_design";
+  readonly options: Readonly<Record<string, string | number>>;
+}
+export type CivilSlopeStabilityMode = "infinite_slope" | "circular_bishop";
+export type CivilSlopeStabilityStatus = "pass" | "fail";
+export interface CivilSlopeStabilitySlipCircleSpec {
+  readonly center_x_ft: number;
+  readonly center_y_ft: number;
+  readonly radius_ft: number;
+}
+export interface CivilSlopeStabilitySpec {
+  readonly mode: CivilSlopeStabilityMode;
+  readonly slope_height_ft: number;
+  readonly slope_angle_deg?: number;
+  readonly horizontal_to_vertical?: number;
+  readonly surcharge_psf?: number;
+  readonly c_psf: number;
+  readonly phi_deg: number;
+  readonly gamma_pcf: number;
+  readonly ru?: number;
+  readonly kh?: number;
+  readonly slip_depth_ft?: number;
+  readonly seepage_depth_ratio?: number;
+  readonly n_slices?: number;
+  readonly slip_circle?: CivilSlopeStabilitySlipCircleSpec;
+  readonly required_fs_static?: number;
+  readonly required_fs_seismic?: number;
+  readonly mark?: string;
+}
+export interface CivilSlopeStabilitySlice {
+  readonly index: number;
+  readonly xLeftFt: number;
+  readonly xMidFt: number;
+  readonly xRightFt: number;
+  readonly widthFt: number;
+  readonly midHeightFt: number;
+  readonly baseElevFt: number;
+  readonly topElevFt: number;
+  readonly alphaDeg: number;
+  readonly baseArcLengthFt: number;
+  readonly weightLbPerFt: number;
+  readonly surchargeLbPerFt: number;
+  readonly porePressurePsf: number;
+  readonly poreForceLbPerFt: number;
+  readonly leverRatio: number;
+  readonly mAlpha: number;
+}
+export interface CivilSlopeStabilityCircularSolve {
+  readonly centerXFt: number;
+  readonly centerYFt: number;
+  readonly radiusFt: number;
+  readonly entryXFt: number;
+  readonly exitXFt: number;
+  readonly sliceCount: number;
+  readonly fsBishop: number;
+  readonly fsFellenius: number;
+  readonly bishopIterations: number;
+  readonly bishopConverged: boolean;
+  readonly minMAlpha: number;
+  readonly mAlphaGuardPassed: boolean;
+  readonly drivingMomentKipFtPerFt: number;
+  readonly resistingMomentBishopKipFtPerFt: number;
+  readonly resistingMomentFelleniusKipFtPerFt: number;
+  readonly totalWeightKipPerFt: number;
+  readonly slices: readonly CivilSlopeStabilitySlice[];
+}
+export interface CivilSlopeStabilityInfiniteDetail {
+  readonly slipDepthFt: number;
+  readonly seepageDepthRatio: number | null;
+  readonly effectiveRu: number;
+  readonly porePressurePsf: number;
+  readonly overburdenPsf: number;
+  readonly normalStressStaticPsf: number;
+  readonly effectiveNormalStaticPsf: number;
+  readonly drivingShearStaticPsf: number;
+  readonly resistingShearStaticPsf: number;
+  readonly fsStatic: number;
+  readonly normalStressSeismicPsf: number | null;
+  readonly effectiveNormalSeismicPsf: number | null;
+  readonly drivingShearSeismicPsf: number | null;
+  readonly resistingShearSeismicPsf: number | null;
+  readonly fsSeismic: number | null;
+}
+export interface CivilSlopeStabilityCircularDetail {
+  readonly searchMode: "explicit" | "grid_search";
+  readonly nSlicesRequested: number;
+  readonly trialsEvaluated: number;
+  readonly staticResult: CivilSlopeStabilityCircularSolve;
+  readonly seismicResult: CivilSlopeStabilityCircularSolve | null;
+  readonly governingResult: CivilSlopeStabilityCircularSolve;
+}
+export interface CivilSlopeStabilityDetail {
+  readonly mode: CivilSlopeStabilityMode;
+  readonly mark: string | null;
+  readonly status: CivilSlopeStabilityStatus;
+  readonly staticPass: boolean;
+  readonly seismicPass: boolean | null;
+  readonly slopeHeightFt: number;
+  readonly slopeAngleDeg: number;
+  readonly horizontalToVertical: number;
+  readonly slopeLengthFt: number;
+  readonly surchargePsf: number;
+  readonly cPsf: number;
+  readonly phiDeg: number;
+  readonly gammaPcf: number;
+  readonly ru: number;
+  readonly kh: number;
+  readonly requiredFsStatic: number;
+  readonly requiredFsSeismic: number;
+  readonly fsStatic: number;
+  readonly fsSeismic: number | null;
+  readonly governingFs: number;
+  readonly infinite: CivilSlopeStabilityInfiniteDetail | null;
+  readonly circular: CivilSlopeStabilityCircularDetail | null;
+}
+export interface CivilSlopeStabilityResult {
+  readonly calc: "civil.slope_stability";
+  readonly status: CivilSlopeStabilityStatus;
+  readonly fsStatic: number;
+  readonly fsSeismic: number | null;
+  readonly detail: CivilSlopeStabilityDetail;
+  readonly calculation: RunResult;
+}
+export interface CivilSlopeStabilityBlockSpec extends CivilSlopeStabilitySpec {
+  readonly title?: string;
+}
+export interface CivilSlopeStabilityBlockResult {
+  readonly template: "civil.slope_stability";
+  readonly title: string;
+  readonly options: Readonly<Record<string, string | number>>;
 }
 export interface CivilUtilityDemandUseSpec {
   readonly label?: string;
@@ -20385,6 +27007,83 @@ export interface CivilSanitaryHydraulicsSpec {
   readonly diameter: Measure | number; readonly slopePct: number; readonly peakFlowGpm?: number;
   readonly peakFlowCfs?: number; readonly material?: string; readonly manningN?: number;
   readonly pipeRole?: "main" | "lateral";
+}
+export type CivilLiftStationPumpConfig = "duplex_100_100" | "triplex_50_50_50" | "simplex";
+export type CivilLiftStationWastewaterType = "raw_sewage" | "grinder_effluent";
+export type CivilForceMainPipeMaterial = "pvc_c900" | "pvc_sdr21" | "dip_class52" | "hdpe_dr11";
+export type CivilLiftStationStatus = "PASS" | "FAIL";
+export interface CivilSanitaryLiftStationSpec {
+  readonly mark?: string; readonly peak_flow_gpm?: number; readonly average_flow_gpm?: number;
+  readonly average_daily_flow_gpd?: number; readonly population?: number; readonly peaking_factor?: number;
+  readonly ii_allowance_gpm?: number; readonly pump_configuration?: CivilLiftStationPumpConfig;
+  readonly pump_capacity_gpm?: number; readonly wastewater_type?: CivilLiftStationWastewaterType;
+  readonly force_main_length_ft: number; readonly force_main_diameter_in: number;
+  readonly pipe_material?: CivilForceMainPipeMaterial; readonly pipe_id_in?: number;
+  readonly c_factor?: number; readonly c_factor_new?: number; readonly minor_loss_k?: number;
+  readonly pump_efficiency?: number; readonly motor_efficiency?: number;
+  readonly wet_well_diameter_ft?: number; readonly wet_well_area_ft2?: number;
+  readonly active_depth_ft?: number; readonly min_cycle_minutes?: number;
+  readonly bottom_elev_ft: number; readonly pump_off_elev_ft?: number;
+  readonly min_submergence_ft?: number; readonly lag_offset_ft?: number; readonly alarm_offset_ft?: number;
+  readonly influent_invert_elev_ft: number; readonly discharge_invert_ft: number;
+  readonly high_point_elev_ft?: number; readonly rim_elev_ft?: number;
+  readonly groundwater_elev_ft?: number; readonly structure_weight_kips?: number;
+  readonly wall_thickness_in?: number; readonly base_thickness_in?: number;
+  readonly top_thickness_in?: number; readonly base_projection_in?: number;
+}
+export interface CivilSanitaryLiftStationDetail {
+  readonly mark: string | null; readonly status: CivilLiftStationStatus;
+  readonly failedChecks: readonly string[]; readonly warnings: readonly string[];
+  readonly flowInputMode: "explicit_gpm" | "adf_gpd"; readonly averageDailyFlowGpd: number;
+  readonly averageFlowGpm: number; readonly peakingFactor: number; readonly peakingBasis: string;
+  readonly peakSanitaryGpm: number; readonly iiAllowanceGpm: number; readonly designPeakGpm: number;
+  readonly pumpConfiguration: CivilLiftStationPumpConfig; readonly totalPumpCount: number;
+  readonly dutyPumpCount: number; readonly standbyPumpCount: number;
+  readonly singlePumpCapacityGpm: number; readonly dutyTotalFlowGpm: number;
+  readonly firmCapacityGpm: number; readonly redundancyOk: boolean;
+  readonly wastewaterType: CivilLiftStationWastewaterType; readonly minNominalDiameterIn: number;
+  readonly minDiameterOk: boolean; readonly forceMainLengthFt: number;
+  readonly forceMainNominalIn: number; readonly pipeMaterial: CivilForceMainPipeMaterial;
+  readonly pipeIdIn: number; readonly pipeIdBasis: string;
+  readonly cFactorAged: number; readonly cFactorNew: number; readonly minorLossK: number;
+  readonly velocitySingleFps: number; readonly velocityPeakFps: number;
+  readonly scouringVelocityOk: boolean; readonly maxVelocityOk: boolean;
+  readonly forceMainVolumeGal: number; readonly forceMainDetentionHr: number;
+  readonly forceMainSepticityRisk: boolean; readonly dischargeStaticLiftFt: number;
+  readonly governingStaticElevFt: number; readonly staticLiftFt: number;
+  readonly airReleaseValveRequired: boolean; readonly frictionLossAgedFt: number;
+  readonly frictionLossNewFt: number; readonly minorLossFt: number;
+  readonly tdhAgedFt: number; readonly tdhNewFt: number;
+  readonly pumpEfficiency: number; readonly motorEfficiency: number;
+  readonly hydraulicWhp: number; readonly shaftBhp: number;
+  readonly requiredMotorHp: number; readonly selectedMotorHp: number;
+  readonly electricalPowerKw: number; readonly totalDutyPowerKw: number;
+  readonly wetWellShape: "circular" | "rectangular"; readonly wetWellDiameterFt: number | null;
+  readonly wetWellAreaFt2: number; readonly governingMinCycleMin: number; readonly minCycleBasis: string;
+  readonly requiredActiveVolGal: number; readonly requiredActiveVolFt3: number;
+  readonly requiredActiveDepthFt: number; readonly activeDepthAutoSized: boolean;
+  readonly actualActiveDepthFt: number; readonly actualActiveVolFt3: number;
+  readonly actualActiveVolGal: number; readonly actualMinCycleMin: number;
+  readonly maxStartsPerHr: number; readonly cycleTimeOk: boolean;
+  readonly retentionTimeMin: number; readonly retentionOk: boolean;
+  readonly bottomElevFt: number; readonly pumpOffElevFt: number;
+  readonly submergenceFt: number; readonly minSubmergenceFt: number; readonly submergenceOk: boolean;
+  readonly leadOnElevFt: number; readonly lagOnElevFt: number; readonly highWaterAlarmElevFt: number;
+  readonly influentInvertElevFt: number; readonly influentFreeboardFt: number;
+  readonly noSurchargeOk: boolean; readonly dischargeInvertFt: number;
+  readonly highPointElevFt: number | null; readonly rimElevFt: number | null;
+  readonly buoyancyEvaluated: boolean; readonly groundwaterElevFt: number | null;
+  readonly structureWeightKips: number | null; readonly structureWeightBasis: string | null;
+  readonly submergedVolumeFt3: number | null; readonly buoyantForceKips: number | null;
+  readonly flotationFs: number | null; readonly flotationOk: boolean | null;
+  readonly requiredBallastKips: number | null; readonly requiredSubmergedConcreteCy: number | null;
+}
+export interface CivilSanitaryLiftStationResult {
+  readonly calc: "civil.sanitary_lift_station"; readonly status: CivilLiftStationStatus;
+  readonly detail: CivilSanitaryLiftStationDetail; readonly calculation: RunResult;
+}
+export interface CivilSanitaryLiftStationBlockResult {
+  readonly template: "civil.sanitary_lift_station"; readonly options: Readonly<Record<string, string | number>>;
 }
 export interface CivilSiteDiagnosticsSpec {
   /** Measure cover to this grading surface only. Default: the proposed surfaces, else the existing ones, else the rest. Where they overlap, the first one counts. */
@@ -21407,6 +28106,84 @@ export interface PoolFeatureSpec {
   readonly material?: string;
 }
 
+/** The unit a figure was logged in. "ftUS" is the US survey foot. */
+export type SoilLogUnit = "m" | "ft" | "ftUS";
+
+/** A boring as it was logged. Lengths stay plain numbers in the log's own unit, so nothing is rounded on the way in. */
+export interface SoilBoringLog {
+  readonly name: string;
+  /** Degrees from vertical. Only 0 is handled. */
+  readonly tiltDeg: number;
+  readonly collar: {
+    readonly elevation: number;
+    readonly unit: SoilLogUnit;
+    /** The datum of the elevation, or "project" for heights above project zero. */
+    readonly datum: string;
+    /** Needed when the site is in another datum: what to add, and where the figure came from. */
+    readonly conversion?: { readonly to: string; readonly add: number; readonly unit: SoilLogUnit; readonly source: string };
+  };
+  /** The unit of every depth below. Depths run down from the collar. */
+  readonly depthUnit: SoilLogUnit;
+  readonly totalDepth: number;
+  /** A stretch no layer covers stays a gap. */
+  readonly layers: readonly { readonly top: number; readonly bottom: number; readonly description: string; readonly code?: string }[];
+  readonly samples: readonly { readonly id: string; readonly type?: string; readonly top: number; readonly bottom?: number; readonly result?: string }[];
+  /** Every reading. A null depth means the hole was checked and no water was seen. */
+  readonly water: readonly { readonly depth: number | null; readonly date: string; readonly method: string; readonly note?: string }[];
+  readonly stopped: { readonly reason: "target_depth" | "refusal" | "obstruction" | "other" | "not_recorded"; readonly note?: string };
+  readonly source: { readonly document: string; readonly page?: string; readonly loggedBy?: string };
+}
+
+/** One boring, for civil.soilBoring. */
+export interface SoilBoringSpec {
+  readonly id?: string;
+  readonly level: string;
+  /** The collar in plan. */
+  readonly at: PlanPoint;
+  readonly log: SoilBoringLog;
+}
+
+/** A corrected log, for civil.reviseSoilBoring. */
+export interface ReviseSoilBoringSpec {
+  /** The boring's id. */
+  readonly boring: string;
+  /** The whole log, which takes the place of the old one. */
+  readonly log: SoilBoringLog;
+}
+
+/** The text of a DIGGS file, for civil.readDiggs. */
+export interface ReadDiggsSpec {
+  readonly diggs: string;
+  /** Named in each log's source. */
+  readonly fileName?: string;
+  /** What a person has settled about a hole, by the borehole's id in the file. */
+  readonly holes?: Readonly<Record<string, {
+    /** Used in place of the collar in the file. */
+    readonly collar?: SoilBoringLog["collar"];
+    /** The person knows the hole is vertical, and the file doesn't show it. A hole the file shows as sloped stays refused. */
+    readonly vertical?: true;
+    /** One set of layers by its id, when the file describes the hole more than once. */
+    readonly system?: string;
+  }>>;
+}
+
+export interface DiggsBoringsReport {
+  readonly borings: readonly {
+    readonly id: string;
+    readonly name: string;
+    readonly line: number;
+    /** As written, with the coordinate system the file names. It isn't turned into model coordinates. */
+    readonly position: { readonly coordinates: string; readonly crs: string | null; readonly line: number } | null;
+    /** For civil.soilBoring. Null when something stops it, and problems says what. */
+    readonly log: SoilBoringLog | null;
+    readonly problems: readonly string[];
+  }[];
+  /** What was left out or couldn't be settled. Show these to whoever places the borings. */
+  readonly notes: readonly { readonly line: number; readonly message: string }[];
+  /** Every element with no use here, as "parent/element". */
+  readonly notRead: readonly { readonly element: string; readonly lines: readonly number[] }[];
+}
+
 /** One pool, for civil.pool. */
 export interface PoolSpec {
   readonly name: string;
@@ -21820,6 +28597,162 @@ export type CivilPlacedNarrativeBlock =
       readonly atMm: { readonly x: number; readonly y: number };
       readonly paperWidthMm: number; readonly paperHeightMm: number; readonly boundQuantities: readonly CivilBoundQuantityRow[];
     };
+export type RoadwayDsdManeuver = "A" | "B" | "C" | "D" | "E";
+export type RoadwayVerticalCurveKind = "crest" | "sag";
+export type RoadwaySightDistanceStatus = "PASS" | "FAIL";
+export type RoadwayVerticalCurveRegime = "L>=S" | "L<S";
+export type RoadwayVerticalControllingCriterion = "stopping_sight_distance" | "headlight_sight_distance" | "rider_comfort";
+export interface RoadwayVerticalCurveSpec {
+  readonly kind: RoadwayVerticalCurveKind; readonly g1_pct: number; readonly g2_pct: number;
+  readonly provided_length_ft?: number; readonly h1_eye_ft?: number; readonly h2_object_ft?: number;
+  readonly headlight_height_ft?: number; readonly headlight_angle_deg?: number;
+}
+export interface RoadwayHorizontalCurveSpec {
+  readonly radius_ft: number; readonly provided_offset_ft?: number; readonly lane_width_ft?: number;
+  readonly superelevation_pct?: number; readonly max_side_friction_f?: number;
+}
+export interface RoadwaySightDistanceSpec {
+  readonly mark?: string; readonly design_speed_mph: number; readonly grade_pct?: number;
+  readonly reaction_time_s?: number; readonly deceleration_ft_s2?: number;
+  readonly vertical_curve?: RoadwayVerticalCurveSpec; readonly horizontal_curve?: RoadwayHorizontalCurveSpec;
+  readonly dsd_maneuver?: RoadwayDsdManeuver; readonly include_passing_sight?: boolean;
+}
+export interface RoadwayVerticalCurveResult {
+  readonly kind: RoadwayVerticalCurveKind; readonly g1Pct: number; readonly g2Pct: number;
+  readonly algebraicDiffPct: number; readonly controllingSsdFt: number;
+  readonly h1EyeFt: number | null; readonly h2ObjectFt: number | null;
+  readonly headlightHeightFt: number | null; readonly headlightAngleDeg: number | null;
+  readonly lMinLGeSFt: number; readonly lMinLLtSRawFt: number; readonly lMinLLtSFt: number;
+  readonly governingRegime: RoadwayVerticalCurveRegime; readonly lMinSightFt: number;
+  readonly lComfortFt: number | null; readonly controllingCriterion: RoadwayVerticalControllingCriterion;
+  readonly lMinFt: number; readonly kMin: number; readonly providedLengthFt: number | null;
+  readonly kProvided: number | null; readonly passesLength: boolean | null; readonly drainageAdvisory: boolean;
+}
+export interface RoadwayHorizontalCurveResult {
+  readonly radiusFt: number; readonly laneWidthFt: number; readonly superelevationPct: number;
+  readonly superelevationSource: "input" | "default_6pct"; readonly fMax: number;
+  readonly fMaxSource: "input" | "aashto_table_3_7"; readonly controllingSsdFt: number;
+  readonly rMinFt: number; readonly passesRadius: boolean; readonly hsoFt: number;
+  readonly hsoHalfAngleDeg: number; readonly providedOffsetFt: number | null; readonly passesHso: boolean | null;
+}
+export interface RoadwaySightDistanceDetail {
+  readonly mark: string | null; readonly status: RoadwaySightDistanceStatus; readonly failedChecks: readonly string[];
+  readonly designSpeedMph: number; readonly gradePct: number; readonly reactionTimeS: number; readonly decelerationFtS2: number;
+  readonly brakeReactionDistanceFt: number; readonly brakingDistanceLevelFt: number;
+  readonly ssdLevelFt: number; readonly ssdLevelDesignFt: number;
+  readonly brakingDistanceFt: number; readonly ssdFt: number; readonly ssdDesignFt: number;
+  readonly verticalCurve: RoadwayVerticalCurveResult | null; readonly horizontalCurve: RoadwayHorizontalCurveResult | null;
+  readonly dsdManeuver: RoadwayDsdManeuver | null; readonly dsdFt: number | null; readonly dsdBelowTableMin: boolean;
+  readonly psdFt: number | null; readonly psdBelowTableMin: boolean;
+}
+export interface RoadwaySightDistanceCheckResult {
+  readonly calc: "civil.roadway_sight_distance"; readonly status: RoadwaySightDistanceStatus;
+  readonly detail: RoadwaySightDistanceDetail; readonly calculation: RunResult;
+}
+export interface RoadwaySightDistanceBlockResult {
+  readonly template: "civil.roadway_sight_distance";
+  readonly options: Readonly<Record<string, string | number | boolean>>;
+}
+/** Outlet hydraulic element type for civil.weirOrificeSpillway. */
+export type CivilWeirOrificeStageType =
+  | "sharp_crested_rect"
+  | "broad_crested"
+  | "v_notch"
+  | "cipolletti"
+  | "ogee_spillway"
+  | "orifice_circular"
+  | "orifice_rect";
+/** One outlet stage (weir or orifice) on a multi-stage riser, dam, or basin. */
+export interface CivilWeirOrificeStageSpec {
+  readonly id: string;
+  readonly label?: string;
+  readonly type: CivilWeirOrificeStageType;
+  readonly invertEl: Measure | number;
+  readonly crestLength?: Measure | number;
+  readonly cw?: number;
+  readonly nContractions?: 0 | 1 | 2;
+  readonly notchAngleDeg?: number;
+  readonly cv?: number;
+  readonly co?: number;
+  readonly designHead?: Measure | number;
+  readonly diameter?: Measure | number;
+  readonly width?: Measure | number;
+  readonly height?: Measure | number;
+  readonly cd?: number;
+}
+/** Inputs for civil.weirOrificeSpillway (USBR / FHWA HDS-4 / HEC-22 rating curve & freeboard check). */
+export interface CivilWeirOrificeSpillwaySpec {
+  readonly structureName?: string;
+  readonly basis?: string;
+  readonly designInflowCfs: number;
+  readonly topOfDamEl: Measure | number;
+  readonly minFreeboard?: Measure | number;
+  readonly designWse?: Measure | number;
+  readonly tailwaterEl?: Measure | number;
+  readonly ratingSteps?: number;
+  readonly stages: readonly CivilWeirOrificeStageSpec[];
+}
+/** Inputs for civil.weirOrificeSpillwayBlock: same as CivilWeirOrificeSpillwaySpec plus optional sheet mark. */
+export interface CivilWeirOrificeSpillwayBlockSpec extends CivilWeirOrificeSpillwaySpec {
+  readonly mark?: string;
+}
+/** Live calculation sheet block payload ready for documents.placeCalcBlock. */
+export interface CivilWeirOrificeSpillwayBlock {
+  readonly template: "civil.weir_orifice_spillway";
+  readonly options: Readonly<Record<string, string | number>>;
+}
+export type CivilConsolidationRegime = "normally_consolidated" | "overconsolidated_elastic" | "overconsolidated_yielding";
+export type CivilDrainageBoundary = "double" | "single";
+export type CivilStressDistributionMethod = "two_to_one" | "boussinesq_center";
+export type CivilSoilConsolidationStatus = "PASS" | "FAIL";
+export interface CivilSoilConsolidationSpec {
+  readonly mark?: string; readonly layer_thickness_ft: number; readonly initial_void_ratio: number;
+  readonly compression_index_cc: number; readonly recompression_index_cr?: number;
+  readonly initial_effective_stress_psf: number; readonly preconsolidation_pressure_psf?: number;
+  readonly delta_stress_psf?: number; readonly footing_pressure_psf?: number;
+  readonly footing_width_ft?: number; readonly footing_length_ft?: number;
+  readonly depth_below_footing_ft?: number; readonly stress_distribution_method?: CivilStressDistributionMethod;
+  readonly skempton_bjerrum_mu?: number; readonly cv_ft2_per_day: number;
+  readonly drainage?: CivilDrainageBoundary; readonly elapsed_time_years?: number;
+  readonly target_consolidation_pct?: number; readonly secondary_compression_index_ca?: number;
+  readonly design_life_years?: number; readonly end_of_primary_years?: number;
+  readonly allowable_total_settlement_in?: number; readonly allowable_residual_settlement_in?: number;
+}
+export interface CivilSoilConsolidationResult {
+  readonly runKey: string; readonly mark: string | null; readonly status: CivilSoilConsolidationStatus;
+  readonly consolidationRegime: CivilConsolidationRegime; readonly layerThicknessFt: number;
+  readonly initialVoidRatio: number; readonly endOfPrimaryVoidRatio: number;
+  readonly compressionIndexCc: number; readonly recompressionIndexCr: number | null;
+  readonly initialEffectiveStressPsf: number; readonly preconsolidationPressurePsf: number;
+  readonly ocr: number; readonly stressDistributionMethod: "direct" | CivilStressDistributionMethod;
+  readonly stressInfluenceFactor: number | null; readonly deltaStressPsf: number;
+  readonly finalEffectiveStressPsf: number; readonly skemptonBjerrumMu: number;
+  readonly primarySettlementIn: number; readonly skemptonCorrectedSettlementIn: number;
+  readonly drainage: CivilDrainageBoundary; readonly drainagePathFt: number;
+  readonly cvFt2PerDay: number; readonly elapsedTimeYears: number;
+  readonly targetConsolidationPct: number; readonly timeFactorAtElapsed: number;
+  readonly degreeAtElapsedPct: number; readonly settlementAtElapsedIn: number;
+  readonly residualPrimarySettlementIn: number; readonly timeTo50PctYears: number;
+  readonly timeTo90PctYears: number; readonly timeToTargetYears: number;
+  readonly secondaryCompressionIndexCa: number; readonly designLifeYears: number;
+  readonly endOfPrimaryYears: number; readonly secondarySettlementIn: number;
+  readonly totalSettlementIn: number; readonly residualTotalSettlementIn: number;
+  readonly allowableTotalSettlementIn: number; readonly allowableResidualSettlementIn: number | null;
+  readonly effectiveResidualLimitIn: number; readonly totalSettlementUtilization: number;
+  readonly residualSettlementUtilization: number; readonly totalSettlementOk: boolean;
+  readonly residualSettlementOk: boolean; readonly surchargeRecommended: boolean;
+  readonly failedChecks: readonly string[]; readonly warnings: readonly string[];
+}
+export interface CivilSoilConsolidationBlockSpec {
+  readonly sheet: string; readonly at: { readonly x: Measure; readonly y: Measure };
+  readonly inputs: CivilSoilConsolidationSpec; readonly title?: string;
+  readonly mark?: string; readonly id?: string; readonly textSize?: Measure;
+}
+export interface CivilSoilConsolidationBlockResult {
+  readonly itemId: string; readonly template: "civil.soil_consolidation";
+  readonly title: string; readonly options: Readonly<Record<string, string | number | boolean>>;
+  readonly result: CivilSoilConsolidationResult;
+}
 export type StageDependencyType = "FS" | "SS" | "FF" | "SF";
 export interface StageDependency { readonly predecessorId: string; readonly type: StageDependencyType; readonly lagDays?: number; }
 export interface StageSegment { readonly start: string; readonly finish: string; readonly label?: string; }
@@ -22133,9 +29066,11 @@ export interface ChecklistRollupBlockSpec { readonly template: ChecklistTemplate
 export interface ChecklistRollupBlock { readonly template: string; readonly options: Readonly<Record<string, string>> }
 /** documents.designMetrics. Areas are Measures (units.in_(m, "ft2")). listed groups: count, area, up to 50 ids, message. */
 export interface DesignMetricsListed { readonly count: number; readonly area: Measure; readonly elementIds: readonly string[]; readonly message: string }
+/** The part of an area that was there before the job (the Existing phase or an earlier one): counted, with no cost from rates. */
+export interface DesignMetricsExisting { readonly area: Measure; readonly floors: number }
 export interface DesignMetrics {
   readonly basis: { readonly modelId: string; readonly revision: number }; readonly occupancyKey: string;
-  readonly grossArea: { readonly total: Measure; readonly floors: number; readonly byUse: readonly { readonly use: string; readonly area: Measure; readonly floors: number }[]; readonly untagged: DesignMetricsListed; readonly byLevel: readonly { readonly levelId: string | null; readonly level: string | null; readonly area: Measure; readonly floors: number }[] };
+  readonly grossArea: { readonly total: Measure; readonly floors: number; readonly byUse: readonly { readonly use: string; readonly area: Measure; readonly floors: number; readonly existing: DesignMetricsExisting }[]; readonly untagged: DesignMetricsListed & { readonly existing: DesignMetricsExisting }; readonly byLevel: readonly { readonly levelId: string | null; readonly level: string | null; readonly area: Measure; readonly floors: number }[]; readonly existing: DesignMetricsListed };
   readonly notMeasured: DesignMetricsListed; readonly demolished: DesignMetricsListed;
   readonly counts: { readonly total: number; readonly byKind: Readonly<Record<string, number>> };
 }
@@ -22148,7 +29083,7 @@ export type CarbonModule = "A1-A3" | "A4" | "A5" | "C1-C4" | "D";
 export type CarbonDeclaredUnit = "kg" | "m3" | "m2" | "m" | "ea";
 export interface CarbonFactor { readonly id: string; readonly materialId: string; readonly module?: CarbonModule; readonly kgCo2ePerUnit: number; readonly biogenicKgCo2ePerUnit?: number; readonly moduleDKgCo2ePerUnit?: number; readonly declaredUnit: CarbonDeclaredUnit; readonly source: string; readonly sourceVersion: string }
 export interface CarbonFactorSourceDef { readonly id: string; readonly name: string; readonly version: string; readonly illustrative?: boolean; readonly note?: string; factors(): readonly CarbonFactor[] }
-export type DesignMetricsCarbon = { readonly state: "not_bound"; readonly message: string } | { readonly state: "estimated"; readonly source: { readonly id: string; readonly name: string; readonly version: string; readonly illustrative: boolean }; readonly module: "A1-A3"; readonly basisKey: string; readonly totalKgCo2e: number; readonly biogenicKgCo2e: number | null; readonly moduleDKgCo2e: number | null; readonly coverage: "complete" | "partial" | "unestimated"; readonly estimatedElementCount: number; readonly uncoveredElementCount: number; readonly byMaterial: readonly { readonly materialId: string; readonly material: string | null; readonly factorId: string; readonly factorSource: string; readonly factorVersion: string; readonly declaredUnit: CarbonDeclaredUnit; readonly quantity: number; readonly kgCo2e: number; readonly biogenicKgCo2e: number | null; readonly moduleDKgCo2e: number | null; readonly elementCount: number }[]; readonly notEstimated: readonly { readonly identity: string; readonly what: string; readonly reason: string; readonly elementCount: number }[]; readonly message: string };
+export type DesignMetricsCarbon = { readonly state: "not_bound"; readonly message: string } | { readonly state: "estimated"; readonly source: { readonly id: string; readonly name: string; readonly version: string; readonly illustrative: boolean }; readonly module: "A1-A3"; readonly basisKey: string; readonly totalKgCo2e: number; readonly biogenicKgCo2e: number | null; readonly moduleDKgCo2e: number | null; readonly coverage: "complete" | "partial" | "unestimated"; readonly estimatedElementCount: number; readonly uncoveredElementCount: number; readonly existingElementCount: number; readonly byMaterial: readonly { readonly materialId: string; readonly material: string | null; readonly factorId: string; readonly factorSource: string; readonly factorVersion: string; readonly declaredUnit: CarbonDeclaredUnit; readonly quantity: number; readonly kgCo2e: number; readonly biogenicKgCo2e: number | null; readonly moduleDKgCo2e: number | null; readonly elementCount: number }[]; readonly notEstimated: readonly { readonly identity: string; readonly what: string; readonly reason: string; readonly elementCount: number }[]; readonly message: string };
 export type DesignMetricsEnergy = { readonly state: "none"; readonly message: string } | { readonly state: "recorded"; readonly freshness: "current" | "stale"; readonly recordId: string; readonly subjectId: string; readonly analysis: string; readonly engine: string; readonly engineVersion: string; readonly ranAt: string; readonly sourceWords: string; readonly siteEui: { readonly value: number; readonly unit: string } | null; readonly annualEnergy: { readonly value: number; readonly unit: string } | null; readonly message: string };
 export type DesignMetricsRead = DesignMetrics & { readonly cost: DesignMetricsCost; readonly carbon: DesignMetricsCarbon; readonly energy: DesignMetricsEnergy };
 /** documents.designMetricsChange: each figure, or { withheld } with the reason when the two reads don't measure the same thing. */
@@ -22280,6 +29215,11 @@ export interface InstallSequence {
   readonly checkpointProblems: readonly InstallCheckpointProblem[];
   readonly complete: boolean;
 }
+/** A corner or ordered list of corners can turn the isometric toward the work. */
+export type InstallStepCorner = "south_west" | "south_east" | "north_west" | "north_east";
+export interface InstallStepSheetsSpec extends InstallSequenceSpec { readonly numbers: readonly string[]; readonly titleBlock?: string; readonly lookFrom?: InstallStepCorner | readonly InstallStepCorner[] }
+export interface InstallStepPage { readonly number: string; readonly sheetId: string; readonly blockId: string; readonly viewId: string; readonly viewportId: string; readonly lookFrom: InstallStepCorner }
+export interface InstallStepSheetsResult { readonly sequence: InstallSequence; readonly pages: readonly InstallStepPage[]; readonly scale: number }
 /** What documents.installSheet made. viewIds: one 3D view per step, empty when pictures is false. */
 export interface InstallSheetResult { readonly sheetId: string; readonly blockId: string; readonly viewIds: readonly string[]; readonly viewportIds: readonly string[]; readonly sequence: InstallSequence; readonly unassigned: readonly string[]; readonly unknown: readonly string[] }
 /** Product selection state reported in a bill of materials or long-lead timeline. */
@@ -22323,8 +29263,8 @@ export interface BillOfMaterialsRunRow {
   readonly cutSheet: string | null; readonly basis: BillBasis | null; readonly leadTime: BillLeadTime | null; readonly longLead: boolean;
   readonly submittals: readonly BillRunSubmittal[];
 }
-/** notSelected: type ids with no manufacturer. allowances: type ids explicitly marked as an allowance. runs: empty unless runs was asked for. problems: stored values not used (a lead time with no source). */
-export interface BillOfMaterials { readonly rows: readonly BillOfMaterialsRow[]; readonly runs: readonly BillOfMaterialsRunRow[]; readonly notSelected: readonly string[]; readonly allowances: readonly string[]; readonly longLeadOverWeeks: number | null; readonly problems: readonly BillOfMaterialsProblem[] }
+/** notSelected: type ids with no manufacturer. allowances: type ids explicitly marked as an allowance. runs: empty unless runs was asked for. existing: placed parts and run segments the options cover that were there before the job (the Existing phase, or an earlier one), so in no row. problems: stored values not used (a lead time with no source). */
+export interface BillOfMaterials { readonly rows: readonly BillOfMaterialsRow[]; readonly runs: readonly BillOfMaterialsRunRow[]; readonly notSelected: readonly string[]; readonly allowances: readonly string[]; readonly existing: { readonly partIds: readonly string[]; readonly segmentIds: readonly string[] }; readonly longLeadOverWeeks: number | null; readonly problems: readonly BillOfMaterialsProblem[] }
 /** schedule.longLeadTimeline options. longLeadOver is required (no default threshold). runs: also include long-lead runs by length ({} for every run; systemKinds: only those kinds). on: a status date YYYY-MM-DD for daysToOrder and late; absent, neither is worked out. */
 export interface LongLeadTimelineReadOptions { readonly longLeadOver: { readonly weeks: number }; readonly families?: readonly string[]; readonly runs?: { readonly systemKinds?: readonly string[] }; readonly on?: string }
 /** Why a long-lead item has no dates: no_stage (no element is in a 4D stage), stage_undated (its stages have no planned start). */
@@ -22342,10 +29282,30 @@ export interface LongLeadTimelineRow {
 export interface LongLeadTimeline { readonly rows: readonly LongLeadTimelineRow[]; readonly longLeadOverWeeks: number; readonly statusDate: string | null; readonly problems: readonly BillOfMaterialsProblem[] }
 /** An element's installed status (#2291). not_started: nothing recorded (or nothing by the day read). */
 export type InstallStatus = "not_started" | "installed" | "inspected";
-/** schedule.setInstallStatus. on: YYYY-MM-DD, required for installed and inspected, left out for not_started. replace: change a step already recorded, or go back to not started. */
-export interface SetInstallStatusSpec { readonly status: InstallStatus; readonly on?: string; readonly by?: string; readonly replace?: boolean }
+/** schedule.setInstallStatus. on: YYYY-MM-DD, required for installed and inspected, left out for not_started. note: optional concise provenance note. replace: change a step already recorded, or go back to not started. */
+export interface SetInstallStatusSpec { readonly status: InstallStatus; readonly on?: string; readonly by?: string; readonly note?: string; readonly replace?: boolean }
+/** Outcome recorded for one inspection checklist item on one element. */
+export type ChecklistOutcome = "pass" | "fail" | "not_inspected";
+/** Target status set by schedule.setInstallStatusFromChecklist (default "inspected"). */
+export type ChecklistTargetStatus = "inspected" | "installed";
+/** One check item in a checklist, with its canonical id ("check_1", "check_2", ...), 1-based itemNumber, and text. */
+export interface ChecklistCheckRef { readonly checkId: string; readonly itemNumber: number; readonly item: string }
+/** One inspection check outcome for one element. checkId: "check_1", "1", or the item text (case-insensitive). */
+export interface ChecklistCheckResult { readonly elementId: string; readonly checkId: string; readonly outcome: ChecklistOutcome; readonly on?: string; readonly by?: string; readonly note?: string }
+/** Element eligible to advance (or advanced when dryRun is false) from checklist results. */
+export interface ChecklistEligibleElement { readonly elementId: string; readonly tag: string | null; readonly previousStatus: InstallStatus; readonly targetStatus: ChecklistTargetStatus; readonly passedChecks: readonly string[]; readonly note: string }
+/** Element already at or past targetStatus on or before on; no redundant edit is emitted. */
+export interface ChecklistAlreadyAtStatusElement { readonly elementId: string; readonly tag: string | null; readonly status: InstallStatus; readonly recordedOn: string; readonly recordedBy: string | null }
+/** Element blocked from advancing, with exact failed, pending/missing, and conflicting check ids and reasons. */
+export interface ChecklistBlockedElement { readonly elementId: string; readonly tag: string | null; readonly currentStatus: InstallStatus; readonly passedChecks: readonly string[]; readonly failedChecks: readonly string[]; readonly pendingChecks: readonly string[]; readonly conflictingChecks: readonly string[]; readonly reasons: readonly string[]; readonly reason: string }
+export type ChecklistStatusProblemKind = "unknown_element" | "missing_element" | "unsupported_element" | "unknown_check" | "invalid_outcome" | "invalid_date" | "invalid_result" | "conflicting_outcome" | "unreadable_status" | "placement";
+export interface ChecklistStatusProblem { readonly kind: ChecklistStatusProblemKind; readonly elementId: string | null; readonly checkId?: string; readonly message: string }
+/** schedule.setInstallStatusFromChecklist input. checklist: Checklist from documents.checklist or a ChecklistTemplate. dryRun: true emits zero commands. targetStatus defaults to "inspected". */
+export interface SetInstallStatusFromChecklistSpec { readonly checklist: Checklist | ChecklistTemplate; readonly results: readonly ChecklistCheckResult[]; readonly on: string; readonly by?: string; readonly note?: string; readonly dryRun?: boolean; readonly targetStatus?: ChecklistTargetStatus; readonly replace?: boolean }
+/** schedule.setInstallStatusFromChecklist report. emittedCommands is 0 when dryRun is true or updated is empty. */
+export interface SetInstallStatusFromChecklistResult { readonly checklistName: string; readonly targetStatus: ChecklistTargetStatus; readonly on: string; readonly by: string | null; readonly dryRun: boolean; readonly updated: readonly ChecklistEligibleElement[]; readonly alreadyAtStatus: readonly ChecklistAlreadyAtStatusElement[]; readonly blocked: readonly ChecklistBlockedElement[]; readonly problems: readonly ChecklistStatusProblem[]; readonly emittedCommands: number; readonly summary: readonly string[] }
 /** One element's recorded status. problem: why its stored record can't be read (it then reads not_started). */
-export interface InstallStatusRow { readonly id: string; readonly status: InstallStatus; readonly installed: { readonly on: string; readonly by?: string } | null; readonly inspected: { readonly on: string; readonly by?: string } | null; readonly problem?: string }
+export interface InstallStatusRow { readonly id: string; readonly status: InstallStatus; readonly installed: { readonly on: string; readonly by?: string; readonly note?: string } | null; readonly inspected: { readonly on: string; readonly by?: string; readonly note?: string } | null; readonly problem?: string }
 /** missing: ids asked for that aren't in the model. */
 export interface InstallStatusRead { readonly rows: readonly InstallStatusRow[]; readonly missing: readonly string[] }
 /** schedule.progress / schedule.progressBlock. on: YYYY-MM-DD (the kit never reads the clock). stages omitted: every stage; empty: none. disagreeOver: percentage points, default 10. */
@@ -23829,6 +30789,16 @@ export interface LayerProductSpec {
   /** Added to the measured area, such as units.of("ratio", 10, "%"). */
   readonly waste: Measure;
 }
+/** Whole packs for new work. Spares and stock are pieces. Give a source for each pack size. */
+export interface PurchasePack {
+  readonly typeId: string; readonly perPack: number; readonly source: string; readonly spares?: number; readonly onHand?: number;
+}
+export interface PurchasePacksSpec { readonly products: readonly PurchasePack[] }
+export interface PurchasePackRow extends Required<PurchasePack> {
+  readonly label: string; readonly product: string; readonly selectionState: ProductSelectionState; readonly partIds: readonly string[];
+  readonly placed: number; readonly shortfall: number; readonly packs: number; readonly ordered: number; readonly overage: number;
+}
+export interface PurchasePackTakeoff { readonly rows: readonly PurchasePackRow[]; readonly unordered: readonly string[]; readonly unused: readonly string[] }
 export interface LayerPackagesSpec {
   readonly products: readonly LayerProductSpec[];
   /** Only these elements. Left out: every wall, slab and roof. */
@@ -24111,6 +31081,32 @@ export interface RateBreakdownGap {
 }
 export interface ConstructionCostRow { name: string; labor: number; material: number; other: number; unsplit: number }
 export interface ConstructionCostSummary { currency: string; rows: ConstructionCostRow[]; missing: number; warnings: number }
+/** Private estimate data. Currency amounts are in minor units. Only reconciled splits supply labor hours. */
+export interface EstimateAmounts {
+  amount: number;
+  laborHours: number;
+  labor: number;
+  material: number;
+  equipment: number;
+  subcontract: number;
+  indirects: number;
+  markup: number;
+  unsplit: number;
+}
+
+export interface ConstructionEstimateStage extends EstimateAmounts {
+  stageId: string | null;
+  name: string;
+  plannedStart?: string;
+  plannedFinish?: string;
+}
+
+export interface ConstructionEstimate {
+  summary: ConstructionCostSummary;
+  total: EstimateAmounts;
+  stages: ConstructionEstimateStage[];
+}
+
 export interface PricedTakeoff {
   readonly rateSnapshot?: string;
   /** The one phase priced. Absent: the whole job. */
@@ -25415,8 +32411,43 @@ export interface ScriptAnalysisRequest {
 export type BuildingTerrain = "Country" | "Suburbs" | "City" | "Ocean" | "Urban";
 export type ThermalMassMode = "layered_mass" | "material_mass" | "composite_mass" | "no_mass" | "default";
 export type CompileEpJsonHvacMode = "ideal_loads" | "auto" | "detailed";
-export interface RoomExchangeSpec {
+export interface InterzoneSpec {
+  readonly rooms: readonly { readonly spaceId: string; readonly caseId: string }[];
+  readonly maxCellM: number;
+  readonly start: number;
+  readonly intervals: number;
+  readonly substeps: number;
+}
+export type InterzonePlan = { readonly refused: string } | {
+  readonly status: "review";
+  readonly plans: readonly Exclude<RoomExchangePlan, { readonly refused: string }>[];
+};
+
+export interface RoomStudySpec {
+  readonly spaceId: string;
+  /** Zero-based minute of the reviewed design day or weather period. */
+  readonly start?: number;
+  /** Consecutive one-minute exchanges. Includes all startup transients. */
+  readonly intervals?: number;
+  readonly withTurbulence?: boolean;
+  readonly withHumidity?: boolean;
+  readonly withSolar?: boolean;
+}
+
+export interface RoomExchangeSpec extends RoomStudySpec {
   readonly withTerminals?: boolean;
+  readonly withModelTerminals?: boolean;
+  /** Rebuild equipment, clear areas, temperatures and the energy case on the trusted host. */
+  readonly withModelHVAC?: boolean;
+  /** Resolve the modeled air loops instead of substituting ideal loads. */
+  readonly withAirLoops?: boolean;
+  /** Allow bounded air-step refinement. Defaults on for BIM HVAC. */
+  readonly adaptiveTimeStep?: boolean;
+  readonly withRadiation?: boolean;
+  readonly withOutdoorAir?: boolean;
+  readonly withOpenings?: boolean;
+  readonly playbackFrames?: number;
+  readonly withLiveJets?: boolean;
   readonly spaceId: string;
   readonly caseId: string;
   readonly maxCellM: number;
@@ -25424,9 +32455,18 @@ export interface RoomExchangeSpec {
   readonly intervals: number;
   readonly substeps: number;
 }
+export type RoomStudyProposal = { readonly refused: string } | {
+  readonly modelId: string;
+  readonly revision: number;
+  readonly spaceId: string;
+  readonly editorFragment: string;
+  readonly plan: RoomExchangePlan;
+};
+
 export type RoomExchangePlan = { readonly refused: string } | {
   readonly status: "review";
   readonly spec: RoomExchangeSpec;
+  readonly modelId?: string;
   readonly revision: number;
   readonly originM: readonly number[];
   readonly dimensionsM: readonly number[];
@@ -25441,6 +32481,8 @@ export interface RoomMeshSpec {
   readonly maxCells: number;
 }
 export interface RoomMeshResult {
+  readonly openingCutsM?: readonly (readonly number[])[];
+  readonly openingMotion?: readonly { elementId: string; operation: string | null }[];
   readonly refused?: string;
   readonly mesh?: {
     readonly spaceId: string;
@@ -25448,7 +32490,16 @@ export interface RoomMeshResult {
     readonly dimensionsM: readonly number[];
     readonly counts: readonly number[];
     readonly cells: number;
-    readonly blockMeshDict: string;
+    readonly blockMeshDict?: string;
+    readonly domain?: {
+      readonly footprintM: readonly (readonly [number, number])[];
+      readonly cutsM: readonly (readonly number[])[];
+      readonly obstructions: readonly {
+        readonly elementId: string;
+        readonly fromM: readonly number[];
+        readonly toM: readonly number[];
+      }[];
+    };
   };
 }
 
@@ -25610,6 +32661,43 @@ export type UnitModeCapacity =
   | { readonly kind: "table"; readonly source: string; readonly basis: "gross" | "net"; readonly curves: { readonly total: string; readonly sensible: string; readonly power: string | null; readonly fan: string | null }; readonly atRating: Measure | null; /** Why atRating is null. */ readonly outside?: string; readonly notes?: readonly string[] }
   | { readonly kind: "rating"; readonly total: Measure; readonly from: string }
   | { readonly kind: "missing"; readonly reason: string };
+export interface RoomTerminalsSpec { readonly spaceId: string }
+export interface RoomTerminalFace {
+  readonly id: string;
+  readonly connectorId: string;
+  readonly typeId: string;
+  readonly surfaceId: string;
+  readonly kind: "supply" | "return" | "exhaust";
+  readonly patch: "xMin" | "xMax" | "yMin" | "yMax" | "zMin" | "zMax";
+  readonly flowM3s: number;
+  readonly flowSource: string;
+  /** Nominal contact in metres from the minimum corner of the room, in ascending tangential axis order. */
+  readonly fromM: readonly [number, number];
+  readonly toM: readonly [number, number];
+}
+export interface RoomTerminalsResult {
+  readonly hvac?: {
+    readonly modelId: string;
+    readonly issues: readonly string[];
+    readonly modelTerminals?: readonly {
+      readonly id: string; readonly clearSizeM: readonly [number, number]; readonly temperatureK?: number;
+    }[];
+    readonly sources: readonly {
+      readonly id: string; readonly handlerId?: string; readonly vavId?: string; readonly temperatureSource?: string; readonly openingSource?: string;
+      readonly outdoorM3s?: number; readonly supplyM3s?: number;
+    }[];
+  };
+  readonly refused?: string;
+  readonly mapping?: {
+    readonly spaceId: string;
+    readonly revision: number;
+    readonly faces: readonly RoomTerminalFace[];
+    readonly issues: readonly string[];
+    readonly supplyM3s: number;
+    readonly outletM3s: number;
+  };
+}
+
 export interface DiffuserJetsSpec {
   readonly elementId: string; readonly connectorId: string; readonly typeId: string;
   readonly manufacturer: string; readonly product: string; readonly source: string;
@@ -25638,6 +32726,7 @@ export interface UnitOperatingMode {
 /** The purpose code of the control point that holds the setting. */
 export type UnitControlId =
   | "cooling.differential" | "heating.differential" | "cooling.minimum_on" | "cooling.minimum_off" | "space.humidity_setpoint" | "space.humidity_release"
+  | "space.unoccupied_humidity_setpoint" | "dehumidification.outdoor_low_limit"
   | "economizer.high_limit" | "economizer.high_limit_enthalpy" | "economizer.compressor_delay" | "unit.unoccupied_heating_setpoint" | "unit.unoccupied_cooling_setpoint"
   | \`\${"cooling" | "heating"}.stage_\${number}_\${"delay" | "differential"}\`;
 /** \`text\` is the value as it prints: "72 °F", "60% RH", "120 s". */
@@ -25724,6 +32813,9 @@ export interface CompiledStagedUnit {
   readonly scheduled: boolean;
   readonly minimumOnMinutes: number; readonly minimumOffMinutes: number;
   readonly humiditySetpointPct: number | null;
+  readonly unoccupiedHumiditySetpointPct?: number;
+  /** Which call wins when the unit can both economize and subcool. Absent if those calls cannot compete. */
+  readonly dehumidificationPriority?: "humidity" | "economizer";
   readonly outdoorAirNeedM3PerS: number | null;
   /** Optional settings nobody states, and what the run did instead. */
   readonly gaps: readonly string[];
@@ -26530,6 +33622,8 @@ export interface DesignOptionCarbon {
   readonly coverage: DesignOptionCarbonCoverage;
   readonly missingCount: number;
   readonly unfactored: readonly string[];
+  /** Elements the source has a factor for that were there before the job: they add no carbon, and are in no other figure here. Absent when there are none. */
+  readonly existingElementCount?: number;
   readonly lines: readonly DesignOptionCarbonLine[];
 }
 export interface DesignOptionMaintenanceRate {
@@ -26741,6 +33835,32 @@ export interface DesignValueDecisionInput {
   readonly from: "model" | ScenarioOverlay;
   readonly to: "model" | ScenarioOverlay;
 }
+export interface WalkDeckOptions {
+  /** A captured view or selection. An empty selection must stay empty. */
+  readonly ids?: readonly string[];
+  readonly discipline?: string;
+  readonly search?: string;
+  readonly section?: "decisions" | "parts" | "reports";
+  readonly index?: number;
+}
+export interface WalkSlide {
+  readonly id: string;
+  readonly title: string;
+  readonly section: "decisions" | "parts" | "reports";
+  readonly discipline: string;
+  readonly source: string;
+  readonly subjectId?: string;
+  readonly text: string;
+  readonly incomplete: boolean;
+}
+export interface WalkDeck {
+  readonly revision: number;
+  readonly disciplines: readonly string[];
+  readonly total: number;
+  readonly index: number;
+  readonly slide: WalkSlide | null;
+}
+
 export interface DesignValueSpec {
   /** One to four decisions. */
   readonly decisions: readonly DesignValueDecisionInput[];
@@ -26784,6 +33904,8 @@ export interface DesignValueCarbon {
   readonly unfactoredShare: number;
   readonly unfactored: readonly EmbodiedCarbonUnfactored[];
   readonly factorsUsed: readonly EmbodiedCarbonFactorRef[];
+  /** Changed elements that were there before the job, so add no carbon. Absent when there are none. */
+  readonly existingElementCount?: number;
 }
 export interface DesignValueMaintenanceCost {
   readonly currency: string;
@@ -27079,7 +34201,10 @@ export interface MeasuredEnergyMeterBreakdown {
   readonly systemLinkStatus: "linked" | "shared" | "unlinked";
   readonly systems: readonly MeasuredEnergySystemRef[];
   readonly measuredKwh: number;
+  /** Total of the adjusted months. Null unless every month with a reading was adjusted, so it always covers the same months as \`measuredKwh\`. */
   readonly normalizedMeasuredKwh?: number | null;
+  /** How many of \`monthsWithReadings\` were adjusted for weather. Present whenever \`normalizedMeasuredKwh\` is. */
+  readonly monthsNormalized?: number;
   readonly monthsWithReadings: number;
   readonly missingMonths: readonly string[];
   readonly monthly: readonly MeasuredEnergyMeterMonthBreakdown[];
@@ -27097,7 +34222,10 @@ export interface MeasuredEnergySystemBreakdown {
   readonly fuel: MeasuredEnergyFuel;
   readonly meters: readonly string[];
   readonly measuredKwh: number;
+  /** Total of the adjusted months. Null unless every month with a reading was adjusted, so it always covers the same months as \`measuredKwh\`. */
   readonly normalizedMeasuredKwh?: number | null;
+  /** How many of \`monthsWithReadings\` were adjusted for weather. Present whenever \`normalizedMeasuredKwh\` is. */
+  readonly monthsNormalized?: number;
   readonly monthsWithReadings: number;
   readonly missingMonths: readonly string[];
   readonly monthly: readonly MeasuredEnergySystemMonthBreakdown[];
@@ -27901,8 +35029,9 @@ export interface WalkerBodySpec {
   /** True starts the walk seen from behind the walker, false from their eyes. Default: the way that person last chose. They can switch with 2. */
   readonly startBehind?: boolean;
   /**
-   * Who people look like when they chose no avatar: ids of part types with an avatar (PartBuilder.avatar), built-in ones, or people the host offers,
-   * such as "people.construction-man". Each person keeps one of them. One nobody here has is passed over. []: the plain person.
+   * Who people look like when they chose no avatar: ids of part types with an avatar (PartBuilder.avatar), built-in ones, people the host offers,
+   * such as "people.construction-man", or the low-poly workers "low-poly.woman", "low-poly.man" and "low-poly.foreman". Each person keeps one of them.
+   * One nobody here has is passed over. []: the low-poly workers, who also stand in for the others on a computer without a real graphics card.
    * Default: the host's own, people in work clothes on MutinyBIM.
    */
   readonly wear?: readonly string[];
@@ -27915,11 +35044,11 @@ export interface WalkerBodySpec {
   /** Half its width against walls. Default 320 mm. */
   readonly radius?: Measure;
   readonly crouchEyeHeight?: Measure;
-  /** Default 3.2 m. */
+  /** Default 1.6 m, and 3.2 m while a game is on. People fly at this too, or at 3.2 m. */
   readonly walkSpeed?: Measure;
-  /** Default 9.6 m. */
+  /** Default 5.8 m, and 9.6 m while a game is on. People fly at this too with Shift held, or at 9.6 m. */
   readonly sprintSpeed?: Measure;
-  /** Default 1.7 m. */
+  /** Default 1 m, and 1.7 m while a game is on. */
   readonly crouchSpeed?: Measure;
   /** Default 1.4 m. */
   readonly ladderSpeed?: Measure;
@@ -28455,7 +35584,8 @@ export interface HostReviewItem {
   readonly host: string;
   readonly status: HostReviewStatus;
   readonly reason:
-    | "host_gone" | "host_cannot_support" | "over_opening" | "off_slab"
+    /** \`host_demolished\`: the host is demolished while the part stays. */
+    | "host_gone" | "host_demolished" | "host_cannot_support" | "over_opening" | "off_slab"
     | "past_wall_end" | "above_wall_top" | "below_wall_base" | "in_wall_opening"
     | "off_host" | "sunk_into_host" | "partly_over_opening" | "linked_host" | null;
   /** How far off, mm, where the reason is a distance. */

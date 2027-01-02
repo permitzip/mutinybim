@@ -24,7 +24,7 @@ import { createDemoFirmParts } from './local-firm-parts'
 import { createDemoDrawingSets } from './local-drawing-sets'
 import { createDemoLinkedModels } from './local-linked-models'
 import { createDemoProposals } from './local-proposals'
-import { createDemoReferenceUnderlays } from './quantity-reference'
+import { createDemoReferenceFiles, createDemoReferenceUnderlays } from './quantity-reference'
 import { registerOptInAddOns } from './opt-in-addons'
 
 registerOptInAddOns()
@@ -32,6 +32,7 @@ paintPatternsBesidePage()
 
 const callback = readNativeCallback()
 const userName = new URLSearchParams(location.search).get('name') ?? 'You'
+const viewOnly = new URLSearchParams(location.search).get('access') === 'view'
 
 function isDemoConfig(value: unknown): value is DemoConfig {
   if (typeof value !== 'object' || value === null || !('authority' in value)) return false
@@ -79,12 +80,13 @@ function render(config: Exclude<DemoConfig, { authority: 'native' }>, nativeMemb
   const displayName = external?.displayName ?? userName
   const firmParts = config.authority === 'in-process' && config.firmPartsId
     ? createDemoFirmParts(config.firmPartsId, userName, () => window.localStorage) : undefined
-  const host = createLocalEditorHost({
+  const local = createLocalEditorHost({
     nativeMembership,
     partPreview: config.authority === 'in-process' && config.drawingSets,
     devProposalQueue: config.authority === 'in-process',
     showcaseSeed: config.authority === 'in-process' && projectId === 'showcase-demo',
-    authorityUrl: external?.authorityUrl ?? `${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${window.location.host}/sync`,
+    // `access=view` (#3500): the local server serves this page's socket as a viewer, so nothing here can edit.
+    authorityUrl: external?.authorityUrl ?? `${window.location.protocol === 'https:' ? 'wss' : 'ws'}://${window.location.host}/sync${viewOnly ? '?access=view' : ''}`,
     userId,
     displayName,
     firmParts,
@@ -97,8 +99,10 @@ function render(config: Exclude<DemoConfig, { authority: 'native' }>, nativeMemb
       ? { ...createDemoLinkedModels(displayName), ifcImport: createDemoProposals({ userId, displayName }) } : undefined,
     // One named person per browser here, so their private "reviewed up to here" marker can stay in it.
     ...(external ? {} : { browserReviewProgress: () => window.localStorage }),
-    ...(external ? { token: external.token, requireWriteGrant: external.requireWriteGrant } : {}),
+    ...(external ? { token: external.token, requireWriteGrant: external.requireWriteGrant } : { requireWriteGrant: viewOnly }),
   })
+  const host = config.authority === 'in-process' && projectId === 'showcase-demo'
+    ? { ...local, data: { ...local.data, drawingFiles: createDemoReferenceFiles() } } : local
   let signingOut = false
   const signOut = nativeMembership && external ? () => {
     if (signingOut) return

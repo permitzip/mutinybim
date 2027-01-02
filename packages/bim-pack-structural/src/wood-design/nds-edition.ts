@@ -26,11 +26,17 @@ export const NDS_CODE_OF_RECORD_KEY = "code_of_record.structural.nds";
 const NDS_CALCS = [
   "struct.wood_beam", "struct.wood_header_design", "struct.wood_stud", "struct.wood_floor_member", "struct.wood_roof_member",
   "struct.wood_connection", "struct.wood_connected_member", "struct.wood_bearing", "struct.wood_member", "struct.wood_beam_column",
-  "struct.wood_cut_section", "struct.wood_sloped_member", "struct.wood_fastener_group", "struct.wood_truss_analysis", "struct.wood_truss_fabrication",
+  "struct.wood_cut_section", "struct.wood_sloped_member", "struct.wood_fastener_group", "struct.wood_member_splice", "struct.wood_truss_analysis", "struct.wood_truss_fabrication",
 ] as const;
 
+/** Their own clause hasn't been read against the 2024 text, so a 2024 run is refused. */
+const NDS_2018_CALCS = ["struct.wood_multiple_shear"] as const;
+
 /** The calcs and the NDS editions they implement. `nds-cite.ts` holds what was read to add 2024. */
-export const NDS_WOOD_DESIGN_RULES = NDS_CALCS.flatMap((rule) => NDS_EDITIONS.map((edition) => ({ family: "nds" as const, edition, rule })));
+export const NDS_WOOD_DESIGN_RULES = [
+  ...NDS_CALCS.flatMap((rule) => NDS_EDITIONS.map((edition) => ({ family: "nds" as const, edition, rule }))),
+  ...NDS_2018_CALCS.map((rule) => ({ family: "nds" as const, edition: "2018", rule })),
+];
 
 const needed = (what: string) => ({ error: `State ${what}` });
 

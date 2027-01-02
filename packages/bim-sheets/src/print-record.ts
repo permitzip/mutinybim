@@ -1,5 +1,5 @@
 import { createHash } from "node:crypto";
-import { buildSheetSceneFor, canonicalJson, type BimElement, type ModelState, type SheetDrawOptions } from "@permitzip/bim-kernel";
+import { buildSheetSceneFor, canonicalJson, unaffectedBySheetRevisions, type SheetScene, type BimElement, type ModelState, type SheetDrawOptions } from "@permitzip/bim-kernel";
 
 /**
  * What a set print looked like, sheet by sheet, so an issue can say which
@@ -34,23 +34,35 @@ export interface SetPrintRecord {
  * a change to what was checked.
  */
 export function sheetDigests(model: ModelState, sheetIds: readonly string[], opts: SheetDrawOptions): SheetDigest[] {
-  // Keep the just-printed scenes available to the kernel's cache when there's
-  // no revision table to clear. If one changes, redraw the whole selection:
-  // a sheet list can read a different sheet.
+  const digest = sheetDigester(model, sheetIds, opts);
+  return sheetIds.map(id => digest(id));
+}
+
+/** Normalize the whole selection once. During a print, take each digest
+ * while the sheet is still available, before the next sheets evict it. */
+export function sheetDigester(model: ModelState, sheetIds: readonly string[], opts: SheetDrawOptions): (id: string, printed?: SheetScene) => SheetDigest {
+  const changed: string[] = [];
   let cleared: Record<string, BimElement> | undefined;
   for (const id of sheetIds) {
     const sheet = model.elements[id];
     if (sheet?.kind !== "sheet" || !sheet.props?.revisions?.length) continue;
+    changed.push(id);
     cleared ??= { ...model.elements };
     cleared[id] = { ...sheet, props: { ...sheet.props, revisions: [] } };
   }
   const steady: ModelState = { ...model, revision: 0 as ModelState["revision"], elements: cleared ?? model.elements };
-  return sheetIds.map((sheetId) => {
+  return (sheetId, printed) => {
     const sheet = model.elements[sheetId];
     const number = sheet?.kind === "sheet" ? sheet.number : sheetId;
-    const scene = buildSheetSceneFor(steady, sheetId, opts);
-    return { sheetId, number, digest: createHash("sha256").update(canonicalJson(scene)).digest("hex") };
-  });
+    const scene = printed && (!changed.length || unaffectedBySheetRevisions(model, sheetId, printed, steady, changed))
+      ? { ...printed, revision: steady.revision }
+      : buildSheetSceneFor(steady, sheetId, opts);
+    // A receipt names the model state it was solved from, so its words change with any edit anywhere.
+    const drawn = scene.primitives.some((p) => p.kind === "text" && p.comparedAs !== undefined)
+      ? { ...scene, primitives: scene.primitives.map((p) => (p.kind === "text" ? { ...p, text: p.comparedAs ?? p.text } : p)) }
+      : scene;
+    return { sheetId, number, digest: createHash("sha256").update(canonicalJson(drawn)).digest("hex") };
+  };
 }
 
 export type PrintComparison =
@@ -82,7 +94,7 @@ export function compareWithPrint(now: readonly SheetDigest[], print: SetPrintRec
 
 /** One plain sentence for the issue gate (people and agents read the same words). */
 export function describePrintComparison(c: PrintComparison): string {
-  if (c.status === "matches_print") return `Every sheet draws exactly as it did in the set printed at Rev ${c.printedRevision}.`;
+  if (c.status === "matches_print") return `Every sheet draws as it did in the set printed at Rev ${c.printedRevision}, apart from any model receipt it prints.`;
   if (c.printedRevision === null) return `No set print to compare with: ${listSheets(c.unprinted)} ${c.unprinted.length === 1 ? "hasn't" : "haven't"} been printed as a set. Print the set and check it before issuing.`;
   const parts: string[] = [];
   if (c.changed.length > 0) parts.push(`${listSheets(c.changed)} ${c.changed.length === 1 ? "draws" : "draw"} differently than in the set printed at Rev ${c.printedRevision} (a schedule, tag or view changed)`);

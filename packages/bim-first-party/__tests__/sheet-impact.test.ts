@@ -1,14 +1,19 @@
 /** @jest-environment node */
 import { createShowcaseDemoModel } from "../src/seed/showcase";
 import {
+  asRevision,
+  buildSheetBaseScene,
   buildSheetDiffScenes,
+  buildSheetSceneFor,
   compareModels,
   diffSheetScenes,
   executeCommand,
   findImpactedSheets,
   noteContentFingerprint,
   withUpgradePolicy,
+  type BimElement,
   type Command,
+  type ModelState,
 } from "@permitzip/bim-kernel";
 
 describe("findImpactedSheets & diffSheetScenes — universal E2E coverage", () => {
@@ -90,6 +95,66 @@ describe("findImpactedSheets & diffSheetScenes — universal E2E coverage", () =
     expect(impacted.map((s) => s.number)).toEqual(["G-706"]);
     expect(impacted[0]?.reasons).toEqual(["Sheet note modified"]);
     expect(impacted[0]?.highlights.length).toBeGreaterThanOrEqual(1);
+    // FP-606 and FP-616 print the receipt of the whole snapshot. It moves with any
+    // edit, stays current on paper, and is the only thing on those sheets that does.
+    for (const sheetId of ["sheet-fp606", "sheet-fp616"]) {
+      const printed = (model: typeof base) => buildSheetSceneFor(model, sheetId, { projectName: "Test" })
+        .primitives.flatMap((p) => p.kind === "text" ? [p.text] : []);
+      const beforeText = printed(base);
+      const afterText = printed(after);
+      expect(afterText).toHaveLength(beforeText.length);
+      const changed = afterText.filter((text, i) => text !== beforeText[i]);
+      expect(changed.length).toBeGreaterThan(0);
+      for (const text of changed) expect(text).toMatch(/sha(384|512):/i);
+    }
+  });
+
+  it.each(["606", "616"])("FP-%s changes with its sprinklers, not with the receipt of an edit elsewhere", (number) => {
+    const sheetId = `sheet-fp${number}`;
+    const edited = (id: string, change: (el: BimElement) => object) => {
+      const el = base.elements[id];
+      if (!el) throw new Error(`Missing ${id}`);
+      return { ...base, revision: asRevision(base.revision + 1), elements: { ...base.elements, [id]: { ...el, ...change(el) } } } as ModelState;
+    };
+    const words = (model: ModelState) => buildSheetBaseScene(model, sheetId, { projectName: "Test" }).primitives.map((p) => (p.kind === "text" ? p.text : ""));
+
+    const elsewhere = edited("rtu-1", () => ({ mark: "RTU-1A" }));
+    expect(words(elsewhere)).not.toEqual(words(base)); // the printed receipt still moves
+    expect(diffSheetScenes(base, elsewhere, sheetId).changed).toBe(false);
+    expect(findImpactedSheets(base, elsewhere).map((s) => s.number)).not.toContain(`FP-${number}`);
+    // The comparison's panes each show their own receipt, not the other one's.
+    const shown = (scene: { primitives: readonly { kind: string }[] } | null) => (scene?.primitives ?? []).flatMap((p) => ("text" in p && /sha512:/i.test(String(p.text)) ? [p.text] : []));
+    const panes = buildSheetDiffScenes(base, elsewhere, sheetId);
+    expect(shown(panes.rawAfterScene)).not.toEqual(shown(panes.rawBeforeScene));
+    expect(shown(panes.beforeHighlightScene)).toEqual(shown(panes.rawBeforeScene));
+    expect(shown(panes.afterHighlightScene)).toEqual(shown(panes.rawAfterScene));
+    expect(shown(panes.overlayScene)).toEqual(shown(panes.rawAfterScene));
+
+    const sprinkler = edited("t606-valve", () => ({ coefficientOverride: { c: 4, by: "Synthetic", at: "2026-01-01T00:00:00Z", role: "body" } }));
+    expect(diffSheetScenes(base, sprinkler, sheetId).changed).toBe(true);
+    expect(findImpactedSheets(base, sprinkler).map((s) => s.number)).toContain(`FP-${number}`);
+  });
+
+  it("the pressure cases on FP-615 change with a hydraulic result, not with a note elsewhere", () => {
+    const edited = (command: unknown) => {
+      const res = executeCommand(base, command as Command);
+      if (!res.ok) throw new Error(res.error.message);
+      return res.model;
+    };
+    const receipt = (model: ModelState) => buildSheetBaseScene(model, "sheet-fp615", { projectName: "Test" }).primitives
+      .flatMap((p) => (p.kind === "text" && /sha512:/i.test(p.text) ? [p.text] : []));
+    const note = base.elements["note-g706-action-review"];
+    if (note?.kind !== "drawing_item") throw new Error("Missing note");
+
+    const elsewhere = edited({ type: "edit_text_note", itemId: note.id, expectedContent: noteContentFingerprint(note), paragraphs: [{ runs: [{ text: "REVISED SPEC NOTE" }] }] });
+    expect(receipt(base)).toHaveLength(1);
+    expect(receipt(elsewhere)).not.toEqual(receipt(base)); // the printed receipt still moves
+    expect(diffSheetScenes(base, elsewhere, "sheet-fp615").changed).toBe(false);
+    expect(findImpactedSheets(base, elsewhere).map((s) => s.number)).toEqual(["G-706"]);
+
+    const hydraulic = edited({ type: "set_fitting_coefficient", fittingId: "t606-valve", role: "body", c: 4, by: "Synthetic", at: "2026-01-01T00:00:00Z" });
+    expect(diffSheetScenes(base, hydraulic, "sheet-fp615").changed).toBe(true);
+    expect(findImpactedSheets(base, hydraulic).map((s) => s.number)).toContain("FP-615");
   });
 
   it("detects detail view item edits on detail sheets", () => {

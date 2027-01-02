@@ -16,6 +16,8 @@ anything. A file is read only when somebody is placed. It then belongs to the
 project: it counts toward the owner's storage once, however many of that person
 stand in it. It goes along with a copy, is given to guests who may see the
 person, and is freed with the project. These are the rules for imported shapes.
+Someone placed before these figures last changed keeps the figure and the movements
+they were placed with, and so does whoever walks as them there.
 
 | Name | Who |
 | --- | --- |
@@ -38,16 +40,30 @@ of the six is refused with the reason, and nothing changes.
 Someone who walks without choosing an avatar is one of the people in work
 clothes, always the same one, for themselves and for everyone else, guests
 included. Under Walk, the avatar list shows who they are. There they can be
-anyone else, or the plain person. A choice is kept. The hands in front of them
+anyone else, or a low-poly worker. A choice is kept. The hands in front of them
 are that person's, with their own sleeves.
 
 A figure is read when somebody in the walk is seen as them, never before a walk
-starts, and nothing is saved in the project. Until it is there, and wherever it
-can't be had or drawn (a computer without a real graphics card, a file that is
-gone), people are drawn as the plain person.
+starts, and nothing is saved in the project. Until it is there only their name
+is shown. After four seconds a low-poly worker stands in.
+
+There are three low-poly workers, in a hard hat and a safety vest in a color of
+their own for each person. They come with the app, so they need no download, and
+they move as the other people do. They are drawn where a figure can't be: on a
+computer without a real graphics card, or when its file is gone. Anyone can also
+choose to be one.
+
+| Name | Who |
+| --- | --- |
+| `low-poly.woman` | Low-poly woman |
+| `low-poly.man` | Low-poly man |
+| `low-poly.foreman` | Low-poly man with a mustache |
+
+They were made by hand by [Quaternius](https://quaternius.com). `NOTICE` says
+where each came from.
 
 - **For one walk**, a script names the crew. They can be people a host offers,
-  your own avatar part types or the built-in ones:
+  your own avatar part types, the built-in ones or the low-poly workers:
 
   ```ts
   rendering.walkthroughPreset(ctx, {
@@ -56,7 +72,7 @@ gone), people are drawn as the plain person.
   });
   ```
 
-  `wear: []` keeps everyone who chose nobody plain.
+  `wear: []` makes everyone who chose nobody a low-poly worker.
 - **For a whole server**, a list says it with `everyday` (below).
 
 ## Offer your own
@@ -76,8 +92,10 @@ mascots without a change to the code:
       "digest": "sha384:…",
       "bytes": 3061965,
       "source": { "title": "Museum guide", "author": "Acme", "license": "CC-BY-4.0" },
-      "motions": { "still": "Idle", "walk": "Walk" },
+      "motions": { "still": "Idle", "walk": "Walk", "run": "Jog" },
+      "lean": 1,
       "head": "Head",
+      "lowPoly": "low-poly.woman",
       "hands": { "hand": "#c48d76", "sleeve": "#2b3f63", "finish": "skin" }
     }
   ]
@@ -86,15 +104,22 @@ mascots without a change to the code:
 
 - `id` is what a script places. Start it with your own word. The same id in two
   lists means the later one.
-- `motions` names the file's own movements, and `head` the bone that follows
-  where the figure looks.
+- `motions` names the file's own movements: `still`, `walk`, `run`, `sprint`,
+  `crouch`, `air`, `climb`, `sit` and `use`. `head` is the bone that follows where
+  the figure looks. Someone in the app walks at 1.6 m a second and sprints at
+  5.8, and in a game walks at 3.2, which is a jog. So give a figure a `run` and a
+  `sprint` too: a walk alone is played faster, and looks hurried.
+- `lean` is how much it leans into a start and a turn and back into a stop, 0 to
+  1. It needs a `run` or a `sprint`. Without it, the figure stays upright.
+- `lowPoly` is the low-poly worker drawn in its place where it can't be. Without
+  it, that is any of them.
 - `hands` says what whoever walks as them sees of themselves, in colors like
   `#c48d76`. `finish` is `skin` or `glove`. Without a `sleeve` the arm is like the
   hand. Without `hands` they see plain gloves.
 - `everyday` says who people are in a walk when they chose nobody. A list that
   has it also offers its figures to everyone who walks, guests included. Without
   it, only scripts and the walks that name them (`wear`) use them. The last list
-  that has it decides, and `[]` means the plain person.
+  that has it decides, and `[]` means the low-poly workers.
 - `tools/characters` writes this list with the files.
 
 ### On a server

@@ -1,5 +1,6 @@
 /** @jest-environment node */
 // SPDX-License-Identifier: Apache-2.0
+import { createHash } from "node:crypto";
 import { pdfUploads } from "../src/pdf-upload-script";
 import { pdfLimit, pdfParts } from "../src/pdf-upload-parts";
 
@@ -76,6 +77,10 @@ test("a completed PDF can retry after an interrupted approval but still needs a 
     },
   });
   const target = { model_id: "local-model", branch: "main", script: { key: "host.pdf-upload", version: "1" } };
+  for (const search of ["upload", "upload drawings", "attach a PDF", "upload drawing PDFs"]) {
+    const result = await open("discover")("bim_script_reference", { search }, {});
+    expect(result?.content[0]?.text).toContain("host.pdf-upload");
+  }
   const preview = await open("original")("bim_run_script", { ...target, values: encode(pdf, pdf.length) }, {});
   const body = JSON.parse(preview?.content[0]?.text ?? "{}") as { apply_with: { args: object } };
   const apply = (runId: string) => open(runId)("bim_apply_output", body.apply_with.args, {});
@@ -92,4 +97,88 @@ test("a completed PDF can retry after an interrupted approval but still needs a 
   expect((await retry())?.isError).toBe(true);
   expect(calls).toBe(3);
   expect(saves).toEqual([name]);
+});
+
+test.each(["sha384", "sha512"])("resuming a %s pinned transfer verifies the complete file and keeps the same grant", algorithm => {
+  const read = pdfParts();
+  const pdf = Buffer.from("%PDF-1.4\nsample\n%%EOF");
+  const expectedDigest = algorithm + ":" + createHash(algorithm).update(pdf).digest("hex");
+  const first = { ...encode(pdf.subarray(0, 8), pdf.length), expectedDigest };
+  const rest = encode(pdf.subarray(8), pdf.length);
+  const resume = { ...session, runId: "new" };
+  const begin = () => {
+    const part = read(session, "main", first);
+    if (!part || !("upload" in part)) throw new Error("Missing upload ID");
+    return { ...part, ...rest, expectedDigest };
+  };
+  expect(read(session, "main", { ...first, expectedDigest: "bad" })).toBeUndefined();
+  const finish = begin();
+  expect(read(resume, "main", { ...rest, upload: finish.upload, offset: finish.offset })).toBeUndefined();
+  expect(read(resume, "main", { ...finish, expectedDigest: algorithm + ":" + "0".repeat(algorithm === "sha384" ? 96 : 128) })).toBeUndefined();
+  expect(read({ ...resume, grantId: "other" }, "main", finish)).toBeUndefined();
+  expect(read({ ...resume, user: "other" }, "main", finish)).toBeUndefined();
+  expect(read(resume, "other", finish)).toBeUndefined();
+  expect(read(resume, "main", { ...finish, ...encode(Buffer.from("\nchange\n%%EOF"), pdf.length) })).toBeUndefined();
+  expect(read(resume, "main", finish)).toBeUndefined();
+  expect(read(resume, "main", begin())).toEqual({ name, bytes: pdf });
+  expect(read(session, "main", { ...encode(pdf, pdf.length), expectedDigest })).toEqual({ name, bytes: pdf });
+});
+
+test("PDF permission binds exact owner, model, connection and preview until publication", async () => {
+  const pdf = Buffer.from("%PDF-1.4\n%%EOF");
+  let version: string | undefined = "first";
+  let access: "owner" | "edit" = "owner";
+  let revokeWhileSaving = false, quota = true, saved = 0, prompts = 0;
+  const uploads = pdfUploads({
+    standing: (user, grant, model) => user === session.user && grant === session.grantId && model === "demo" ? version : undefined,
+    allow: () => quota,
+    async save(_user, _model, _name, bytes, authorized) {
+      expect(Buffer.from(bytes)).toEqual(pdf);
+      expect(await authorized()).toBe(true);
+      if (revokeWhileSaving) version = undefined;
+      if (!await authorized()) return null;
+      saved++;
+      return { id: "00000000-0000-4000-8000-000000000052" };
+    },
+  });
+  const open = (identity = session) => uploads({
+    ...identity, projectId: "local", access: async () => access, revision: async () => 2,
+    approvals: { mode: "elicitation", async decide() { prompts++; return { approved: false, declined: true, message: "No" }; } },
+  });
+  const run = async (identity = session, model = "demo") => {
+    const result = await open(identity)("bim_run_script", {
+      model_id: model, branch: "main", script: { key: "host.pdf-upload", version: "1" }, values: encode(pdf, pdf.length),
+    }, {});
+    return JSON.parse(result?.content[0]?.text ?? "{}") as { standingApproval?: boolean; apply_with: { args: object } };
+  };
+  const apply = (preview: { apply_with: { args: object } }, identity = session) =>
+    open(identity)("bim_apply_output", preview.apply_with.args, {});
+  const original = await run();
+  expect(original.standingApproval).toBe(true);
+  expect(JSON.stringify(original)).not.toContain("first");
+  version = undefined;
+  expect((await apply(original))?.isError).toBe(true);
+  version = "second";
+  expect((await apply(original))?.isError).toBe(true);
+  access = "edit";
+  const edited = await run();
+  expect(edited.standingApproval).toBeUndefined();
+  await apply(edited);
+  access = "owner";
+  const other = await run(session, "other");
+  expect(other.standingApproval).toBeUndefined();
+  await apply(other);
+  for (const identity of [{ ...session, user: "other" }, { ...session, grantId: "other" }]) {
+    const preview = await run(identity);
+    expect(preview.standingApproval).toBeUndefined();
+    await apply(preview, identity);
+  }
+  expect(prompts).toBe(4);
+  quota = false;
+  expect((await apply(await run()))?.content[0]?.text).toContain("Wait a minute");
+  quota = true;
+  revokeWhileSaving = true;
+  expect((await apply(await run()))?.isError).toBe(true);
+  expect(saved).toBe(0);
+  expect(prompts).toBe(4);
 });

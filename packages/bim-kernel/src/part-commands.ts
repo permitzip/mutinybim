@@ -94,7 +94,7 @@ import { boundScheduleViewRenames } from "./schedules/bound-view-name";
 import { PART_MOUNTS, type PartMount } from "./part-mount";
 import { INTAKE_KINDS, INTAKE_LABELS, takesIntake, type IntakeChoice } from "./part-model/intake-hood";
 import { onMountingPlane } from "./mounting-plane";
-import { PACK_PARAMETER_KEY, resolveConnectors } from "./parts";
+import { PACK_PARAMETER_KEY } from "./parts";
 import { topTieOf } from "./placement/top-tie";
 import { hostedIds } from "./qto/hosted";
 import { leftOutLine, partTypeFor, retypeParts } from "./part-retype";
@@ -326,7 +326,7 @@ export interface CommandContext {
    */
   readonly mergeLanding?: MergeLanding;
   /** `import_elements` only: one chunk of a linked model's converted records, from the model server's own conversion (import/apply.ts). */
-  readonly importLanding?: { readonly records: readonly BimElement[] };
+  readonly importLanding?: { readonly records: readonly BimElement[] } | { readonly records?: never; readonly reconciliation: Pick<MergeLanding, "writes" | "add">; readonly revision: number };
   /** The files the deciding server has put beside the model for this edit, by digest (`part-model/brought-files.ts`). A client can't send them. */
   readonly storedFiles?: ReadonlyMap<string, StoredFileInfo>;
   /** Exact determination input read by the host after its human publication approval. */
@@ -475,12 +475,15 @@ function elementReferencesLevel(el: BimElement, levelIds: ReadonlySet<string>): 
   return false;
 }
 
-/** Everything held by a level, type or system: parts, runs, and any level-placed or level-tied elements. One pass over the model. */
-function membersOf(model: ModelState, ids: ReadonlySet<string>): ElementId[] {
+/**
+ * Everything held by a level, type or system: parts, runs, and any level-placed or level-tied elements. One pass over the model.
+ * `had` is the model that still has them, when `model` is one they were already taken out of.
+ */
+function membersOf(model: ModelState, ids: ReadonlySet<string>, had: ModelState = model): ElementId[] {
   const all = elementValues(model.elements);
   const levelIds = new Set<string>();
   for (const id of ids) {
-    if (model.elements[id]?.kind === "level") levelIds.add(id);
+    if (had.elements[id]?.kind === "level") levelIds.add(id);
   }
   const seen = new Set<ElementId>();
   for (const p of partsReferencing(model, ids)) seen.add(p.id);
@@ -493,9 +496,9 @@ function membersOf(model: ModelState, ids: ReadonlySet<string>): ElementId[] {
   return [...seen];
 }
 
-/** A part's hood / louver / screen choices, checked against its type's duct openings. */
+/** A part's hood / louver / screen choices, checked against its type's duct openings. Sizes aren't read: a type may have none until a part gives its values. */
 function intakeChoices(type: PartTypeElement, asked: Readonly<Record<string, IntakeChoice | null>>, partId: ElementId, current: Readonly<Record<string, IntakeChoice>> = {}): Record<string, IntakeChoice> {
-  const connectors = resolveConnectors(type.definition);
+  const connectors = type.definition.connectors;
   const next: Record<string, IntakeChoice> = { ...current };
   for (const [id, choice] of Object.entries(asked)) {
     const c = connectors.find((x) => x.id === id);
@@ -748,7 +751,7 @@ function moveElements(model: ModelState, command: Extract<PartCommand, { type: "
         const along = d.x * ux + d.y * uy;
         const across = d.x * nx + d.y * ny;
         const requested = el.offset + along;
-        const nextOffset = movedOpeningOffset(el, p.working, requested, len);
+        const nextOffset = movedOpeningOffset(el, p.working, requested, len, len);
         const nextPos = roundVec(openingPosition(host, nextOffset, el));
         const flipSide = Math.abs(across) > host.thickness * 1.1 && Math.abs(across) > Math.abs(along) * 1.5;
         const currentSide = el.values?.["host.side"] === -1 ? -1 : 1;
@@ -1296,15 +1299,16 @@ function deleteElements(model: ModelState, command: Extract<PartCommand, { type:
   // The same for a view that greys it by id (`halftoneElementIds`).
   const removedFrom = (ids: readonly string[] | undefined) => ids?.some((id) => plan.removed.has(id as ElementId)) === true;
   for (const view of elementsOfKind(model.elements, "view")) {
-    if (plan.removed.has(view.id) || (!removedFrom(view.props?.hiddenElementIds) && !removedFrom(view.props?.halftoneElementIds) && !removedFrom(view.props?.hatchedElementIds))) continue;
+    if (plan.removed.has(view.id) || (!removedFrom(view.props?.hiddenElementIds) && !removedFrom(view.props?.halftoneElementIds) && !removedFrom(view.props?.fullInkElementIds) && !removedFrom(view.props?.hatchedElementIds))) continue;
     const current = working[view.id];
     if (current?.kind !== "view") continue;
     reader.get(view.id);
-    const { hiddenElementIds: hidden, halftoneElementIds: greyed, hatchedElementIds: hatched, ...props } = current.props ?? {};
+    const { hiddenElementIds: hidden, halftoneElementIds: greyed, fullInkElementIds: inked, hatchedElementIds: hatched, ...props } = current.props ?? {};
     const keptHidden = (hidden ?? []).filter((id) => !plan.removed.has(id as ElementId));
     const keptGreyed = (greyed ?? []).filter((id) => !plan.removed.has(id as ElementId));
+    const keptInked = (inked ?? []).filter((id) => !plan.removed.has(id as ElementId));
     const keptHatched = (hatched ?? []).filter((id) => !plan.removed.has(id as ElementId));
-    working[view.id] = { ...current, props: { ...props, ...(keptHidden.length > 0 ? { hiddenElementIds: keptHidden } : {}), ...(keptGreyed.length > 0 ? { halftoneElementIds: keptGreyed } : {}), ...(keptHatched.length > 0 ? { hatchedElementIds: keptHatched } : {}) } };
+    working[view.id] = { ...current, props: { ...props, ...(keptHidden.length > 0 ? { hiddenElementIds: keptHidden } : {}), ...(keptGreyed.length > 0 ? { halftoneElementIds: keptGreyed } : {}), ...(keptInked.length > 0 ? { fullInkElementIds: keptInked } : {}), ...(keptHatched.length > 0 ? { hatchedElementIds: keptHatched } : {}) } };
     viewsUnhidden.push(view.id);
   }
   // Runs: cut links to what stays; cascade caps the run ends it leaves open. Trunks stay whole when a branch goes.
@@ -1828,6 +1832,15 @@ function wholeImportChange(history: readonly Changeset[], first: Changeset): { r
   };
 }
 
+/** Each element as it stood just before `revision`, whose own prior records are `before`: what the first later change to it found, or what the model holds now. */
+function heldBefore(model: ModelState, before: Readonly<Record<string, BimElement | null>>, history: readonly Changeset[], revision: number): (id: ElementId) => BimElement | undefined {
+  const later = history.filter((cs) => cs.revision > revision).sort((a, b) => a.revision - b.revision);
+  return (id) => {
+    const found = [before, ...later.map((cs) => cs.before ?? {})].find((records) => Object.hasOwn(records, id));
+    return (found ? found[id] : model.elements[id]) ?? undefined;
+  };
+}
+
 /**
  * Collaborative undo: apply the inverse of one of your own changes (or of a
  * whole import, `wholeImport`) against the current revision. Refused, and
@@ -1914,15 +1927,16 @@ function undo(model: ModelState, command: Extract<PartCommand, { type: "undo" }>
   if (holders.size > 0) {
     refuseLostMarkerLevel(model, holders, working);
     // Test the restored model: a part may stop using the type as part of this undo.
-    const users = membersOf({ ...model, elements: working }, holders);
+    const users = membersOf({ ...model, elements: working }, holders, model).filter((id) => isLiveElement(working[id]));
     if (users.length > 0) {
       const parts = users.filter((id) => model.elements[id]?.kind === "part").length;
-      const runs = users.length - parts;
-      const who = [parts > 0 ? plural(parts, "other part") : "", runs > 0 ? plural(runs, "run piece") : ""].filter(Boolean).join(" and ");
+      const runs = users.filter((id) => model.elements[id]?.kind.startsWith("run_")).length;
+      const others = users.length - parts - runs;
+      const who = [parts > 0 ? plural(parts, "other part") : "", runs > 0 ? plural(runs, "run piece") : "", others > 0 ? plural(others, "other element") : ""].filter(Boolean).join(" and ");
       refuse("undo_refused", `${who} now ${users.length === 1 ? "uses" : "use"} what this change added; undo would leave them without it`, users);
     }
   }
-  const organizationHolders = organizationUsers(model, removed);
+  const organizationHolders = organizationUsers(model, removed, working);
   if (organizationHolders.length > 0) {
     refuse("undo_refused", `${plural(organizationHolders.length, "element or view", "elements or views")} now use${organizationHolders.length === 1 ? "s" : ""} the group, phase or filter this change added; undo would leave them without it`, organizationHolders.slice(0, 50));
   }
@@ -1943,6 +1957,7 @@ function undo(model: ModelState, command: Extract<PartCommand, { type: "undo" }>
   const result = finish(reader, working, restored, authored, fieldIntents(authored), {
     removedIds: removed,
     restoredIds: restored,
+    heldBefore: heldBefore(model, before, history, target.revision),
     removedConnections: target.addedConnections ?? [],
     addedConnections: target.removedConnections ?? [],
   });
