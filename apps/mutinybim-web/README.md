@@ -1832,7 +1832,9 @@ machine never takes work from another build: it refuses before reading it, and
 nothing is run, rendered or saved.
 
 - **The app waits it out.** It sends the same run or render again for up to a
-  minute, and it runs once, when the builds match.
+  minute, and it runs once, when the builds match. A preview or a save that is
+  still waiting answers `pending` with `waiting_for: "release"` before the
+  assistant's client gives up. The same call reads the result.
 - **Past a minute** it refuses at once and names both builds and how long they
   have differed. Every new run checks again, so nothing has to be reset once
   the release finishes.
@@ -1860,6 +1862,23 @@ If it stops partway, run it again from the same commit: deploying the same
 build twice changes nothing. Updating three Fly apps at the same moment is
 not something this repository can do, so a short difference during a release
 is expected.
+
+**If people see the refusal at every release**, the app's own deploy takes
+longer than the minute it waits: each command above builds the image again,
+and the app goes last, so the machines are ahead of it for that whole build.
+Build and push the image first (`fly deploy --build-only --push`), then deploy
+it to all three with `--image`, so that only the machine updates fall inside
+the gap. Try this on a test app first: it is a proposal, and hasn't been run
+from this repository.
+
+**After every release**, check that the difference ended:
+
+1. `fly logs --app mutinybim-web --no-tail | grep builds` ends in `builds match
+   again`, or has no line since the app started.
+2. A small preview from an assistant answers `previewed`.
+
+If a refusal comes back later, it names both builds. The one that isn't the
+commit you released is the app to deploy again.
 
 ## Answers cut off by a restart
 
