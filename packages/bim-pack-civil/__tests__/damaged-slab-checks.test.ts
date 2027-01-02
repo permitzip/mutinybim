@@ -4,7 +4,7 @@
  * A slab whose stored outline lost a corner is never sound. The site calculation gives what it gave before and names
  * the slab, so nothing passes. No truck path passes either, and it keeps the conflicts it had. The model is synthetic.
  */
-import { DEFAULT_SETTINGS, MEASURE_RULE_POINT, SURFACE_FACE_POINT, asElementId, commandSchema, draftElements, elementsOfKind, executeCommand, fieldProviderRegistry, notingReads, slabClassMeasureRule, structureAboveAt, surfaceFaceKinds, withUpgradePolicy, type Command, type ElementId, type ModelState, type Primitive, type Revision, type Slab, type Vec2, type ViewElement } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, MEASURE_RULE_POINT, SURFACE_FACE_POINT, asElementId, commandSchema, draftElements, elementValues, elementsOfKind, executeCommand, fieldProviderRegistry, notingReads, slabClassMeasureRule, structureAboveAt, surfaceFaceKinds, withUpgradePolicy, type Command, type ElementId, type ModelState, type Primitive, type Revision, type Slab, type Vec2, type ViewElement } from "@permitzip/bim-kernel";
 import { openSchedule } from "@permitzip/bim-kernel/schedules";
 import { PackSet, contribute, definePack, runPackCalc, runPackLint, withPackSet } from "@permitzip/bim-pack";
 import { CIVIL_PACK, CIVIL_SITE_GRAPHICS_ROW, CIVIL_SITE_STATISTICS_TEMPLATE, CREATE_FEATURE_LINE, SITE_LAYOUT_CLASS, SITE_LAYOUT_PARAM, evaluateCivilSiteStatisticsForm, evaluateSiteStatistics, solveVehicleSweptPath, DESIGN_VEHICLES } from "../src";
@@ -2457,6 +2457,20 @@ it("shows an add-on the model as it is when it looks for roofs", () => {
   expect(floorArea(plan, set)).toEqual([1_076.4, false]);
   expect(seen.length).toBeGreaterThan(0);
   for (const keys of seen) expect(keys).toEqual(Object.keys(plan.elements));
+});
+
+it("lets an add-on clone the model when it looks for roofs", () => {
+  const plan = addCanopy(underRoof()), elements = Object.assign({ ...plan.elements }, { removed: undefined });
+  const set = withCanopy((stored) => { const { deck } = structuredClone(stored); return deck?.kind === "slab" && elementValues(stored).every((el) => el.id) ? deck.outline : null; });
+  expect(floorArea({ ...plan, elements }, set)).toEqual([1_076.4, false]);
+});
+
+it("reads a preview again when a key that held nothing is filled", () => {
+  const plan = build(FLOOR, slab("wing", [11_000, 0], [13_000, 5_000])), { wing } = plan.elements;
+  const preview = { ...plan, elements: draftElements(Object.assign({ ...plan.elements }, { wing: undefined })) };
+  expect(floorArea(preview)[0]).toBe(538.2);
+  Object.assign(preview.elements, { wing });
+  expect(floorArea(preview)[0]).toBe(645.8);
 });
 
 it.each(["as it is", "through a view that notes what is read"])("finds a roof from an add-on again when another record gives it a new shape, %s", (how) => {

@@ -13,7 +13,6 @@ import {
   isLiveElement,
   notingReads,
   outlineAreaMm2,
-  plainElements,
   pointInOutline,
   polygonBounds,
   previewRoomFromWalls,
@@ -229,6 +228,14 @@ export function oncePer<K extends object, T>(work: (key: K) => T): (key: K) => T
 
 /** The model behind a view that notes what is read. Any other model is its own. */
 const behind = (elements: Elements): Elements => readingKinds(elements, []);
+/** The same elements under the same keys, in an object of its own. */
+function copyOf(elements: Elements): Elements {
+  // Not Object.keys() on a preview, which stops when a key that held nothing was filled later.
+  const from = behind(elements), copy: Elements = Object.fromEntries((recordSlots(from) ? Object.keys(from) : elementKeys(from)).map((key): readonly unknown[] => [key, elements[key]]));
+  // The kernel indexes a model once. Until then its lists also hold what is stored as nothing.
+  recordSlots(copy);
+  return copy;
+}
 /** What a model that can still be written to holds: each record and the key it is under. */
 const heldIn = (elements: Elements): readonly unknown[] => (recordSlots(elements) ? [] : [...elementKeys(elements), ...elementValues(elements)]);
 const areSame = (a: readonly unknown[], b: readonly unknown[]): boolean => a.length === b.length && a.every((part, i) => part === b[i]);
@@ -247,7 +254,7 @@ export function oncePerRevision<T>(id: string, work: (model: Pick<ModelState, "e
     if (held && areSame(held.parts, parts)) return held.value;
     const first = firstRead.get(from) ?? parts;
     firstRead.set(from, first);
-    const value = work(areSame(first, parts) ? model : { elements: plainElements(elements) });
+    const value = work(areSame(first, parts) ? model : { elements: copyOf(elements) });
     known.set(elements, { value, parts });
     return value;
   };
@@ -1211,19 +1218,19 @@ export const buildingSlabs = oncePerRevision("civil.sortedSlabs", ({ elements })
     const because = only.damaged ? [] : lower();
     return { floors: [only.slab], pads: [], ...(because.length > 0 ? { inDoubt: [{ slab: only.slab, maybe: "roof", because }], links: [{ slab: only.slab, because, ...ANYTHING }] } : { inDoubt: [] }) };
   };
-  return slabs.length > 1 ? sortSlabs(elements, slabs, shapeless) : { ...(readOr(() => sortSlabs(plainElements(elements), slabs, shapeless), undefined) ?? unsorted()), floors: [only.slab], pads: [] };
+  return slabs.length > 1 ? sortSlabs(elements, slabs, shapeless) : { ...(readOr(() => sortSlabs(copyOf(elements), slabs, shapeless), undefined) ?? unsorted()), floors: [only.slab], pads: [] };
 });
 
 /**
- * A view of the elements to look for roofs in. The kernel keeps the faces it found for a record, whatever add-ons were active then, and
- * uses those it found last again while the slabs and roofs are the same. A view is a record of its own, and asking about an empty model
- * makes the kernel drop the last ones. So an earlier read of the model never decides what is found here, and this never decides what the
- * next one finds.
+ * A copy of the elements to look for roofs in. The kernel keeps the faces it found for a record, whatever add-ons were active then, and
+ * uses those it found last again while the slabs and roofs are the same. Asking about an empty model makes it drop the last ones. So an
+ * earlier read of the model never decides what is found here, and this never decides what the next one finds.
  */
 function setApart(elements: Elements): Elements {
   // No shape is over a point like this, so none is measured here.
   const nowhere = { x: NaN, y: NaN }, dropLast = (): unknown => structureAboveAt({ elements: {} }, nowhere, 0);
-  const own = notingReads(elements).elements;
+  // A view that notes what is read has to see what is read here too.
+  const own = behind(elements) === elements ? copyOf(elements) : notingReads(elements).elements;
   dropLast();
   structureAboveAt({ elements: own }, nowhere, 0);
   dropLast();
