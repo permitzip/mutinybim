@@ -100,6 +100,7 @@ export type PresentationThemeChoice = 'classic' | FlythroughThemePreset
 
 /** Request emitted when the designer generates a saved storyboard from a native presentation template. */
 export interface ApplyPresentationTemplateRequest {
+  readonly animateScene?: boolean
   readonly template: PresentationTemplateId
   readonly themePreset: PresentationThemeChoice
   readonly roomId?: string
@@ -479,8 +480,10 @@ export function RenderExportDialog({
   const [applyingTemplate, setApplyingTemplate] = useState(false)
   const [templateId, setTemplateId] = useState<PresentationTemplateId>('arrival')
   const [templateThemePreset, setTemplateThemePreset] = useState<PresentationThemeChoice>('editorial_light')
-  const [templateRoomId, setTemplateRoomId] = useState<string>('')
   const [templateCutMode, setTemplateCutMode] = useState<PresentationCutMode>('plan')
+  const [animateScene, setAnimateScene] = useState(false)
+  const supportsMotion = templateId === 'arrival' || (templateId === 'drawing_to_building' && templateCutMode === 'plan')
+  const [templateRoomId, setTemplateRoomId] = useState<string>('')
   const [beforeLabel, setBeforeLabel] = useState<string>('Before — Baseline')
   const [beforeStateRef, setBeforeStateRef] = useState<string>(() =>
     currentRevision !== undefined ? `Rev ${Math.max(0, currentRevision - 1)}` : 'Rev 1',
@@ -601,6 +604,7 @@ export function RenderExportDialog({
       void Promise.resolve(
         onApplyPresentationTemplate({
           template: templateId,
+          ...(supportsMotion && animateScene ? { animateScene: true } : {}),
           themePreset: templateThemePreset,
           ...(templateId === 'plan_to_room' && templateRoomId ? { roomId: templateRoomId } : {}),
           ...(templateId === 'drawing_to_building' ? { cutMode: templateCutMode } : {}),
@@ -1171,6 +1175,18 @@ export function RenderExportDialog({
                     ) : null}
                   </div>
                 ) : null}
+
+                {supportsMotion && (
+                  <label className="flex items-center gap-2 text-xs">
+                    <Switch
+                      data-testid="render-animate-scene"
+                      checked={animateScene}
+                      disabled={!canEditStoryboards || applyingTemplate || exportingFlythrough}
+                      onCheckedChange={setAnimateScene}
+                    />
+                    {templateId === 'arrival' ? 'Approach at eye level and open the entrance' : 'Sweep finishes across the model and move inside'}
+                  </label>
+                )}
 
                 <div className="flex items-center justify-between gap-2">
                   <span className="text-[11px] text-muted-foreground">

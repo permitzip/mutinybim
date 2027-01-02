@@ -306,6 +306,8 @@ export interface RecordFlythroughOptions<F extends FlythroughTimelineFrame = Fly
   readonly width?: number;
   readonly height?: number;
   readonly onProgress?: (p: FlythroughProgress) => void;
+  /** Pose the native scene after cropping and before drawing. */
+  readonly beforeFrame?: (frame: F) => void;
   readonly signal?: AbortSignal;
   /**
    * Draws over each rendered frame (captions, title cards). The 3D frame is
@@ -452,6 +454,7 @@ export async function recordFlythroughTimeline<F extends FlythroughTimelineFrame
       } else if (cropBoxChanged && host.applyCropBox) {
         await host.applyCropBox(null, { crop: false, show: false });
       }
+      opts?.beforeFrame?.(frame);
       await host.renderFrame();
       if (overlayCanvas && overlayCtx && sourceCanvas && opts?.drawOverlay) {
         const w = overlayCanvas.width;

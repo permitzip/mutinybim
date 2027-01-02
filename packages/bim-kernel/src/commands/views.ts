@@ -106,6 +106,7 @@ import { viewAtmosphereSchema } from "../view-atmosphere";
 import {
   VIEW_FLYTHROUGH_FEATURE,
   VIEW_FLYTHROUGH_REVEAL_FEATURE,
+  VIEW_FLYTHROUGH_SCENE_FEATURE,
   VIEW_FLYTHROUGH_THEME_FEATURE,
   flythroughHasRevealFields,
   flythroughRevealSnapshot,
@@ -1937,12 +1938,22 @@ function checkFlythroughPatch(
   viewType: ViewElement["viewType"] | "template",
   flythrough: unknown,
   viewId: string,
-  existing?: { readonly presentationTheme?: unknown; readonly shots?: readonly Record<string, unknown>[] },
+  existing?: { readonly sceneEffect?: unknown; readonly presentationTheme?: unknown; readonly shots?: readonly Record<string, unknown>[] },
 ): void {
-  if (flythrough === undefined || flythrough === null) return;
+  if (flythrough === undefined) return;
+  if (flythrough === null) {
+    if (existing?.sceneEffect && !peerReads(VIEW_FLYTHROUGH_SCENE_FEATURE)) {
+      fail("Update the model server and open pages before clearing an animated storyboard.", [viewId]);
+    }
+    return;
+  }
   if (viewType === "template") fail("A view template can't carry a flythrough. Save the flythrough on a 3D view.", [viewId]);
   if (viewType !== "three_d") fail("Only 3D views can carry a flythrough.", [viewId]);
   if (!peerReads(VIEW_FLYTHROUGH_FEATURE)) fail("Flythroughs can't be saved yet: the model server this model is open on is an older version. Try again once it is updated.", [viewId]);
+  const effect = typeof flythrough === "object" && "sceneEffect" in flythrough ? flythrough.sceneEffect : undefined;
+  if ((effect || existing?.sceneEffect) && !peerReads(VIEW_FLYTHROUGH_SCENE_FEATURE)) {
+    fail("Update the model server and open pages before editing an animated storyboard.", [viewId]);
+  }
   const nextTheme = typeof flythrough === "object" && "presentationTheme" in flythrough ? (flythrough as { presentationTheme?: unknown }).presentationTheme : undefined;
   if (nextTheme !== undefined && canonicalJson(nextTheme) !== canonicalJson(existing?.presentationTheme ?? null) && !peerReads(VIEW_FLYTHROUGH_THEME_FEATURE)) {
     fail("Presentation themes on flythroughs can't be saved yet: the model server this model is open on is an older version. Try again once it is updated.", [viewId]);

@@ -167,6 +167,21 @@ describe("PNG frame export of a long flythrough", () => {
     sample: (t: number) => ({ pose: { timeSec: t, eyeMm: { x: t, y: 0, z: 1500 }, targetMm: { x: 0, y: 0, z: 0 }, fovDeg: 45 } }),
   };
 
+  it("poses the scene before capturing the same frame, including the final keyframe", async () => {
+    const order: string[] = [];
+    const host: FlythroughHost = {
+      ...frameHost(),
+      applyCameraPose: ({ timeSec }) => { order.push("camera " + timeSec); },
+      renderFrame: () => { order.push("draw"); },
+    };
+    await recordFlythroughTimeline(host, { ...timeline, durationSec: 1, fps: 3 }, {
+      mode: "frames",
+      beforeFrame: ({ pose: { timeSec } }) => { order.push("scene " + timeSec); },
+      onFrame: ({ timeSec }) => { order.push("png " + timeSec); },
+    });
+    expect(order.slice(0, 12)).toEqual([0, 0.5, 1].flatMap(t => ["camera " + t, "scene " + t, "draw", "png " + t]));
+  });
+
   it("hands each frame over as it renders and keeps none when the caller takes them", async () => {
     const seen: FlythroughFrame[] = [];
     let kept = 0;

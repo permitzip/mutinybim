@@ -12,6 +12,7 @@ import {
   ELEMENTS_CREATE_FEATURE,
   VIEW_FLYTHROUGH_FEATURE,
   VIEW_FLYTHROUGH_REVEAL_FEATURE,
+  VIEW_FLYTHROUGH_SCENE_FEATURE,
   VIEW_FLYTHROUGH_THEME_FEATURE,
   asRevision,
   canonicalJson,
@@ -368,6 +369,29 @@ describe("rendering.saveFlythrough", () => {
         scriptHash: "sha256:s2-old-server",
       }),
     ).rejects.toThrow(/reveal and state-comparison fields can't be saved yet/);
+
+    const motion = defineScript({
+      kind: "layout", reads: { all: true }, parameters: {},
+      run(ctx) {
+        rendering.presentationTemplate(ctx, { template: "drawing_to_building", animateScene: true, id: "motion" });
+        const approach = rendering.presentationTemplate(ctx, { template: "arrival", animateScene: true, save: false });
+        ctx.report("outside", approach);
+      },
+    });
+    const animate = (features: string[]) => runScript(motion, {
+      slice: sliceModel(house, { all: true }, [], features), values: {}, scriptHash: "sha256:scene",
+    });
+    await expect(animate(allFeatures)).rejects.toThrow(/animated storyboard/);
+    const features = [...allFeatures, VIEW_FLYTHROUGH_SCENE_FEATURE];
+    const animated = await animate(features);
+    const fallback = animated.report?.find(r => r.label === "outside")?.value as PresentationTemplateInfo;
+    expect(fallback.sceneEffect).toBeUndefined();
+    expect(fallback.shots).toHaveLength(2);
+    expect(fallback.shots.every(s => s.eyeMm.y < 0)).toBe(true);
+    const fresh = await runScript(read, {
+      slice: sliceModel(applyOutput(house, animated), read.manifest.reads, [], features), values: {}, scriptHash: "sha256:scene-read",
+    });
+    expect(fresh.report?.[0]?.value).toContainEqual(expect.objectContaining({ id: "motion", sceneEffect: { kind: "material_sweep" } }));
 
     // Accepted with views:flythrough-reveal and mutates zero native building elements
     const out = await runScript(applySlice2, { slice: sliceModel(house, { all: true }, [], allFeatures), values: {}, scriptHash: "sha256:s2-ok" });

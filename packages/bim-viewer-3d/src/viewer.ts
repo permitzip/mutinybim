@@ -31,6 +31,7 @@ import { WalkLighting, type WalkLightState } from "./walk-lighting";
 import { announceCalls, IdlePace } from "./idle-pace";
 import { captureViewerStill, encodeRasterCanvas, type StillCaptureProgress, type StillCaptureResult } from "./still-capture";
 import { recordCameraFlythrough, type FlythroughFrame, type FlythroughHost, type FlythroughProgress, type FlythroughResult } from "./camera-path";
+import { checkLanding, doorPassage, finishSweep, type StoryboardScene } from "./storyboard-scene";
 import { recordFlythroughStoryboard, type FlythroughStoryboardResult } from "./flythrough-storyboard";
 import { hasPlanarReflectionFlag, PlanarReflectionController } from "./planar-reflections";
 import { SurfaceDecalRenderer } from "./surface-decals";
@@ -135,7 +136,7 @@ import { withModelPacks } from "@permitzip/bim-kernel/packs";
 import { asksToPlay, GROUND_BODY, rideOn, staysPut, UsableIndex, hearingRange, type Heard, type Ride, type Usable, type UseEvent, type WalkCourse, type WalkGame, type WalkMark, type WalkProfile, displayContextOf, resolveViewProps, viewCropBox3d, type ViewElement } from "@permitzip/bim-kernel";
 import { ClimbingHands } from "./walk-climbing";
 import type { Held } from "./walk-grip";
-import { WalkUse, walkTargets, type WalkTarget } from "./walk-use";
+import { WalkUse, roundBox, walkTargets, type WalkTarget } from "./walk-use";
 import { WallPull, type WallEditor } from "./walk-pull";
 import type { WallProposal, WallTouch, WristHost } from "./walk-wrist";
 import type { WalkMover, WalkMoverMotion, WalkRider } from "./walk-mover-point";
@@ -3632,7 +3633,96 @@ export class ModelViewer3D {
       readonly onFrame?: (frame: FlythroughFrame) => void | Promise<void>;
     },
   ): Promise<FlythroughStoryboardResult> {
-    return this.withFlythroughHost((host) => recordFlythroughStoryboard(host, flythrough, opts));
+    const effect = this.beginStoryboardScene(flythrough);
+    try {
+      return await this.withFlythroughHost((host) => recordFlythroughStoryboard(
+        effect ? { ...host, applyVisualStyle: undefined } : host, flythrough, { ...opts, beforeFrame: effect?.apply },
+      ));
+    } finally {
+      effect?.restore();
+    }
+  }
+
+  /** Preview and export use the same temporary drawing. No walk state or model edit is sent. */
+  beginStoryboardScene(story: Flythrough): StoryboardScene | undefined {
+    const effect = story.sceneEffect;
+    if (!effect) return;
+    const mode = this.mode, cut = this.cutPlane?.constant;
+    const camera = this.camera3dState(), plan = this.planCameraState(), projection = this.projection;
+    const style = this.visualStyle, crop = this.getCropBoxState(), atmosphere = this.atmosphere;
+    const shadow = this.groundShadowPlane?.visible;
+    const fixed: THREE.Mesh[] = [];
+    let active: StoryboardScene | undefined;
+    let stopped = false;
+    const restore = () => {
+      if (stopped) return;
+      stopped = true;
+      active?.restore();
+      for (const mesh of fixed) mesh.geometry.dispose();
+      if (this.disposed) return;
+      this.setVisualStyle(style);
+      this.setCropBox(crop.box, crop);
+      if (atmosphere !== this.atmosphere) this.setAtmosphere(atmosphere);
+      this.setProjection(projection);
+      if (camera) void this.setCamera3d(camera, false);
+      if (mode !== this.mode) this.setMode(mode, cut === undefined ? undefined : cut / MM);
+      if (plan) void this.setPlanCamera(plan);
+      if (this.groundShadowPlane && shadow !== undefined) this.groundShadowPlane.visible = shadow;
+      this.invalidateShadows();
+    };
+    try {
+      this.setMode("3d");
+      this.setProjection("perspective");
+      this.setCropBox(null, { crop: false, show: false });
+      const route = new THREE.Box3();
+      for (const { eyeMm: p } of story.shots) route.expandByPoint(new THREE.Vector3(...kernelToScene(p.x, p.y, p.z)));
+      route.expandByScalar(1);
+      if (effect.kind === "arrival") {
+        this.setVisualStyle("realistic");
+        this.finishDrawing();
+        this.usablesNow();
+        const taken = new Set<string>();
+        const [door] = this.walkTargetsOf([effect.openingId], taken);
+        if (!door || !this.solidsById.get(door.id)?.some(s => s.group === "closure" && s.mesh?.travel?.length))
+          throw Error("The entrance has no movable leaf. Choose a doorway with a working door.");
+        active = doorPassage(story, door, () => {
+          const pieces: THREE.Mesh[] = [];
+          this.scene.traverseVisible(o => { if (isMesh(o) && o.userData.walkDoorId === door.id) pieces.push(o); });
+          // WalkDoor draws the opening prisms and the fittings it actually took. A part
+          // that merely fits the opening can be fixed in place and must still block the eye.
+          for (const s of this.lastSolids) {
+            if (taken.has(s.elementId) || (s.elementId === door.id && s.mesh?.prismEnds?.length)) continue;
+            if (route.intersectsBox(roundBox(s))) fixed.push(this.solidMesh(s, this.palette.provisional));
+          }
+          return { fixed, pieces };
+        }, () => this.invalidateShadows());
+      } else {
+        this.setVisualStyle("hidden_line");
+        this.finishDrawing();
+        for (const s of this.lastSolids) {
+          if (route.intersectsBox(roundBox(s))) fixed.push(this.solidMesh(s, this.palette.provisional));
+        }
+        checkLanding(story, fixed);
+        // Hidden line still draws texture maps. Mask those with the very same plane from frame zero.
+        active = finishSweep(story, this.nativeRoot);
+      }
+      return {
+        apply: frame => {
+          if (stopped) throw Error("Storyboard has stopped.");
+          if (effect.kind === "material_sweep" && this.visualStyle === "hidden_line" && (frame.finishReveal ?? 0) > 0.05) {
+            active?.restore();
+            this.setVisualStyle("realistic");
+            this.finishDrawing();
+            active = finishSweep(story, this.nativeRoot);
+          }
+          active?.apply(frame);
+        },
+        restore,
+      };
+    } catch (e) {
+      restore();
+      throw e;
+    }
   }
 
   private async withFlythroughHost<T>(record: (host: FlythroughHost) => Promise<T>): Promise<T> {
@@ -3694,7 +3784,7 @@ export class ModelViewer3D {
       );
     } finally {
       this.captures--;
-      this.setAtmosphere(prevAtmosphere);
+      if (this.atmosphere !== prevAtmosphere) this.setAtmosphere(prevAtmosphere);
       if (prevMode !== this.mode) this.setMode(prevMode);
       const { width, height } = this.size();
       this.renderer.setSize(width, height, false);
@@ -5545,19 +5635,19 @@ export class ModelViewer3D {
     this.walkUse?.relink(ids, this.walkTargetsOf(ids));
   }
 
-  private walkTargetsOf(ids: Iterable<string>): WalkTarget[] {
+  private walkTargetsOf(ids: Iterable<string>, taken?: Set<string>): WalkTarget[] {
     return this.inModel(() => walkTargets(ids, {
       usesOf: (id) => this.usables.usesOf(id),
       markOf: (id) => this.markOf(id),
       solids: (id) => this.solidsById.get(id),
       shown: (id) => this.waiting?.has(id) || this.nativeEntriesByElement.get(id)?.some(e => e.object.visible) ||
         this.piecesByElement.get(id)?.some(({ batch, piece }) => batch.getVisibleAt(piece)) || false,
-      open: (id, use, solids, mover) => this.takeOverDrawing(id, use, solids, mover),
+      open: (id, use, solids, mover) => this.takeOverDrawing(id, use, solids, mover, taken),
     })) ?? [];
   }
 
   /** Hide an element's still drawing and have its mover draw it, until `restore`. */
-  private takeOverDrawing(id: ElementId, use: Usable, solids: readonly Solid[], mover: WalkMover): { door: WalkMoverMotion; restore: () => void } | null {
+  private takeOverDrawing(id: ElementId, use: Usable, solids: readonly Solid[], mover: WalkMover, taken?: Set<string>): { door: WalkMoverMotion; restore: () => void } | null {
     const restore = mover.start ? this.hidePartForPreview(id) : [];
     if (restore.length === 0) return null;
     const giveBack = () => { for (const show of restore) show(); };
@@ -5568,7 +5658,7 @@ export class ModelViewer3D {
         elementId: id, scene: this.scene, colliders: this.walkDoorColliders, how: use.how, solids, material,
         meshes: () => solids.map((solid) => this.solidMesh(solid, material(solid))),
         take: (near, fits) => this.takeDrawnNear(id, near, fits, restore, false).map(({ mesh }) => mesh),
-        riders: (near, fits) => this.takeDrawnNear(id, near, fits, restore, true),
+        riders: (near, fits) => this.takeDrawnNear(id, near, fits, restore, true, taken),
       }));
     } catch (err) {
       giveBack();
@@ -5753,7 +5843,7 @@ export class ModelViewer3D {
   }
 
   /** What other elements draw that goes along with this one, or sits near a point and `fits` (a door's frame and hardware), hidden where it is and handed over to move. Without `byPiece` only what `fits`, whole. */
-  private takeDrawnNear(ownId: ElementId, near: { readonly x: number; readonly z: number; readonly reach: number }, fits: (solids: readonly Solid[]) => boolean, restore: (() => void)[], byPiece: boolean): WalkRider[] {
+  private takeDrawnNear(ownId: ElementId, near: { readonly x: number; readonly z: number; readonly reach: number }, fits: (solids: readonly Solid[]) => boolean, restore: (() => void)[], byPiece: boolean, taken?: Set<string>): WalkRider[] {
     const elements = this.lastAuthored?.view.elements ?? {};
     const ids = new Set<string>(byPiece ? this.usablesNow().ridersOf(ownId) : []);
     for (const id of this.drawnNear(near)) if (id !== ownId) ids.add(id);
@@ -5761,7 +5851,9 @@ export class ModelViewer3D {
     for (const id of ids) {
       const ride = byPiece ? this.rideOn(ownId, id) : null;
       if (ride) {
-        riders.push(...this.takeRider(asElementId(id), ride, restore));
+        const parts = this.takeRider(asElementId(id), ride, restore);
+        if (parts.length) taken?.add(id);
+        riders.push(...parts);
         continue;
       }
       const solids = this.solidsById.get(id) ?? [];
@@ -5769,6 +5861,7 @@ export class ModelViewer3D {
       const shown = this.hidePartForPreview(asElementId(id));
       if (shown.length === 0) continue;
       restore.push(...shown);
+      taken?.add(id);
       for (const solid of solids) riders.push({ mesh: this.solidMesh(solid, this.material(solid.group, solid.tint, solid)), putOn: false, ride: null });
     }
     return riders;

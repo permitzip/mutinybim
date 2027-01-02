@@ -431,9 +431,17 @@ describe('Presentation templates, themes, aspect ratio and read-only mode', () =
     expect(shotsList).toHaveTextContent('Cut')
     expect(shotsList).toHaveTextContent('after · Rev 15')
 
+    expect(screen.getByTestId('render-animate-scene')).toHaveAttribute('aria-checked', 'false')
+    fireEvent.click(screen.getByTestId('render-animate-scene'))
+    await act(async () => { fireEvent.click(screen.getByTestId('render-apply-template')) })
+    expect(onApplyTemplate).toHaveBeenLastCalledWith(expect.objectContaining({ template: 'arrival', animateScene: true }))
+
     // Select Drawing to Building + Section Cut + Blueprint Minimal and apply
     chooseOption('render-template-select', /Drawing to Building/i)
+    await act(async () => { fireEvent.click(screen.getByTestId('render-apply-template')) })
+    expect(onApplyTemplate).toHaveBeenLastCalledWith(expect.objectContaining({ template: 'drawing_to_building', animateScene: true }))
     chooseOption('render-template-cut-mode-select', /Section Cut/i)
+    expect(screen.queryByTestId('render-animate-scene')).toBeNull()
     chooseOption('render-template-theme-select', /Blueprint Minimal/i)
     await act(async () => {
       fireEvent.click(screen.getByTestId('render-apply-template'))

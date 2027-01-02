@@ -15,6 +15,7 @@ import {
   lowerForOlderPeer,
   lowerPipeJointForOlderPeer,
   lowerFlythroughRevealForOlderPeer,
+  lowerFlythroughSceneForOlderPeer,
   lowerFlythroughThemeForOlderPeer,
   lowerWalkBehindForOlderPeer,
   lowerWalkWearForOlderPeer,
@@ -1798,14 +1799,16 @@ export class SyncHub {
     const behind = !peerHas(peer, PROTOCOL_FEATURES.viewsWalkBehind);
     const wear = !peerHas(peer, PROTOCOL_FEATURES.viewsWalkWear);
     const flyTheme = !peerHas(peer, PROTOCOL_FEATURES.viewsFlythroughTheme);
+    const flyScene = !peerHas(peer, PROTOCOL_FEATURES.viewsFlythroughScene);
     const flyReveal = !peerHas(peer, PROTOCOL_FEATURES.viewsFlythroughReveal);
     const status = !peerHas(peer, PROTOCOL_FEATURES.constructionInstallStatus);
     const cxResults = !peerHas(peer, PROTOCOL_FEATURES.commissioningResults);
-    if (!behind && !wear && !flyTheme && !flyReveal && !status && !cxResults) return null;
+    if (!behind && !wear && !flyScene && !flyTheme && !flyReveal && !status && !cxResults) return null;
     return (el) => {
       const own = behind ? lowerWalkBehindForOlderPeer(el) : el;
       const view = wear ? lowerWalkWearForOlderPeer(own) : own;
-      const themed = flyTheme ? lowerFlythroughThemeForOlderPeer(view) : view;
+      const playable = flyScene || flyReveal ? lowerFlythroughSceneForOlderPeer(view, !flyReveal) : view;
+      const themed = flyTheme ? lowerFlythroughThemeForOlderPeer(playable) : playable;
       const revealed = flyReveal ? lowerFlythroughRevealForOlderPeer(themed) : themed;
       const inst = status ? withInstallRecord(revealed, null) : revealed;
       return cxResults ? withCommissioningResults(inst, null) : inst;

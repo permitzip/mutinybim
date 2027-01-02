@@ -135,6 +135,7 @@ export function useRenderExportController(
   const [previewingFlythrough, setPreviewingFlythrough] = useState(false)
   const previewRafRef = useRef<number | null>(null)
   const previewRestoreRef = useRef<{
+    readonly restoreScene?: () => void
     readonly visualStyle?: VisualStyle
     readonly cropBox?: { readonly box: CropBox3d | null; readonly crop: boolean; readonly show: boolean }
   } | null>(null)
@@ -286,6 +287,7 @@ export function useRenderExportController(
     const saved = previewRestoreRef.current
     previewRestoreRef.current = null
     if (!saved || !viewer) return
+    saved.restoreScene?.()
     if (saved.visualStyle !== undefined) {
       viewer.setVisualStyle(saved.visualStyle)
     }
@@ -394,6 +396,7 @@ export function useRenderExportController(
       }
       const generated = buildPresentationTemplateStoryboard(model, {
         template: request.template,
+        animateScene: request.animateScene,
         ...(request.roomId ? { roomId: request.roomId } : {}),
         ...(request.cutMode ? { cutMode: request.cutMode } : {}),
         ...(request.comparison ? { comparison: request.comparison } : {}),
@@ -504,9 +507,18 @@ export function useRenderExportController(
         const reducedMotion = prefersReducedMotion()
         const sampler = createFlythroughSampler(storyboard, { reducedMotion })
         if (sampler.durationSec <= 0) return
-        const usesVisualStyle = storyboard.shots.some((s) => s.visualStyle !== undefined || s.finishReveal !== undefined)
+        let effect: ReturnType<ModelViewer3D['beginStoryboardScene']>
+        try {
+          effect = storyboard.sceneEffect ? viewer.beginStoryboardScene(storyboard) : undefined
+          setFlythroughError(null)
+        } catch (err) {
+          setFlythroughError(err instanceof Error ? err.message : 'Cannot play the animated scene.')
+          return
+        }
+        const usesVisualStyle = !effect && storyboard.shots.some((s) => s.visualStyle !== undefined || s.finishReveal !== undefined)
         const usesCropBox = storyboard.shots.some((s) => s.cropBox3d !== undefined)
-        if (usesVisualStyle || usesCropBox) {
+        if (effect) previewRestoreRef.current = { restoreScene: effect.restore }
+        else if (usesVisualStyle || usesCropBox) {
           previewRestoreRef.current = {
             ...(usesVisualStyle ? { visualStyle: viewer.getVisualStyle() } : {}),
             ...(usesCropBox ? { cropBox: viewer.getCropBoxState() } : {}),
@@ -531,6 +543,13 @@ export function useRenderExportController(
               lastCropSignature = cropSignature
               viewer.setCropBox(frame.cropBox3d ?? null, { crop: Boolean(frame.cropBox3d), show: false })
             }
+          }
+          try {
+            effect?.apply(frame)
+          } catch (err) {
+            onStopPreviewFlythrough()
+            setFlythroughError(err instanceof Error ? err.message : 'Cannot play the animated scene.')
+            return
           }
           setLivePreviewOverlay({
             frame,

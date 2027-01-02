@@ -82,6 +82,8 @@ const MAX_EXTERIOR_DIST_MM = 120_000;
 const CAMPUS_CLUSTER_RADIUS_MM = 55_000;
 
 export interface PresentationTemplateOptions {
+  /** Save scene motion for the Arrival or plan-cut Drawing to Building preset. */
+  readonly animateScene?: boolean;
   /** Which storyboard template to generate. */
   readonly template: PresentationTemplateId;
   /** Optional saved storyboard view name. */
@@ -144,6 +146,7 @@ interface ResolvedSpaceCandidate {
 }
 
 interface DoorApproachCandidate {
+  readonly id: string;
   readonly position: Vec2;
   readonly outwardNormal: Vec2;
   readonly floorMm: number;
@@ -312,7 +315,7 @@ function findPrimaryDoorApproach(
       Math.abs(boundsMax.y - position.y),
     );
     if (!best || distToBoundary < best.distToBoundary - 1) {
-      best = { position, outwardNormal, floorMm: wallFloor, distToBoundary };
+      best = { id: opening.id, position, outwardNormal, floorMm: wallFloor, distToBoundary };
     }
   }
   return best;
@@ -459,6 +462,10 @@ export function buildPresentationTemplateStoryboard(
   model: ModelState,
   options: PresentationTemplateOptions,
 ): PresentationTemplateResult {
+  if (options.animateScene && options.template !== "arrival" &&
+      !(options.template === "drawing_to_building" && (options.cutMode ?? "plan") === "plan")) {
+    throw new Error("Scene motion requires Arrival or Drawing to Building with a plan cut.");
+  }
   const rooms = collectModelRooms(model);
   const start = walkStart(model.elements);
   const preTargetRoom = selectTargetRoom(rooms, options.roomId, options.roomName, options.template === "plan_to_room");
@@ -572,6 +579,37 @@ export function buildPresentationTemplateStoryboard(
       },
     ];
 
+    if (options.animateScene) {
+      // Keep every key editable. The view direction stays forward as the eye passes the threshold.
+      const path = (timeSec: number, setback: number, height: number, fovDeg: number, label: string): FlythroughShot => {
+        const lateral = Math.max(0, Math.min(1, (setback - 1600) / 9000));
+        const side = 3000 * lateral * lateral * (3 - 2 * lateral);
+        const eyeMm = pt3(anchorPoint.x + approachDir.x * setback + sideDir.x * side,
+          anchorPoint.y + approachDir.y * setback + sideDir.y * side, groundFloorMm + height);
+        const yaw = Math.atan2(side, Math.max(4000, setback)) - 0.35 * Math.max(0, -setback / 1200);
+        const targetMm = pt3(eyeMm.x - 4000 * (approachDir.x * Math.cos(yaw) + sideDir.x * Math.sin(yaw)),
+          eyeMm.y - 4000 * (approachDir.y * Math.cos(yaw) + sideDir.y * Math.sin(yaw)),
+          eyeMm.z - 120 - 350 * (1 - lateral));
+        return { timeSec, eyeMm, targetMm, fovDeg, label, easing: "linear", ...withAtm };
+      };
+      if (door) {
+        shots.splice(0, shots.length,
+          path(0, 10600, 1490, 45, "Exterior"), path(3.6, 7140, 1490, 46, "Approach"),
+          path(6.7, 2740, 1520, 51, "Entrance"), path(8.8, 790, 1570, 54, "Open door"),
+          path(9.72, 0, 1580, 57, "Threshold"), path(10.5, -580, 1570, 59, "Entry"),
+          path(13, -1200, 1510, 61, "Inside"));
+      } else {
+        // Without an entrance, stay beyond the bounding circle even on a deep or rotated footprint.
+        const outside = Math.hypot(sizeX, sizeY) / 2;
+        const facade = (timeSec: number, distance: number) => ({
+          timeSec, eyeMm: pt3(center.x, center.y - outside - distance, groundFloorMm + EYE_HEIGHT_MM),
+          targetMm: pt3(center.x, center.y, groundFloorMm + EYE_HEIGHT_MM), fovDeg: 50, easing: "ease_in_out" as const,
+          label: "Exterior approach", ...withAtm,
+        });
+        shots.splice(0, shots.length, facade(0, 9000), facade(7, 2800));
+      }
+    }
+
     const title = options.title?.trim() || "Arrival Presentation";
     const subtitle = options.subtitle?.trim() || (targetRoom ? `Approach to ${targetRoom.name}` : "Exterior overview to interior arrival");
     const titleCards: FlythroughTitleCard[] = [
@@ -589,7 +627,8 @@ export function buildPresentationTemplateStoryboard(
     const flythrough = flythroughSchema.parse({
       fps,
       shots,
-      titleCards,
+      ...(options.animateScene && door ? { sceneEffect: { kind: "arrival", openingId: door.id } } : {}),
+      ...(options.animateScene && !options.title && !options.closingTitle ? {} : { titleCards }),
       ...(options.soundtrack ? { soundtrack: options.soundtrack } : {}),
       ...(presentationTheme ? { presentationTheme } : {}),
     });
@@ -743,6 +782,30 @@ export function buildPresentationTemplateStoryboard(
       },
     ];
 
+    if (options.animateScene) {
+      const at = targetRoom?.center ?? start?.at ?? center;
+      const toward = targetRoom ? pickInteriorLookTarget(targetRoom) : start?.toward ?? { x: at.x, y: at.y + 4000 };
+      const look = normalize2(toward.x - at.x, toward.y - at.y);
+      // Keep the ceiling cut until the eye is below it. Then close the cut above the camera.
+      const open = buildCropBoxFromBounds(fullMin, pt3(fullMax.x, fullMax.y, groundFloorMm + 2460));
+      const shot = (timeSec: number, label: string, eyeMm: Point3, targetMm: Point3, fovDeg: number,
+        cropBox3d: CropBox3d, finishReveal: number): FlythroughShot => ({
+        timeSec, label, eyeMm, targetMm, fovDeg, cropBox3d, finishReveal, easing: "ease_in_out",
+        visualStyle: finishReveal === 0 ? "hidden_line" : "realistic", ...withAtm,
+      });
+      const overhead = (h: number, offset: number) => pt3(center.x - look.x * offset, center.y - look.y * offset, groundFloorMm + h);
+      const focus = pt3(center.x, center.y, groundFloorMm + 650);
+      const landing = pt3(at.x, at.y, groundFloorMm + 1540);
+      const facing = pt3(at.x + 4000 * look.x, at.y + 4000 * look.y, groundFloorMm + 1060);
+      shots.splice(0, shots.length,
+        shot(0, "Plan cut", overhead(diag * 1.4, diag * 0.002), focus, 44, cutCropBox, 0),
+        shot(3.8, "Walls", overhead(diag, diag * 0.37), focus, 46, open, 0.35),
+        shot(7.1, "Finishes", overhead(diag * 0.89, diag * 0.34), focus, 48, open, 1),
+        shot(9, "Above the room", pt3(at.x, at.y, groundFloorMm + 5500), pt3(at.x + look.x * 550, at.y + look.y * 550, groundFloorMm), 55, open, 1),
+        shot(11.8, "Inside", landing, facing, 62, open, 1),
+        shot(12.8, "Room", landing, facing, 62, fullCropBox, 1));
+    }
+
     const title = options.title?.trim() || "Drawing to Building";
     const subtitle =
       options.subtitle?.trim() ||
@@ -764,7 +827,8 @@ export function buildPresentationTemplateStoryboard(
     const flythrough = flythroughSchema.parse({
       fps,
       shots,
-      titleCards,
+      ...(options.animateScene ? { sceneEffect: { kind: "material_sweep" } } : {}),
+      ...(options.animateScene && !options.title && !options.closingTitle ? {} : { titleCards }),
       ...(options.soundtrack ? { soundtrack: options.soundtrack } : {}),
       ...(presentationTheme ? { presentationTheme } : {}),
     });

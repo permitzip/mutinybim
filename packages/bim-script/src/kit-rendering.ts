@@ -1045,6 +1045,7 @@ export interface FlythroughSoundtrackInput {
 }
 
 export interface FlythroughSpecInput {
+  readonly sceneEffect?: Flythrough["sceneEffect"];
   /** Saved flythrough (3D view) id. An existing flythrough with this id is replaced. */
   readonly id?: string;
   /** Name in the view browser and in Render Export. */
@@ -1062,6 +1063,8 @@ export interface FlythroughSpecInput {
 
 /** Input for `rendering.presentationTemplate(ctx, spec)`. */
 export interface PresentationTemplateSpecInput {
+  /** Animate the entrance or a plan cut with a moving finish boundary. Off by default. */
+  readonly animateScene?: boolean;
   /** Native storyboard template: `"arrival"`, `"plan_to_room"`, `"drawing_to_building"`, or `"design_alternatives"`. */
   readonly template: PresentationTemplateId;
   /** Optional saved 3D view id when `save` is true (default). An existing 3D view with this id is replaced. */
@@ -1098,6 +1101,7 @@ export interface PresentationTemplateSpecInput {
 
 /** Generated (and optionally saved) presentation template storyboard returned by `rendering.presentationTemplate`. */
 export interface PresentationTemplateInfo {
+  readonly sceneEffect?: Flythrough["sceneEffect"];
   /** Saved 3D view id when `saved` is `true`. */
   readonly id?: string;
   readonly saved: boolean;
@@ -1116,6 +1120,7 @@ export interface PresentationTemplateInfo {
 
 /** A saved flythrough as `rendering.flythroughs` reads it back. */
 export interface SavedFlythroughInfo {
+  readonly sceneEffect?: Flythrough["sceneEffect"];
   readonly id: string;
   readonly name: string;
   readonly fps: number;
@@ -1321,6 +1326,7 @@ const EXPORT_GLB_OPTIONS = knownOptionKeys<ExportGlbSummaryOptions>({
 });
 
 const FLYTHROUGH_OPTIONS = knownOptionKeys<FlythroughSpecInput>({
+  sceneEffect: true,
   id: true,
   name: true,
   fps: true,
@@ -1332,6 +1338,7 @@ const FLYTHROUGH_OPTIONS = knownOptionKeys<FlythroughSpecInput>({
 });
 
 const PRESENTATION_TEMPLATE_OPTIONS = knownOptionKeys<PresentationTemplateSpecInput>({
+  animateScene: true,
   template: true,
   id: true,
   name: true,
@@ -2841,6 +2848,7 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
     const parsed = flythroughSchema.safeParse({
       fps: spec.fps ?? 30,
       shots: plan.shots,
+      ...(spec.sceneEffect !== undefined ? { sceneEffect: spec.sceneEffect } : {}),
       ...(titleCards.length > 0 ? { titleCards } : {}),
       ...(spec.soundtrack ? { soundtrack: spec.soundtrack } : {}),
       ...(presentationTheme ? { presentationTheme } : {}),
@@ -2902,6 +2910,9 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
       throw new ScriptRunError(`${caller} requires a template options object.`);
     }
     assertKnownOptions(spec, PRESENTATION_TEMPLATE_OPTIONS, caller);
+    if (spec.animateScene !== undefined && typeof spec.animateScene !== "boolean") {
+      throw new ScriptRunError("Set animateScene to true or false.");
+    }
     if (!(PRESENTATION_TEMPLATE_IDS as readonly string[]).includes(spec.template)) {
       throw new ScriptRunError(`${caller}: unknown template "${String(spec.template)}". Choose one of: ${PRESENTATION_TEMPLATE_IDS.join(", ")}.`);
     }
@@ -2936,6 +2947,7 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
       try {
         return buildPresentationTemplateStoryboard(model, {
           template: spec.template,
+          animateScene: spec.animateScene,
           ...(spec.name !== undefined ? { name: spec.name } : {}),
           ...(spec.title !== undefined ? { title: spec.title } : {}),
           ...(spec.subtitle !== undefined ? { subtitle: spec.subtitle } : {}),
@@ -3019,6 +3031,7 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
       ...(generated.targetRoom ? { targetRoom: generated.targetRoom } : {}),
       ...(generated.cutMode ? { cutMode: generated.cutMode } : {}),
       ...(generated.comparisonSummary ? { comparisonSummary: generated.comparisonSummary } : {}),
+      ...(f.sceneEffect ? { sceneEffect: { ...f.sceneEffect } } : {}),
       shots: f.shots.map((shot) => ({ ...shot })),
       titleCards: (f.titleCards ?? []).map((card) => ({ ...card })),
       ...(f.soundtrack ? { soundtrack: { ...f.soundtrack } } : {}),
@@ -3038,6 +3051,7 @@ function createRenderingKit(ctx: ScriptContext): RenderingKit {
             durationSec: Math.round(flythroughSummary(f).durationSec * 1000) / 1000,
             ...(v.props?.atmosphere ? { atmosphere: v.props.atmosphere } : {}),
             ...(f.presentationTheme ? { presentationTheme: { ...f.presentationTheme } } : {}),
+            ...(f.sceneEffect ? { sceneEffect: { ...f.sceneEffect } } : {}),
             shots: f.shots.map((shot) => ({ ...shot })),
             titleCards: (f.titleCards ?? []).map((card) => ({ ...card })),
             ...(f.soundtrack ? { soundtrack: { ...f.soundtrack } } : {}),
