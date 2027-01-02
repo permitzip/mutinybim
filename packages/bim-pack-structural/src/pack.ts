@@ -129,6 +129,7 @@ import { readFootingOutline, readFootingSteps } from "./footing-outline";
 import { readFootingButts } from "./footing-butt";
 import { footingButt } from "./bodies";
 import { FOOTING_BLOCK_DEPENDENCY, SPREAD_FOOTING_SHEET } from "./footing-sheet";
+import { LIFT_DUTY_SHEET } from "./lift-duty-sheet";
 import { PAD_ASSEMBLY_SHEET } from "./pad-assembly-sheet";
 import { RC_COLUMN_CALC } from "./rc-column";
 import { SPREAD_FOOTING_CALC } from "./spread-footing";
@@ -576,6 +577,7 @@ export const STRUCTURAL_PACK = definePack(STRUCTURAL_MANIFEST, [
   contribute(CALC_SHEET_POINT, [
     PRESTRESSED_MEMBER_SHEET,
     SPREAD_FOOTING_SHEET,
+    LIFT_DUTY_SHEET,
     PAD_ASSEMBLY_SHEET,
     WOOD_BEAM_SHEET,
     WOOD_DESIGN_SHEET,

@@ -1,4 +1,4 @@
-import { canonicalJson, copyPlainData, isReadonlyArray, isSafetyZoneSubjectCategory, isSafetyZoneTrigger, sha384Digest, type SafetyZoneSubject, type SafetyZoneTrigger } from "@permitzip/bim-kernel";
+import { canonicalJson, copyPlainData, isReadonlyArray, isSafetyZoneSubjectCategory, isSafetyZoneTrigger, sha384Digest, type ModelState, type SafetyZoneSubject, type SafetyZoneTrigger } from "@permitzip/bim-kernel";
 import type { FlexPaveInput as NativeFlexPaveInput, FlexBox, FlexPaveCheck, ArticulatedYardInput, ArticulatedYardReceipt, HeldTrackInput, LoadHandoverInput, JointPathAnswer, JointPathMove, MoveAnswer, MoveSequence, MoveSequenceAnswer, MoveStep, SafetyZoneCheckAnswer, SafetyZoneCheckRequest, SafetyZoneMotion, SafetyZoneWhen, StraightMove, TierCheck, TierFixture, TimedVehicleDeclaration, TimedVehicleAnswer, TurnMove, TurnMoveAnswer, UseMove, UseMoveAnswer, VehicleMove, VehicleMoveAnswer, ScissorLiftInput, MomentBalanceInput, VehicleSteerInput as NativeSteering, VehicleSteerWitnessCheck } from "@permitzip/bim-moves";
 import { measureIn, type Measure } from "@permitzip/bim-units";
 import type { ScriptContext } from "./context";
@@ -195,6 +195,18 @@ function readDrivePair(spec: VehiclePair): [VehicleMove, VehicleMove] {
   return [vehicleMove(pair[0]), vehicleMove(pair[1])];
 }
 
+type Engine = typeof import("@permitzip/bim-moves");
+const linksOf = (ctx: ScriptContext, helper: string, bounds: Engine["linkedMoveBounds"]) =>
+  onUneditedInput(ctx, helper, (_, slice) => bounds(slice?.linkedSources ?? [], slice?.moveLinkInventoryComplete));
+
+/** A slide as `checks.move` answers it, with whatever `also` reads, both from one model. The script may edit that model at
+ * any await, and its revision doesn't change then, so two reads could be of two models. */
+export async function slideAnd<T>(ctx: ScriptContext, helper: string, request: SlideCheckSpec, also: (model: ModelState, engine: Engine) => T): Promise<readonly [MoveAnswer, T]> {
+  const slide = oneMove(request) as StraightMove, engine = await import("@permitzip/bim-moves");
+  return onCompleteWorking(ctx, helper, (model) =>
+    [engine.checkStraightMove(model, slide, linksOf(ctx, helper, engine.linkedMoveBounds)), also(model, engine)] as const);
+}
+
 export async function move(ctx: ScriptContext, spec: VehiclePair): Promise<[VehicleMoveAnswer, VehicleMoveAnswer]>;
 export async function move(ctx: ScriptContext, spec: SlideCheckSpec): Promise<MoveAnswer>;
 export async function move(ctx: ScriptContext, spec: TurnCheckSpec): Promise<TurnMoveAnswer>;
@@ -206,8 +218,7 @@ export async function move(ctx: ScriptContext, request: MoveCheckSpec | VehicleP
   const input = pairRequest(request) ? { drives: readDrivePair(request) } : request?.kind === "sequence" ? { sequence: moveSequence(request) } : { one: oneMove(request) };
   const { checkJointPathMove, checkMoveSequence, checkStraightMove, checkTurnMove, checkVehicleMove, checkVehiclePair, linkedMoveBounds } = await import("@permitzip/bim-moves");
   return onCompleteWorking(ctx, "checks.move", model => {
-    const links = onUneditedInput(ctx, "checks.move", (_, slice) =>
-      linkedMoveBounds(slice?.linkedSources ?? [], slice?.moveLinkInventoryComplete));
+    const links = linksOf(ctx, "checks.move", linkedMoveBounds);
     if (input.drives) return checkVehiclePair(model, input.drives, links);
     if (input.sequence) return checkMoveSequence(model, input.sequence, links);
     const { one } = input;

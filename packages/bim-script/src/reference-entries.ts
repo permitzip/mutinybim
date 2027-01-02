@@ -6028,6 +6028,14 @@ export default defineScript({
     topics: ["site safety", "safety zones", "exclusion zone", "pedestrian route", "swing sector", "tail swing", "excavator", "fall zone", "reversing path", "signaller", "time window", "4d", "move check", "clash", "breach", "witness"],
   },
   {
+    name: "checks.liftDuty",
+    summary: "Turn a straight lift into force, shaft watts, the watts lost in the gears and ropes, and the energy the raised load holds. Give the slide as checks.move takes it, the mass that goes up, and the time and drive efficiency you have. The mass and the efficiency can each be a lowest and highest, and the answers are then ranges. Only a way up proven clear gives a duty: otherwise `duty` is null and `reason` says why. Touching counts as contact, so start the lift of a load that stands on a floor 1 mm up. Without a time no power is given, and without a drive efficiency no shaft power is. For the electricity and the motor's heat, give `shaftW` to thermal.motorHeatBalance, name somewhere other than the room as `shaftTo`, and add `driveLossW` to the room yourself. `storedJ` and `loadW` go into the load and aren't heat. `leftOut` names what isn't counted: resistance, acceleration, the brake coil, the drive electronics and standstill among them. For the same sum live on a sheet, give documents.placeCalcBlock the template `struct.lift_duty`, a placed part with an operating weight as `subjectId`, and options `fromLevelId`, `seconds`, `driveEfficiencyLow` and `driveEfficiencyHigh`. A sheet can't check the way up, and says so. Raising only: lowering isn't worked out yet. Requires reads: { all: true }.",
+    signature: "liftDuty(ctx: ScriptContext, spec: LiftDutySpec): Promise<LiftDutyAnswer>",
+    example: kitExampleSource("check-lift-duty"),
+    topics: ["lift duty", "hoist", "shaft power", "motor size", "lifting power", "work", "motor heat", "checks.liftDuty"],
+    searchPhrases: ["how big a motor to lift", "power to raise a load", "lift motor watts", "hoist power"],
+  },
+  {
     name: "checks.placedPartFit",
     summary: "Ask whether a part that is already placed would fit somewhere else on its level. Give the place in plan, the rotation and the height it already has. It keeps its id, type and values, and nothing in the model changes. Touching counts as contact, so leave a gap at walls, and name the floor in `restsOn`: that excuses contact underfoot, and doesn't say the floor holds it. `clear` is about that one place, not the way there: check the way with checks.move. A change of height, an attached or connected part, and links it can't see all come back `not-proven`. Requires reads: { all: true }.",
     signature: "placedPartFit(ctx: ScriptContext, spec: PlacedPartFitSpec): Promise<PartPlacementAnswer>",

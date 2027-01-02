@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { Command, LoadReportSection } from "@permitzip/bim-kernel";
+import { LIFT_DUTY_SHEET_ID } from "@permitzip/bim-pack-structural";
 
 /**
  * M-310: the load calculation report of the whole building, in three live
@@ -16,6 +17,17 @@ const TITLES: Record<LoadReportSection, string> = {
   assumptions: "LOAD CALCULATION REPORT: CONFIRM BEFORE USE",
 };
 
+/** Hoisting RTU-1 from the ground to where the model has it, worked out each time the sheet is drawn. The time and the drive are samples. */
+export const SHOWCASE_LIFT_BLOCK = "blk-m310-lift";
+const liftBlock = (): Command => ({
+  type: "add_field_block", itemId: SHOWCASE_LIFT_BLOCK, sheetId: LOAD_REPORT_SHEET, at: { x: 45, y: 345 }, textSize: 2.4,
+  block: {
+    template: "Hoisting RTU-1", title: "HOISTING RTU-1 TO THE ROOF: SAMPLE HOIST (LIVE)", subjectId: "rtu-1", graphics: { maxWidthMm: 340 },
+    // Two falls of rope over 98% sheaves pass on 1.98 / 2 = 0.99, and the gears 0.85 to 0.95.
+    calc: { template: LIFT_DUTY_SHEET_ID, options: { fromLevelId: "L1", seconds: 60, driveEfficiencyLow: 0.8415, driveEfficiencyHigh: 0.9405 } },
+  },
+} as Command);
+
 const table = (section: LoadReportSection, at: { x: number; y: number }): Command => ({
   type: "add_field_block",
   itemId: `blk-m310-${section}`,
@@ -29,6 +41,7 @@ export function showcaseLoadReportSheet(): readonly Command[] {
     { type: "create_sheet", sheetId: LOAD_REPORT_SHEET, number: "M-310", name: "LOAD CALCULATION REPORT", discipline: "mechanical", group: "Mechanical", sortOrder: 410 },
     { type: "create_text_note", itemId: "note-m310-motor-heat-balance", ownerId: LOAD_REPORT_SHEET, at: { x: 45, y: 25 }, width: 244, textSize: 2.8,
       paragraphs: [{ runs: [{ text: "Motor losses    motor-heat-balance traces shaft work and casing heat." }] }] },
+    liftBlock(),
     { type: "create_text_note", itemId: "note-m310-rack-heat-balance", ownerId: LOAD_REPORT_SHEET, at: { x: 45, y: 34 }, width: 244, textSize: 2.8,
       paragraphs: [{ runs: [{ text: "Refrigeration    rack-heat-balance adds up the heat a condenser gives off." }] }] },
     table("summary", { x: 45, y: 45 }),

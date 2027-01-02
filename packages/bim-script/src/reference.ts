@@ -16211,6 +16211,41 @@ export interface MoveAnswer {
   coverage: {id:string;grade:"exact"|"outer"|"unknown"|"reference";reason:string}[];
   basis: {modelId:string;revision:number;moveKey:string;geometryKey:string;contact:"closed";toleranceMm:0};
 }
+/** Lowest and highest. Equal where one value was given. */
+export type DutyRange = readonly [low: number, high: number];
+export interface LiftDutySpec {
+  /** The lift, as checks.move takes a slide. */
+  readonly lift: { partId: string; kind: "slide"; localAxis: readonly [number, number, number]; from: Measure; to: Measure; restsOn?: readonly string[] };
+  /** Everything that goes up, with the hook, sling or platform if it rises too. */
+  readonly mass: Measure | readonly [low: Measure, high: Measure];
+  /** How long the whole lift takes. Left out, no power is known. */
+  readonly time?: Measure;
+  /** What the gears, ropes and sheaves pass on, all multiplied together, above 0 through 1. Left out, no shaft power is known. */
+  readonly driveEfficiency?: number | readonly [low: number, high: number];
+}
+export interface LiftDuty {
+  readonly riseMm: number;
+  /** Along the way it travels, against its weight alone. */
+  readonly forceN: DutyRange;
+  /** Held by the raised load. Not heat. */
+  readonly storedJ: DutyRange;
+  /** Going into the raised load, before any loss. Not heat. */
+  readonly loadW: DutyRange | null;
+  /** What the motor's shaft has to give: loadW and driveLossW together. */
+  readonly shaftW: DutyRange | null;
+  /** Turned to heat in the gears, ropes and sheaves. */
+  readonly driveLossW: DutyRange | null;
+  /** What these numbers don't count, such as the brake coil. */
+  readonly leftOut: readonly string[];
+  /** What is null here, and why. */
+  readonly notes: readonly string[];
+}
+export interface LiftDutyAnswer {
+  /** Whether the way up is clear, as checks.move says. */
+  readonly state: MoveAnswer["state"]; readonly move: MoveAnswer;
+  /** Null unless the way up is proven clear and the load goes up. reason says why. */
+  readonly duty: LiftDuty | null; readonly reason: string | null;
+}
 /** Read-only candidate for one free placed part; no delivery route or edit. */
 export interface PlacedPartFitSpec {
   readonly partId: string; readonly at: { readonly x: Measure; readonly y: Measure };

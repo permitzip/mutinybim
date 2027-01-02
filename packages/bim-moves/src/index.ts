@@ -66,6 +66,7 @@ export { proveMomentBalance, readMomentBalanceWitness, type MomentBalanceInput, 
 // Declared guided blind/shade section; no model inventory read.
 export { flexBlindFixture, flexShadeFixture, proveFlexPave, type FlexPaveInput, type FlexBox } from "./geometry/flex-pave";
 export { checkDeclaredFlexPaveWitness, type FlexPaveCheck } from "./geometry/flex-pave-witness";
+export { riseShare } from "./rise-share";
 export { checkPartPlacement, type PartPlacementSpec, type PartPlacementAnswer } from "./part-placement";
 
 // How hard each wheel of a placed vehicle presses: balance over declared ranges. No tire, strength or stability rating.

@@ -109,6 +109,9 @@ import { refuseExtraUnit } from "./length-option";
 import { dockLeveller } from "./kit-dock-leveller";
 import { wheelLoads } from "./kit-wheel-loads";
 export type { MeasureRange, PlaceRange, WheelLoadInfo, WheelLoadReport, WheelLoadSpec } from "./kit-wheel-loads";
+import { liftDuty } from "./kit-lift-duty";
+export type { LiftDutyAnswer, LiftDutySpec } from "./kit-lift-duty";
+export type { DutyRange, LiftDuty } from "@permitzip/bim-pack-structural";
 import { placedPartFit } from "./kit-placed-fit";
 export type { PlacedPartFitSpec } from "./kit-placed-fit";
 export type { PartPlacementAnswer } from "@permitzip/bim-moves";
@@ -2529,6 +2532,7 @@ export const checks = {
   trailerHitch,
   wheelLoads,
   move,
+  liftDuty,
   placedPartFit,
   /** Check a move (slide, turn/slew, steered vehicle, path) or standing position against live operational site-safety zones. */
   safetyZones: safetyZonesCheck,

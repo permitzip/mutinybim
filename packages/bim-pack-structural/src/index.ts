@@ -672,6 +672,8 @@ export { padAssemblySheetSpec, PAD_ASSEMBLY_SHEET, PAD_ASSEMBLY_SHEET_ID } from 
 export { padFootingAssemblyInputSchema, normalisePadInput, parseHssDesignation, type ColumnShape, type PadFootingAssemblyInput, type PadParsed } from "./pad-assembly-input";
 export { PAD_METHODS, ROD_TABLE, ROD_GRADES, rodStressArea, nutBearingArea, type PadMethod, type PadMethodId, type PadMethodRegistry, type MethodEvidence } from "./pad-assembly-basis";
 export { wallFooting, runWallFooting, wallFootingInputSchema, WALL_FOOTING_CALC, WALL_FOOTING_CALC_ID, WALL_FOOTING_EXAMPLE, type WallFootingInput, type WallFootingResult } from "./wall-footing";
+export { liftDuty, type DutyRange, type LiftDuty, type LiftLoad } from "./lift-duty";
+export { LIFT_DUTY_SHEET, LIFT_DUTY_SHEET_ID, liftDutySheetSpec } from "./lift-duty-sheet";
 export { SPREAD_FOOTING_SHEET, SPREAD_FOOTING_SHEET_ID, FOOTING_BLOCK_DEPENDENCY, spreadFootingSheetSpec } from "./footing-sheet";
 export { rcColumn, runRcColumn, rcColumnInputSchema, RC_COLUMN_CALC, RC_COLUMN_CALC_ID, RC_COLUMN_EXAMPLE, type RcColumnInput, type RcColumnResult, type InteractionPoint } from "./rc-column";
 export {
