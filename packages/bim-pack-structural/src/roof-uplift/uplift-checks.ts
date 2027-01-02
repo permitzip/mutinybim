@@ -118,7 +118,7 @@ class Worst {
   list = (): UpliftItem[] => [...this.by.values()];
 }
 
-interface Ctx { readonly elements: Elements; readonly units: UnitSystem; readonly read: RoofUpliftRead; readonly s: RoofUpliftSettings; /** One case's forces as one net, N, up positive. */ readonly net: (f: CaseForces) => number; /** `floorDepth`, of the lateral system the pairs are with. */ floor: ReadonlyMap<string, number>; readonly fw: number; readonly fd: number; readonly find: (f: UpliftFinding) => void; readonly deps: Set<string>; readonly open: string[]; readonly notes: string[] }
+interface Ctx { readonly elements: Elements; readonly units: UnitSystem; readonly read: RoofUpliftRead; readonly s: RoofUpliftSettings; /** One case's forces as one net, N, up positive. */ readonly net: (f: CaseForces) => number; readonly fw: number; readonly fd: number; readonly find: (f: UpliftFinding) => void; readonly deps: Set<string>; readonly open: string[]; readonly notes: string[] }
 type Solved = RoofUpliftRead["solved"][number];
 /** One wind, whole: an uplift case, with the lateral system's wind where it is paired with it. */
 interface Wind { readonly name: string; readonly solved: Solved; readonly lateral: { readonly caseId: string; readonly sense: "asStated" | "reversed"; readonly k: number } | null }
@@ -131,12 +131,10 @@ function readChecks(elements: Elements, read: RoofUpliftRead, units: UnitSystem)
   const f = s.basis === "asd" ? { w: 0.6, d: 0.6 } : { w: 1, d: 0.9 };
   const seen = new Set<string>();
   const ctx: Ctx = {
-    elements, units, read, s, fw: f.w, fd: f.d, deps, open, notes, floor: new Map(), net: (v) => f.w * v[W] + v[N] - f.d * v[D],
+    elements, units, read, s, fw: f.w, fd: f.d, deps, open, notes, net: (v) => f.w * v[W] + v[N] - f.d * v[D],
     find: (x) => { const k = `${x.code}|${x.message}`; if (!seen.has(k)) { seen.add(k); findings.push(x); } },
   };
   const { lateral, winds } = pairsOf(ctx);
-  if (lateral) ctx.floor = floorDepth(lateral);
-  if ([...ctx.floor.values()].some((v) => Math.abs(v) > LEAST_N)) notes.push("A story's shear acts at its deck, so the depth of the floor is added to the lateral system's overturning at the chords below it.");
   if (!s.bearing?.length) notes.push("Where a strap bears across a member's grain is checked only where its seat is stated (bearing), and none is.");
   const { chords, balance } = lateral ? overturning(ctx, lateral, winds) : { chords: [], balance: [] };
   const members = membersUp(ctx, chords), walls = wallsUp(ctx), seats = seatsUp(ctx);
@@ -202,31 +200,8 @@ function pairsOf(ctx: Ctx): { readonly lateral: LateralSystemRead | null; readon
 /* ---------- overturning with uplift ---------- */
 const along = (s: LateralSegment, p: Vec2) => ((p.x - s.a.x) * (s.b.x - s.a.x) + (p.y - s.a.y) * (s.b.y - s.a.y)) / (Math.hypot(s.b.x - s.a.x, s.b.y - s.a.y) || 1);
 type Lifted = Pick<LateralSystemRead["chords"][number], "from" | "caseId" | "vertical">;
-/**
- * What the depth of each floor adds at the chords below it, N, up positive in the wind as stated. A story's shear goes
- * in at its deck, over the top of the wall that takes it: the lateral system turns the wall about its base by its own
- * height, and this is the rest, shear by that gap over the same arm. It goes on down with the chord it lands on.
- */
-function floorDepth(lateral: LateralSystemRead): ReadonlyMap<string, number> {
-  const e = (lateral.settings.options.holdDownOffsetIn?.in ?? 0) * IN, out = new Map<string, number>(), seg = new Map(lateral.segments.map((x) => [x.id, x]));
-  for (const c of lateral.cases) for (const s of [...lateral.segments].filter((x) => x.counted).sort((a, b) => b.baseZ - a.baseZ)) {
-    const line = lateral.lines.find((l) => l.id === s.lineId), over = lateral.segments.filter((x) => x.counted && x.base.some((b) => b.on.kind === "diaphragm" && b.on.id === line?.diaphragmId)), arm = s.lengthMm - 2 * e;
-    const f = lateral.lineResults.find((x) => x.lineId === s.lineId && x.caseId === c.id)?.force ?? 0, v = lateral.demands.find((x) => x.segmentId === s.id && x.caseId === c.id)?.shear ?? 0;
-    const gap = over.length ? Math.max(0, Math.min(...over.map((x) => x.baseZ)) - s.topZ) : 0, at = (p: Vec2) => (line?.dir === "y" ? p.y : p.x), low = at(s.a) <= at(s.b);
-    for (const start of [true, false]) {
-      const from = `${s.id}:${start ? "start" : "end"}`, key = `${from}|${c.id}`, lifts = (f >= 0) === (start === low);
-      const all = (out.get(key) ?? 0) + (arm > 0 ? ((lifts ? v : -v) * gap) / arm : 0);
-      out.set(key, all);
-      const down = lateral.chords.find((x) => x.from === from && x.caseId === c.id && x.to.kind === "segment"), to = down?.to.kind === "segment" ? seg.get(down.to.id) : undefined;
-      if (!down || !to) continue;
-      const near = Math.hypot(to.a.x - down.at.x, to.a.y - down.at.y) <= Math.hypot(to.b.x - down.at.x, to.b.y - down.at.y), under = `${to.id}:${near ? "start" : "end"}|${c.id}`;
-      out.set(under, (out.get(under) ?? 0) + all);
-    }
-  }
-  return out;
-}
 /** The overturning's own part at a chord in one wind, N, up positive. */
-const couple = (ctx: Ctx, c: Lifted, w: Wind): number => (w.lateral ? (c.vertical.dead - c.vertical[w.lateral.sense] + (w.lateral.sense === "asStated" ? 1 : -1) * (ctx.floor.get(`${c.from}|${c.caseId}`) ?? 0)) * w.lateral.k : 0);
+const couple = (c: Lifted, w: Wind): number => (w.lateral ? (c.vertical.dead - c.vertical[w.lateral.sense]) * w.lateral.k : 0);
 
 function overturning(ctx: Ctx, lateral: LateralSystemRead, winds: readonly Wind[]): { readonly chords: ChordUplift[]; readonly balance: PairBalance[] } {
   const { s, read } = ctx, e = (lateral.settings.options.holdDownOffsetIn?.in ?? 0) * IN, chords: ChordUplift[] = [], paired = winds.filter((w) => w.lateral);
@@ -259,12 +234,12 @@ function overturning(ctx: Ctx, lateral: LateralSystemRead, winds: readonly Wind[
       for (const w of paired) {
         // Wind across this wall doesn't tip it: that uplift is its studs' alone, and the joints have it.
         const c = own.find((x) => x.caseId === w.lateral?.caseId);
-        if (!c || Math.abs(couple(ctx, c, w)) < LEAST_N) continue;
-        const o = couple(ctx, c, w), u = share.get(w.solved.name)?.[which === "start" ? 0 : 1] ?? 0;
+        if (!c || Math.abs(couple(c, w)) < LEAST_N) continue;
+        const o = couple(c, w), u = share.get(w.solved.name)?.[which === "start" ? 0 : 1] ?? 0;
         forces.push({ name: w.name, kind: "wind", overturning: o, uplift: u, net: o + u });
       }
       // Seismic stands on its own, with the lateral system's own dead load, and only at the same level.
-      if (level === s.basis) for (const id of new Set(own.filter((c) => /seismic/.test(c.caseId)).map((c) => c.caseId))) { const v = own.find((c) => c.caseId === id)?.vertical, more = ctx.floor.get(`${seg.id}:${which}|${id}`) ?? 0, t = v ? Math.max(0, more - v.asStated, -more - v.reversed) : 0; forces.push({ name: id, kind: "seismic", overturning: t, uplift: 0, net: t }); }
+      if (level === s.basis) for (const id of new Set(own.filter((c) => /seismic/.test(c.caseId)).map((c) => c.caseId))) { const v = own.find((c) => c.caseId === id)?.vertical, t = v ? Math.max(0, -v.asStated, -v.reversed) : 0; forces.push({ name: id, kind: "seismic", overturning: t, uplift: 0, net: t }); }
       const worst = forces.reduce<ChordUpliftForce | null>((a, b) => (!a || b.net > a.net ? b : a), null);
       if (!worst) continue;
       const hd = lateral.settings.wallTypes[seg.typeId]?.holdDown, holdDown = hd && level === s.basis ? { n: hd.lb * LB_N, source: hd.source } : null;
@@ -293,7 +268,7 @@ function pullsAt(ctx: Ctx, lateral: LateralSystemRead | null, w: Wind): Pull[] {
   const out = w.solved.result.edges.filter((e) => e.toKind === "foundation").map((e): Pull => ({ id: e.to, at: e.at, z: e.z, up: ctx.net(e.load) }));
   if (lateral && w.lateral) for (const c of lateral.chords) if (c.caseId === w.lateral.caseId && c.to.kind === "foundation") {
     const ids = c.to.id.split("/");
-    for (const id of ids) out.push({ id, at: c.at, z: c.z, up: couple(ctx, c, w) / ids.length });
+    for (const id of ids) out.push({ id, at: c.at, z: c.z, up: couple(c, w) / ids.length });
   }
   return out;
 }

@@ -34,6 +34,7 @@ your browser. The hosted app is at [app.mutinybim.com](https://app.mutinybim.com
   hardware, steel and foundation pieces, and what they don't tell a check
 - [Decisions: structural visual library](structural-decisions/visual-assets.md)
 - [Decisions: portal frames and narrow braced panels](structural-decisions/portal-frames.md)
+- [Decisions: whole-house framing](structural-decisions/house-framing.md)
 - [Decisions: wood splices and collar ties](structural-decisions/wood-splices-and-ties.md)
 - [Decisions: where the bracing tables stop](structural-decisions/bracing-limits.md)
 - [Decisions: wood connections](structural-decisions/wood-connections.md)
@@ -54,6 +55,7 @@ your browser. The hosted app is at [app.mutinybim.com](https://app.mutinybim.com
 - [Decisions: wood pieces and their issue](structural-decisions/wood-pieces.md)
 - [Checking the wood calculations](WOOD-VERIFICATION.md): what each was compared with, and what is still to compare
 - [Decisions: checking the wood calculations](structural-decisions/wood-verification.md)
+- [Decisions: the stiffness of a shear wall line](structural-decisions/line-rigidity.md)
 - [Decisions: services through wood framing](structural-decisions/services-in-framing.md)
 - [Writing an add-on](ADD-ON-CONTRACT.md) and [your first add-on](YOUR-FIRST-ADD-ON.md)
 - [Compatibility](COMPATIBILITY.md): what is public in the script kit and the sync protocol, and how a change to it is announced
