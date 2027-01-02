@@ -19,8 +19,51 @@ export const EDIT_ACCESS_ATTRIBUTE = "data-mutiny-edit-access";
  * welcome. Otherwise undefined: the local demo's usual open access, where anyone on this computer edits.
  */
 export function syncPrincipal(requestUrl: string | undefined): ConnectionPrincipal | undefined {
-  const access = new URL(requestUrl ?? "/", "http://local").searchParams.get(ACCESS_PARAM);
-  return access === VIEW_ONLY ? { actorId: "*", canWrite: false, reportWriteAccess: true } : undefined;
+  return isViewOnlyAddress(requestUrl) ? { actorId: "*", canWrite: false, reportWriteAccess: true } : undefined;
+}
+
+/** Whether a request address (a `/sync` socket or an HTTP route) carries `access=view`. */
+export function isViewOnlyAddress(address: string | URL | undefined): boolean {
+  return new URL(address ?? "/", "http://local").searchParams.get(ACCESS_PARAM) === VIEW_ONLY;
+}
+
+/** What a view-only session is told when it asks the local server to change something. */
+export const VIEW_ONLY_REFUSAL = "This session can only view the model, so the local server won't change anything for it. Open the editor without access=view to edit.";
+
+/**
+ * Routes a view-only session may still call with POST, because they only read: a drawing set's history and status,
+ * and the built-in thermal estimate, which reads the model and keeps nothing.
+ */
+const READ_ONLY_POSTS: ReadonlySet<string> = new Set(["/api/local/drawing-sets/history", "/api/local/drawing-sets/status", "/api/thermal/run"]);
+
+/**
+ * Routes whose JSON body names what they do, and the actions that only read. The route reads the action, then asks
+ * `viewSessionActionRefusal`; until then the top check lets these through.
+ */
+const READS_BY_ACTION: ReadonlyMap<string, readonly string[]> = new Map([
+  ["/api/dev/merges", ["list"]],
+  ["/api/thermal/room-study", ["status"]],
+]);
+
+/**
+ * The HTTP check for a view-only session (`access=view` on the request): why the local server refuses this request, or
+ * null to serve it. Reads (GET, HEAD, OPTIONS, and the few POST routes that only read) are served. Sign-in and sign-out
+ * are served, as they change no model. Every other request is refused, so a route added later is refused until it is
+ * listed here as a read. Without `access=view`, nothing changes: anyone on this computer edits the local demo.
+ */
+export function viewSessionRefusal(method: string | undefined, url: URL): string | null {
+  if (!isViewOnlyAddress(url)) return null;
+  if (method === "GET" || method === "HEAD" || method === "OPTIONS") return null;
+  if (url.pathname.startsWith("/auth/native/")) return null;
+  if (method === "POST" && (READ_ONLY_POSTS.has(url.pathname) || READS_BY_ACTION.has(url.pathname))) return null;
+  return VIEW_ONLY_REFUSAL;
+}
+
+/** For a route in READS_BY_ACTION: why a view-only session may not do `action` (unread or unknown too), or null. */
+export function viewSessionActionRefusal(url: URL, action: unknown): string | null {
+  if (!isViewOnlyAddress(url)) return null;
+  const reads = READS_BY_ACTION.get(url.pathname) ?? [];
+  return typeof action === "string" && reads.includes(action) ? null : VIEW_ONLY_REFUSAL;
 }
 
 /** The editor page of `modelId` (a disposable Showcase, normally) opened as a viewer. */

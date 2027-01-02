@@ -35,13 +35,14 @@ import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { WebSocketServer } from "ws";
+import { z } from "zod";
 import { asRevision, branchModelId, buildSheetScene, buildSheetSceneFor, definitionTypes, demoSheetDefinition, documentIndex, elementValues, exampleRooftopUnit, executeCommand, isBranchId, parseBranchModelId, PICTURE_LIMITS, starterModel, type Command, type DrawingItem, type ModelState, type RunSegment } from "@permitzip/bim-kernel";
 import { ROOT_LINEAGE_ID } from "@permitzip/bim-kernel/lineages";
 import { missingAddOnsPolicy } from "@permitzip/bim-kernel/packs";
 import { createDemoModel, createPlacedDemoModel } from "@permitzip/bim-pack-mechanical/seed";
 import { captureSnapshot, issueFromSnapshot, renderSheetPdf } from "@permitzip/bim-sheets";
 import { eachInTurn, InMemoryBranchHost, kernelScheduleEvaluator, presenceSender, requireInstalledAddOns, type SyncHub } from "@permitzip/bim-sync";
-import { syncPrincipal } from "./screen-session";
+import { syncPrincipal, viewSessionActionRefusal, viewSessionRefusal } from "./screen-session";
 import { readRequestBody } from "./request-body";
 import { LocalMerges, handleLocalBranchMergeRequest, proposeLocalBranch } from "./local-merges";
 import { seedShowcaseCopies } from "./showcase-copies";
@@ -375,10 +376,17 @@ async function serveFirmPictures(req: IncomingMessage, res: ServerResponse, url:
   return json(result.status, result.body);
 }
 
+/** Only what the view-only check reads of a merge or room study request: the action it names. */
+const mergeAction = z.looseObject({ request: z.looseObject({ action: z.string() }) });
+const studyAction = z.looseObject({ action: z.string() });
+
 type LinkedModelsHandler = ReturnType<import("./linked-models").LocalLinkedModels["handler"]>;
 
 async function handle(req: IncomingMessage, res: ServerResponse, clientJs: () => Promise<string>, css: string, firmParts: LocalFirmParts | null, drawingSets: ReturnType<typeof localDrawingSets> | null, linkedModels: LinkedModelsHandler | null, proposeChanges: LinkedModelsHandler | null) {
   const url = new URL(req.url ?? "/", `http://${req.headers.host ?? "localhost"}`);
+  // `access=view` (#3500): a view-only session reads, and every route refuses its changes, as the hub does on /sync.
+  const viewRefusal = viewSessionRefusal(req.method, url);
+  if (viewRefusal) return send(res, 403, "application/json", JSON.stringify({ error: viewRefusal }));
   if (url.pathname === "/api/part-preview") {
     res.setHeader("cache-control", "no-store");
     res.setHeader("content-type", "application/json");
@@ -427,7 +435,11 @@ async function handle(req: IncomingMessage, res: ServerResponse, clientJs: () =>
     if (bytes === "too large") return answer(413, { error: "The proposal exceeds the local review limit." });
     if (bytes === "invalid") return answer(400, { error: "Could not read the merge request." });
     try {
-      return answer(200, localMerges.handle(JSON.parse(bytes.toString("utf8"))));
+      const request: unknown = JSON.parse(bytes.toString("utf8"));
+      // A view-only session may list merges, nothing else (#3500). The full request is checked in localMerges.
+      const refusal = viewSessionActionRefusal(url, mergeAction.safeParse(request).data?.request.action);
+      if (refusal) return answer(403, { error: refusal });
+      return answer(200, localMerges.handle(request));
     } catch (err) {
       return answer(400, { error: err instanceof Error ? err.message.slice(0, 350) : "Could not review this merge." });
     }
@@ -521,6 +533,9 @@ async function handle(req: IncomingMessage, res: ServerResponse, clientJs: () =>
     if (!copyId || !Buffer.isBuffer(bytes)) return reply(400,{error:"Check the model and study request."});
     let data: unknown;
     try { data = JSON.parse(bytes.toString("utf8")); } catch { return reply(400,{error:"Check the study request."}); }
+    // A view-only session may ask how a study is going, nothing else (#3500). The study checks the rest.
+    const studyRefusal = viewSessionActionRefusal(url, studyAction.safeParse(data).data?.action);
+    if (studyRefusal) return reply(403,{error:studyRefusal});
     const current = async () => (await models.open(copyId))?.sequencer.head();
     const answer = await roomStudy.dispatch({owner:"local",copyId,current},data,req.headers["x-mutiny-room-operator"]);
     return reply(answer.code,answer.body);

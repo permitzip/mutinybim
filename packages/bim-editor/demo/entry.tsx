@@ -26,6 +26,7 @@ import { createDemoLinkedModels } from './local-linked-models'
 import { createDemoProposals } from './local-proposals'
 import { createDemoReferenceFiles, createDemoReferenceUnderlays } from './quantity-reference'
 import { registerOptInAddOns } from './opt-in-addons'
+import { markViewOnlyRequests } from './view-only-requests'
 
 registerOptInAddOns()
 paintPatternsBesidePage()
@@ -33,6 +34,8 @@ paintPatternsBesidePage()
 const callback = readNativeCallback()
 const userName = new URLSearchParams(location.search).get('name') ?? 'You'
 const viewOnly = new URLSearchParams(location.search).get('access') === 'view'
+// Its HTTP requests say so too, so the local server's routes refuse its changes as well (#3500).
+if (viewOnly) markViewOnlyRequests(window)
 
 function isDemoConfig(value: unknown): value is DemoConfig {
   if (typeof value !== 'object' || value === null || !('authority' in value)) return false

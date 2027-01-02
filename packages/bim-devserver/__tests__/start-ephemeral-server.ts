@@ -2,8 +2,8 @@ import { spawn } from 'node:child_process'
 import { once } from 'node:events'
 import path from 'node:path'
 
-/** The real demo server, bundled as `npm run demo` starts it, on a port the computer picks. */
-export async function startEphemeralServer(model: string) {
+/** The real demo server, bundled as `npm run demo` starts it, on a port the computer picks. `env` adds to its settings. */
+export async function startEphemeralServer(model: string, env: Readonly<Record<string, string>> = {}) {
   const child = spawn(process.execPath, ['packages/bim-devserver/scripts/start.mjs'], {
     cwd: path.resolve(__dirname, '../../..'),
     env: {
@@ -13,6 +13,7 @@ export async function startEphemeralServer(model: string) {
       BIM_DEV_EDITOR: 'lazy',
       BIM_DEV_MODEL: model,
       BIM_DEV_PORT: '0',
+      ...env,
     },
     stdio: ['ignore', 'pipe', 'pipe'],
   })
