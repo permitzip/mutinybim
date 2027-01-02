@@ -12,11 +12,13 @@ import {
   elementsOfKind,
   isFloorAreaSlab,
   isLiveElement,
+  notingReads,
   outlineAreaMm2,
   plainElements,
   pointInOutline,
   polygonBounds,
   previewRoomFromWalls,
+  readingKinds,
   recordSlots,
   resolveElementMaterial,
   roomBody,
@@ -226,6 +228,8 @@ export function oncePer<K extends object, T>(work: (key: K) => T): (key: K) => T
   };
 }
 
+/** The model behind a view that notes what is read. Any other model is its own. */
+const behind = (elements: Elements): Elements => readingKinds(elements, []);
 /** The records a preview of an edit held when it was first read here. */
 const firstRead = new WeakMap<Elements, readonly BimElement[]>();
 const areSame = (a: readonly BimElement[] | undefined, b: readonly BimElement[]): boolean => a?.length === b.length && a.every((record, i) => record === b[i]);
@@ -238,10 +242,10 @@ const areSame = (a: readonly BimElement[] | undefined, b: readonly BimElement[])
 export function oncePerRevision<T>(id: string, work: (model: Pick<ModelState, "elements">) => T): (model: Pick<ModelState, "elements">) => T {
   return (model) => {
     const { elements } = model, known = activePackSet().memo(id, () => new WeakMap<Elements, { readonly value: T; readonly records: readonly BimElement[] }>());
-    const records = recordSlots(elements) ? [] : elementValues(elements), held = known.get(elements);
+    const from = behind(elements), records = recordSlots(from) ? [] : elementValues(from), held = known.get(elements);
     if (held && areSame(held.records, records)) return held.value;
-    const first = firstRead.get(elements) ?? records;
-    firstRead.set(elements, first);
+    const first = firstRead.get(from) ?? records;
+    firstRead.set(from, first);
     const value = work(areSame(first, records) ? model : { elements: plainElements(elements) });
     known.set(elements, { value, records });
     return value;
@@ -1180,7 +1184,7 @@ function topOfDamaged(elements: Elements, slab: Slab): DamagedTop {
  * out as a roof deck: its real shape isn't known, so the caller names it.
  * Worked out once per revision: a site plan and every vehicle path ask for the same sort, and each slab in it traces the walls around it.
  */
-export const buildingSlabs = oncePerRevision("civil.buildingSlabs", ({ elements }): BuildingSlabs => {
+export const buildingSlabs = oncePerRevision("civil.sortedSlabs", ({ elements }): BuildingSlabs => {
   const slabs: Floor[] = [];
   const shapeless: Slab[] = [];
   for (const slab of elementsOfKind(elements, "slab")) {
@@ -1211,13 +1215,16 @@ export const buildingSlabs = oncePerRevision("civil.buildingSlabs", ({ elements 
 
 /**
  * A copy of the elements to look for roofs in. The kernel keeps the faces it found for a record, whatever add-ons were active then, and
- * uses those it found last again while the slabs and roofs are the same. So the copy has one deleted slab more, its own for each set of
- * add-ons. Then an earlier read of the model never decides what is found here, and this never decides what the next one finds.
+ * uses those it found last again while the slabs and roofs are the same. So each copy has a deleted slab of its own. Then an earlier
+ * read of the model never decides what is found here, and this never decides what the next one finds.
  */
 function setApart(elements: Elements): Elements {
-  const mark = activePackSet().memo("civil.setApart", () => ({ id: asElementId("civil.set_apart"), version: 1, authoredRev: {}, kind: "slab", levelId: "", outline: [], thickness: 0, deleted: true }));
+  // A view that notes what is read has to see what is read here too, so look through a view of it.
+  if (behind(elements) !== elements) return notingReads(elements).elements;
+  let id = "civil.set_apart";
+  while (elements[id]) id += "_";
   // A draft costs nothing, but one of a preview would change how the next edit is stored.
-  return Object.assign(recordSlots(elements) ? draftElements(elements) : plainElements(elements), { [mark.id]: mark });
+  return Object.assign(recordSlots(elements) ? draftElements(elements) : plainElements(elements), { [id]: { id: asElementId(id), version: 1, authoredRev: {}, kind: "slab", levelId: "", outline: [], thickness: 0, deleted: true } });
 }
 
 function sortSlabs(elements: Elements, slabs: readonly Floor[], shapeless: readonly Slab[]): BuildingSlabs {

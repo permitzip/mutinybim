@@ -4,7 +4,7 @@
  * A slab whose stored outline lost a corner is never sound. The site calculation gives what it gave before and names
  * the slab, so nothing passes. No truck path passes either, and it keeps the conflicts it had. The model is synthetic.
  */
-import { DEFAULT_SETTINGS, MEASURE_RULE_POINT, SURFACE_FACE_POINT, asElementId, commandSchema, draftElements, executeCommand, fieldProviderRegistry, slabClassMeasureRule, surfaceFaceKinds, withUpgradePolicy, type Command, type ElementId, type ModelState, type Primitive, type Revision, type Slab, type Vec2, type ViewElement } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, MEASURE_RULE_POINT, SURFACE_FACE_POINT, asElementId, commandSchema, draftElements, executeCommand, fieldProviderRegistry, notingReads, slabClassMeasureRule, surfaceFaceKinds, withUpgradePolicy, type Command, type ElementId, type ModelState, type Primitive, type Revision, type Slab, type Vec2, type ViewElement } from "@permitzip/bim-kernel";
 import { openSchedule } from "@permitzip/bim-kernel/schedules";
 import { PackSet, contribute, definePack, runPackCalc, runPackLint, withPackSet } from "@permitzip/bim-pack";
 import { CIVIL_PACK, CIVIL_SITE_GRAPHICS_ROW, CIVIL_SITE_STATISTICS_TEMPLATE, CREATE_FEATURE_LINE, SITE_LAYOUT_CLASS, SITE_LAYOUT_PARAM, evaluateCivilSiteStatisticsForm, evaluateSiteStatistics, solveVehicleSweptPath, DESIGN_VEHICLES } from "../src";
@@ -2421,6 +2421,39 @@ it.each([["on its own", 0], ["in another version", 1]] as const)("keeps no roof 
   const model = { ...plan, elements: elements() };
   read(model, before);
   expect(read(model, after)).toEqual([441.3, true, ["CLEAR"]]);
+});
+
+/** A lot where FAR fails only if the deck counts: it is over a basement in use, and under what `above` adds. */
+const underRoof = (...above: Command[]): ModelState => {
+  const P = SITE_LAYOUT_PARAM;
+  return withBounds(build({ type: "create_level", levelId: "B", name: "Basement", elevationMm: -4_000 }, slab("floor", [0, 0], [10_000, 5_000], { levelId: "B" }), slab("deck", [0, 0], [10_000, 5_000]),
+    { type: "create_space", spaces: [{ spaceId: "sp", number: "S", name: "S", levelId: "B", outline: box([100, 100], [9_500, 4_500]) }] } as Command, ...above,
+    { type: "set_element_values", elementIds: ["lot"], values: { [P.maxFar]: 0.5, [P.maxImperviousPct]: 90, [P.minOpenSpacePct]: 0, [P.parkingRatioPer1000Sf]: 0, [P.requiredLoadingSpaces]: 0 } }), "lot", box([-1_000, -3_000], [11_000, 9_000]));
+};
+const floorArea = (model: ModelState, set = SET) => withPackSet(set, () => { const s = evaluateSiteStatistics(model); return [s.totalGfaSqFt, s.passFar]; });
+
+it.each(["roof", "civil.set_apart"])("counts a deck under a slab with the id %s", (id) => {
+  expect(floorArea(underRoof(slab(id, [0, 0], [10_000, 5_000], { levelId: "L2", offsetMm: 3_500 })))).toEqual([1_076.4, false]);
+});
+
+it("finds a roof from an add-on again when another record gives it a new shape", () => {
+  const shapeOfSpace = (elements: ModelState["elements"]) => { const { sp } = elements; return sp?.kind === "space" && "outline" in sp.bounds && sp.bounds.outline.length > 2 ? box([0, 0], [10_000, 5_000]) : null; };
+  const set = PackSet.create([CIVIL_PACK, definePack({ id: "fixture", name: "Test", version: "1.0.0", kernel: "^1.8.0" }, [
+    contribute(SURFACE_FACE_POINT, [{ kind: "fixture.canopy", label: "Canopy", role: "roof", footprint: (_, elements) => shapeOfSpace(elements), faceAt: () => ({ top: 7_500, underside: 7_350 }) }])])]);
+  const plan = underRoof(), repaired = { ...plan, elements: Object.assign({ ...plan.elements }, { canopy: { id: "canopy", kind: "fixture.canopy", version: 1, authoredRev: {} } }) };
+  const damaged = withBounds(repaired, "sp", box([100, 100], [9_500, 4_500]).slice(0, 2));
+  floorArea(damaged, set);
+  expect(floorArea(repaired, set)).toEqual([1_076.4, false]);
+});
+
+it("reads a preview again through a view that notes what is read", () => {
+  const plan = underRoof(slab("roof", [0, 0], [10_000, 5_000], { levelId: "L2", offsetMm: 3_500 })), { roof, deck, ...rest } = plan.elements;
+  if (!roof || !deck) throw new Error("no deck");
+  const source = draftElements(rest), { elements, reads } = notingReads(source), view = { ...plan, elements };
+  expect(floorArea(view)).toEqual([538.2, true]);
+  expect(reads().all).toBe(false);
+  Object.assign(source, { deck, roof });
+  expect(floorArea(view)).toEqual([1_076.4, false]);
 });
 
 it("counts two easements that were stored with one id", () => {
