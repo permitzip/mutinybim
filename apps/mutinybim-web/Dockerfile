@@ -20,6 +20,8 @@ COPY package.json package-lock.json ./
 COPY packages ./packages
 COPY public ./public
 COPY tools ./tools
+# What npm run web:migrate and the other web: commands start with.
+COPY scripts/web.mjs ./scripts/web.mjs
 COPY apps/mutinybim-web ./apps/mutinybim-web
 
 # The editor is bundled with esbuild and run with tsx, both build-time packages of the workspace.

@@ -98,6 +98,7 @@ import type { HostedScripts } from "./script-sandbox";
 import { isColorScheme, isMainReviewMarker, openDb, type Db, type ModelAccess, type ModelRow, type UserRow } from "./db";
 import { withoutInternalNotesOnWire } from "./internal-note-wire";
 import { NotePublication } from "./note-publication";
+import { openPostgresStore } from "./db-postgres";
 import { openSupabaseStore } from "./db-supabase";
 import { createThermalWorkerFetch } from "./thermal-fetch";
 import { messagesNamed, startRequest } from "./loop-delay";
@@ -478,7 +479,9 @@ export function createApp(config: WebConfig, options: AppOptions<WebModels> = {}
   // Embedders can supply a WebConfig directly without going through readConfig.
   if (config.scripts?.mode === "local") config = { ...config, host: localScriptHost(config.host, config.origin) };
   installFirstPartyAddOns();
-  const db: Db = options.records !== undefined ? options.records(config) : config.supabase?.secretKey
+  const db: Db = options.records !== undefined ? options.records(config) : config.database
+    ? openPostgresStore(config.database)
+    : config.supabase?.secretKey
     ? openSupabaseStore({ url: config.supabase.url, secretKey: config.supabase.secretKey, ...(options.fetchImpl ? { fetchImpl: options.fetchImpl } : {}) })
     : openDb(path.join(config.dataDir, "accounts.sqlite"));
   let storage: WebStorage | undefined;

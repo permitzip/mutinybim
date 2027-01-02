@@ -1,6 +1,7 @@
 /**
  * Supabase / Postgres metadata store implementing `WebStore` over PostgREST
- * and the atomic RPCs defined in `db/migrations/`.
+ * and the atomic RPCs defined in `db/migrations/`. `db-postgres.ts` runs the
+ * same store on a direct connection to any Postgres.
  *
  * Uses built-in fetch with zero extra dependencies, keeping the open-source
  * app self-contained while letting hosted deployments store accounts, sessions,
@@ -98,9 +99,15 @@ export function jsonForPostgres(value: unknown): string {
   });
 }
 
-export type WebRest = ReturnType<typeof webRest>;
+/** One PostgREST request. `db-postgres.ts` answers the same requests with SQL. */
+export type RestRequest = (pathAndQuery: string, init?: {
+  readonly method?: "GET" | "POST" | "PATCH" | "DELETE" | "HEAD";
+  readonly body?: unknown;
+  readonly prefer?: string;
+}) => Promise<{ readonly data: unknown; readonly contentRange: string | null }>;
+export type WebRest = ReturnType<typeof restOver>;
 
-async function selectData(request: WebRest["request"], table: string, params: Record<string, string>): Promise<unknown> {
+async function selectData(request: RestRequest, table: string, params: Record<string, string>): Promise<unknown> {
   const query = new URLSearchParams(params).toString();
   const { data } = await request(`/rest/v1/${table}${query ? `?${query}` : ""}`);
   return data;
@@ -110,14 +117,7 @@ export function webRest(options: SupabaseStoreOptions) {
   const baseUrl = options.url.replace(/\/$/, "");
   const fetchImpl = options.fetchImpl ?? fetch;
 
-  async function request(
-    pathAndQuery: string,
-    init: {
-      readonly method?: "GET" | "POST" | "PATCH" | "DELETE" | "HEAD";
-      readonly body?: unknown;
-      readonly prefer?: string;
-    } = {},
-  ): Promise<{ readonly data: unknown; readonly contentRange: string | null }> {
+  const request: RestRequest = async (pathAndQuery, init = {}) => {
     const headers: Record<string, string> = {
       apikey: options.secretKey,
       authorization: `Bearer ${options.secretKey}`,
@@ -146,8 +146,13 @@ export function webRest(options: SupabaseStoreOptions) {
       }
     }
     return { data, contentRange: response.headers.get("content-range") };
-  }
+  };
 
+  return restOver(request);
+}
+
+/** The reads and calls a store makes, over whatever answers its requests. */
+export function restOver(request: RestRequest) {
   async function selectRows(table: string, params: Record<string, string>): Promise<readonly unknown[]> {
     const data = await selectData(request, table, params);
     return isReadonlyArray(data) ? data : [];
@@ -192,7 +197,11 @@ function forkArgs(pin: ForkPin) {
 }
 
 export function openSupabaseStore(options: SupabaseStoreOptions): WebStore {
-  const { request, selectRows, selectOne, countRows, rpc } = webRest(options);
+  return hostedStore(webRest(options));
+}
+
+/** The store on the schema in `db/migrations/`, whichever way its requests reach Postgres. */
+export function hostedStore({ request, selectRows, selectOne, countRows, rpc }: WebRest): WebStore {
   const userById = async (id: string) => toUser(await selectOne("users", { select: "*", id: eq(id) }));
 
   // Earlier installations can still list their models before the optional fork and review RPCs are installed.

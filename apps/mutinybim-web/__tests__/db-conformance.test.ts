@@ -5,7 +5,9 @@ import { tmpdir } from "node:os";
 import path from "node:path";
 import { openDb, type WebStore } from "../src/db";
 import { runWebStoreConformance } from "../src/db-conformance";
+import { migratePostgres, openPostgresStore } from "../src/db-postgres";
 import { openSupabaseStore } from "../src/db-supabase";
+import { inNewDatabase, withPostgres } from "./postgres-database";
 
 /** Every operation the store offers, its groups included, and the ones a run called. */
 function watched<T extends object>(target: T, called: Set<string>, all: Set<string>, prefix = ""): T {
@@ -32,6 +34,11 @@ async function passesAndCallsAll(open: () => WebStore): Promise<void> {
 }
 
 test("the SQLite store passes every check, and the checks call every operation", () => inFolder(file => passesAndCallsAll(() => openDb(file))));
+
+withPostgres("the Postgres store passes every check, and the checks call every operation", () => inNewDatabase(async database => {
+  await migratePostgres(database);
+  await passesAndCallsAll(() => openPostgresStore(database));
+}), 120_000);
 
 // Opt in with a migrated disposable PostgREST stack, as in team-access.test.ts.
 const supabaseUrl = process.env.MUTINYBIM_TEST_TEAM_SUPABASE_URL;

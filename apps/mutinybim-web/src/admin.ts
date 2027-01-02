@@ -14,16 +14,31 @@
  * confirms that account's current address, so invitations to it can be
  * accepted. Run it only once you know the person controls the inbox. It's the
  * way to confirm an address on a server with no email and no sign-in provider.
+ *
+ *   npm run web:migrate
+ *
+ * sets up or updates the database in MUTINYBIM_WEB_DATABASE_URL. Run it before
+ * the first start and before each new version.
  */
 import path from "node:path";
 import { readConfig } from "./config";
 import { openDb } from "./db";
 import { issuePasswordReset, RESET_LINK_HOURS } from "./secrets";
 
-const USAGE = "Usage: npm run web:reset-password -- person@example.com\n       npm run web:confirm-email -- person@example.com";
+const USAGE = "Usage: npm run web:reset-password -- person@example.com\n       npm run web:confirm-email -- person@example.com\n       npm run web:migrate";
 
 async function main(argv: readonly string[]): Promise<number> {
   const [command, email] = argv;
+  if (command === "migrate") {
+    const { database } = readConfig();
+    if (!database) {
+      console.error("Set MUTINYBIM_WEB_DATABASE_URL first. SQLite needs no migration.");
+      return 2;
+    }
+    const files = await (await import("./db-postgres")).migratePostgres(database);
+    console.log(files.length ? `Applied ${files.length} migrations:\n${files.join("\n")}` : "The database is already up to date.");
+    return 0;
+  }
   if ((command !== "reset-password" && command !== "confirm-email") || !email) {
     console.error(USAGE);
     return 2;
@@ -31,13 +46,15 @@ async function main(argv: readonly string[]): Promise<number> {
   const config = readConfig();
   // Local invitation confirmation only needs SQLite. Avoid loading the hosted
   // adapter and its model dependencies on every operator command.
-  const db = config.supabase?.secretKey
+  const db = config.database
+    ? (await import("./db-postgres")).openPostgresStore(config.database)
+    : config.supabase?.secretKey
     ? (await import("./db-supabase")).openSupabaseStore({ url: config.supabase.url, secretKey: config.supabase.secretKey })
     : openDb(path.join(config.dataDir, "accounts.sqlite"));
   try {
     const user = await db.userByEmail(email.trim().toLowerCase());
     if (!user) {
-      console.error(`No account uses ${email} in ${config.supabase?.secretKey ? "Supabase" : config.dataDir}. Check the address and configuration.`);
+      console.error(`No account uses ${email} in ${config.database ? "the Postgres database" : config.supabase?.secretKey ? "Supabase" : config.dataDir}. Check the address and configuration.`);
       return 1;
     }
     if (command === "confirm-email") {

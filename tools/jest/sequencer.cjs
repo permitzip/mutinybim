@@ -13,6 +13,9 @@ const LONG = 20;
 // About how long the Showcase takes to build on CI. Every test file that needs it waits for the first one to build it (shared-showcase.js).
 const SHOWCASE_BUILD = 100;
 
+// The suites that use the services ci.yml starts on shard 1.
+const NEEDS_SERVICES = new Set(["model-files", "db-conformance", "db-postgres"].map((name) => `apps/mutinybim-web/__tests__/${name}.test.ts`));
+
 const relative = (test) => path.relative(test.context.config.rootDir, test.path).split(path.sep).join("/");
 const seconds = (test) => DURATIONS[relative(test)] ?? UNMEASURED;
 const byPath = (a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0);
@@ -64,8 +67,8 @@ module.exports = class TestSequencer extends JestSequencer {
       const split = suite.path === "tools/jest/__tests__/parts.test.js" || partOf(suite.path);
       const spread = split && splitJobs.size < shardCount;
       let least = 0;
-      // Only shard 1 starts RustFS. Charge it for this suite when balancing the rest.
-      if (suite.path !== "apps/mutinybim-web/__tests__/model-files.test.ts") {
+      // Only shard 1 starts RustFS and Postgres. Charge it for their suites when balancing the rest.
+      if (!NEEDS_SERVICES.has(suite.path)) {
         while (spread && splitJobs.has(least)) least++;
         for (let i = least + 1; i < shardCount; i++) {
           if (spread && splitJobs.has(i)) continue;
