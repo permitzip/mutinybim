@@ -23,6 +23,7 @@
 //   7. Zero live-page overlays — debug click markers annotate only the trace
 //      screenshot copy/metadata, never mutating the live page DOM.
 
+import { systemChromiumPaths } from "./chromium-paths";
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { existsSync, mkdtempSync } from "node:fs";
@@ -420,28 +421,6 @@ export class WebSocketCdpTransport implements CdpTransport {
 // 2. Chromium Binary Discovery
 // ---------------------------------------------------------------------------
 
-const DEFAULT_CHROMIUM_PATHS_DARWIN: readonly string[] = Object.freeze([
-  "/Applications/Google Chrome.app/Contents/MacOS/Google Chrome",
-  "/Applications/Chromium.app/Contents/MacOS/Chromium",
-  "/Applications/Google Chrome Canary.app/Contents/MacOS/Google Chrome Canary",
-  "/Applications/Brave Browser.app/Contents/MacOS/Brave Browser",
-  "/Applications/Microsoft Edge.app/Contents/MacOS/Microsoft Edge",
-]);
-
-const DEFAULT_CHROMIUM_PATHS_LINUX: readonly string[] = Object.freeze([
-  "/usr/bin/google-chrome",
-  "/usr/bin/google-chrome-stable",
-  "/usr/bin/chromium",
-  "/usr/bin/chromium-browser",
-  "/snap/bin/chromium",
-  "/usr/local/bin/chromium",
-]);
-
-const DEFAULT_CHROMIUM_PATHS_WIN32: readonly string[] = Object.freeze([
-  "C:\\Program Files\\Google\\Chrome\\Application\\chrome.exe",
-  "C:\\Program Files (x86)\\Google\\Chrome\\Application\\chrome.exe",
-]);
-
 /**
  * Discovers an installed Chromium / Google Chrome executable without invoking
  * shell lookups or touching any signed-in browser profile.
@@ -471,14 +450,7 @@ export function resolveChromiumBinaryPath(
     }
   }
 
-  const platformCandidates =
-    platform === "darwin"
-      ? DEFAULT_CHROMIUM_PATHS_DARWIN
-      : platform === "win32"
-        ? DEFAULT_CHROMIUM_PATHS_WIN32
-        : DEFAULT_CHROMIUM_PATHS_LINUX;
-
-  for (const candidate of platformCandidates) {
+  for (const candidate of systemChromiumPaths(platform)) {
     if (fileExists(candidate)) {
       return candidate;
     }
