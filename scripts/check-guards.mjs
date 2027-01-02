@@ -50,6 +50,7 @@ const guards = [
   "packages/bim-sync/__tests__/protocol-shape.test.ts",
   "services/bim-authority/__tests__/image-packages.test.ts",
   "services/bim-authority/src/__tests__/s10-kept-state-wired.test.ts",
+  "tools/ui/__tests__/source-rules.test.ts",
 ];
 
 /** Tests that read files already in the repo and load no product code. Helpers in __tests__ are followed. */

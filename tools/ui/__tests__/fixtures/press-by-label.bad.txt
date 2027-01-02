@@ -1,0 +1,28 @@
+// SPDX-License-Identifier: Apache-2.0
+//
+// A deliberately bad helper for the no-press-by-label check (#3514). It is a .txt file so that tsc, eslint and jest
+// never build or load it; source-rules.test.ts scans it and expects the rule to flag exactly the lines marked BAD.
+// Never copy this into tools/ui.
+
+interface Control { readonly name: string; readonly role: string; click(): Promise<void> }
+
+const GET_PAST = ["OK", "Confirm", "Continue", "Apply"];
+
+export async function getPastDialog(controls: readonly Control[]): Promise<boolean> {
+  const target = controls.find((control) => /^(ok|confirm|continue|apply)$/i.test(control.name)); // BAD
+  if (!target) return false;
+  await target.click();
+  return true;
+}
+
+export async function acceptLicence(controls: readonly Control[]): Promise<void> {
+  for (const control of controls) {
+    if (control.role === "button" && control.name === "I agree") await control.click(); // BAD
+  }
+}
+
+export async function pressByWordList(controls: readonly Control[]): Promise<void> {
+  // Not caught: the word list lives on another line. A text pattern sees one line at a time.
+  const target = controls.find((control) => GET_PAST.includes(control.name));
+  await target?.click();
+}
