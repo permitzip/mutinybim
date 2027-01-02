@@ -27,6 +27,7 @@ function inputFrom(s: WorkflowServices) {
     ...(s.setLightingPreset ? { setLightingPreset: s.setLightingPreset } : {}),
     ...(s.lightingPreset ? { lightingPreset: s.lightingPreset } : {}),
     ...(s.subscribeHover ? { subscribeHover: s.subscribeHover } : {}),
+    ...(s.subscribePlacement ? { subscribePlacement: s.subscribePlacement } : {}),
     ...(s.setClickHandler ? { setClickHandler: s.setClickHandler } : {}),
     framePlan: s.framePlan,
     levelId: s.levelId,

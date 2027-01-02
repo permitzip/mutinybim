@@ -2,8 +2,8 @@
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Cable, Square, X } from 'lucide-react'
-import { elementsOfKind, type ModelState } from '@permitzip/bim-kernel'
-import { continuePanels, newUncircuitedDevices, panelCircuits, planContinueCircuit } from '@permitzip/bim-pack-electrical'
+import type { ModelState } from '@permitzip/bim-kernel'
+import { continuePanels, panelCircuits, planContinueCircuit } from '@permitzip/bim-pack-electrical'
 import { Alert, AlertDescription } from '../../ui/alert'
 import { Button } from '../../ui/button'
 import { Field, FieldLabel } from '../../ui/field'
@@ -11,9 +11,11 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { newElementId } from '../placement'
 import { CLOSES_AT_ONCE } from '../menu-close'
 import type { SubmitCommand } from '../views-sheets/types'
-import type { ElectricalPlaceKind } from './electrical-tab'
+import type { WorkflowServices } from '../contributions/types'
+import { ELECTRICAL_PLACE_TYPES, type ElectricalPlaceKind } from './electrical-tab'
 
-const NEW_CIRCUIT = '__new__'
+const NEW_CIRCUIT = 'new'
+const EXISTING = 'id:'
 
 /** What Continue circuit places, in the words of the Device menu. */
 export const CONTINUE_DEVICE_KINDS: readonly { readonly kind: ElectricalPlaceKind; readonly label: string; readonly plural: string }[] = [
@@ -38,21 +40,29 @@ interface Active {
  * takes the last device off). Esc or Stop ends it; nothing is circuited
  * after that.
  */
-export function ContinueCircuitPanel({ model, editBlocked, submit, place, onClose, notify }: { readonly model: ModelState; readonly editBlocked: string | null; readonly submit: SubmitCommand; readonly place: (kind: ElectricalPlaceKind) => string | null; readonly onClose: () => void; readonly notify: (message: string, kind?: 'info' | 'error') => void }) {
+export function ContinueCircuitPanel({ model, editBlocked, submit, place, subscribePlacement, onClose, notify }: {
+  readonly model: ModelState
+  readonly editBlocked: string | null
+  readonly submit: SubmitCommand
+  readonly place: (kind: ElectricalPlaceKind) => string | null
+  readonly subscribePlacement: WorkflowServices['subscribePlacement']
+  readonly onClose: () => void
+  readonly notify: (message: string, kind?: 'info' | 'error') => void
+}) {
   const panels = useMemo(() => continuePanels(model), [model])
   const [panelId, setPanelId] = useState<string>(panels[0]?.panelId ?? '')
   const circuits = useMemo(() => (panelId ? panelCircuits(model, panelId) : []), [model, panelId])
-  const [circuit, setCircuit] = useState<string>(NEW_CIRCUIT)
+  const [circuit, setCircuit] = useState<string | null>(null)
   const [kind, setKind] = useState<ElectricalPlaceKind>('receptacle')
   const [active, setActive] = useState<Active | null>(null)
   const [problem, setProblem] = useState<string | null>(null)
-  const known = useRef<Set<string>>(new Set())
+  const [pending, setPending] = useState<readonly string[]>([])
 
   const panelName = panels.find((p) => p.panelId === (active?.panelId ?? panelId))?.name ?? ''
   const device = CONTINUE_DEVICE_KINDS.find((d) => d.kind === (active?.kind ?? kind)) ?? CONTINUE_DEVICE_KINDS[0]
   const circuitLabel = (linkId: string | null) => (linkId ? (panelCircuits(model, active?.panelId ?? panelId).find((c) => c.linkId === linkId)?.label ?? 'the circuit') : `a new circuit on ${panelName}`)
 
-  const startBlocked = editBlocked ?? (panels.length === 0 ? 'Place a panel first: Electrical › Panel, then name it in its properties.' : !panelId ? 'Pick the panel.' : null)
+  const startBlocked = editBlocked ?? (!subscribePlacement ? 'Continue circuit needs a connected drawing.' : panels.length === 0 ? 'Place a panel first: Electrical › Panel, then name it in its properties.' : !panelId ? 'Pick the panel.' : null)
 
   const start = () => {
     if (startBlocked) return
@@ -61,9 +71,9 @@ export function ContinueCircuitPanel({ model, editBlocked, submit, place, onClos
       setProblem(refusal)
       return
     }
-    known.current = new Set(elementsOfKind(model.elements, 'part').map((el) => el.id))
+    setPending([])
     setProblem(null)
-    setActive({ panelId, linkId: circuit === NEW_CIRCUIT ? null : circuit, newLinkId: newElementId('ckt'), kind, added: 0 })
+    setActive({ panelId, linkId: circuit, newLinkId: newElementId('ckt'), kind, added: 0 })
   }
   const stop = () => {
     if (active && active.added > 0) notify(`Added ${active.added} ${active.added === 1 ? device?.label.toLowerCase() : device?.plural} to ${circuitLabel(active.linkId)}.`)
@@ -85,16 +95,24 @@ export function ContinueCircuitPanel({ model, editBlocked, submit, place, onClos
     return () => window.removeEventListener('keydown', onKey)
   }, [active])
 
-  // Each device placed while it is on joins the circuit: one per model change, so the next plans against the circuit the last one made.
+  // A model update can include placements from other people. Only accept
+  // local Place part events for the device chosen when Continue started.
+  const placing = active?.kind
+  useEffect(() => {
+    if (!placing) return
+    return subscribePlacement?.((id, typeId) => {
+      if (typeId === ELECTRICAL_PLACE_TYPES[placing]) setPending(ids => [...ids, id])
+    })
+  }, [placing, subscribePlacement])
+
   useEffect(() => {
     if (!active) return
-    const id = newUncircuitedDevices(model, known.current)[0]
-    if (id === undefined) return
-    known.current.add(id)
-    const alive = active.linkId !== null && model.elements[active.linkId]?.kind === 'service_link'
-    // A circuit undone while this is on: the next device starts a new one.
-    const target = { panelId: active.panelId, linkId: alive ? active.linkId : null, newLinkId: alive || active.linkId === null ? active.newLinkId : newElementId('ckt') }
-    const plan = planContinueCircuit(model, id, target)
+    const id = pending.find(candidate => model.elements[candidate]?.kind === 'part')
+    if (!id) return
+    setPending(ids => ids.filter(candidate => candidate !== id))
+    // Restart only a circuit we created and undid. A named choice must still exist.
+    const restart = circuit === null && active.linkId !== null && model.elements[active.linkId]?.kind !== 'service_link'
+    const plan = planContinueCircuit(model, id, restart ? { ...active, linkId: null } : active)
     if (!plan.ok) {
       setProblem(plan.reason)
       return
@@ -108,7 +126,7 @@ export function ContinueCircuitPanel({ model, editBlocked, submit, place, onClos
     }
     setProblem(null)
     setActive({ ...active, linkId: plan.linkId, newLinkId: newElementId('ckt'), added: active.added + 1 })
-  }, [model, active, submit])
+  }, [model, active, circuit, submit, pending])
 
   return (
     <div className="absolute bottom-3 left-3 z-20 flex w-96 flex-col gap-3 rounded-lg border bg-background/95 p-3 shadow-md" data-testid="continue-circuit-panel" role="region" aria-label="Continue circuit">
@@ -142,7 +160,7 @@ export function ContinueCircuitPanel({ model, editBlocked, submit, place, onClos
               value={panelId}
               onValueChange={(v) => {
                 setPanelId(v)
-                setCircuit(NEW_CIRCUIT)
+                setCircuit(null)
               }}
             >
               <SelectTrigger id="continue-circuit-panel-pick" data-testid="continue-circuit-panel-pick">
@@ -161,7 +179,10 @@ export function ContinueCircuitPanel({ model, editBlocked, submit, place, onClos
           </Field>
           <Field>
             <FieldLabel htmlFor="continue-circuit-circuit-pick">Circuit</FieldLabel>
-            <Select value={circuit} onValueChange={setCircuit}>
+            <Select
+              value={circuit === null ? NEW_CIRCUIT : EXISTING + circuit}
+              onValueChange={(v) => setCircuit(v === NEW_CIRCUIT ? null : v.slice(EXISTING.length))}
+            >
               <SelectTrigger id="continue-circuit-circuit-pick" data-testid="continue-circuit-circuit-pick">
                 <SelectValue />
               </SelectTrigger>
@@ -169,7 +190,7 @@ export function ContinueCircuitPanel({ model, editBlocked, submit, place, onClos
                 <SelectGroup>
                   <SelectItem value={NEW_CIRCUIT}>New circuit (best-balanced free spaces)</SelectItem>
                   {circuits.map((c) => (
-                    <SelectItem key={c.linkId} value={c.linkId}>
+                    <SelectItem key={c.linkId} value={EXISTING + c.linkId}>
                       {c.label} · {c.members} on it
                     </SelectItem>
                   ))}

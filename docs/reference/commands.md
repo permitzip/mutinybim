@@ -393,6 +393,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 ## add_link_members
 
 - linkId: string
+- expectedSourceTrade?: string (Connect only if the source still supplies physical connectors for this trade.)
 - inferRoleWhenEmpty?: boolean (For an empty link, infer its role from the replacement members. Otherwise retain the original role.)
 - members: { elementId: string; connector?: string }[]
 
@@ -915,6 +916,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 
 ## create_service_link
 
+- expectedSourceTrade?: string (Connect only if the source still supplies physical connectors for this trade.)
 - linkId: string
 - sourceId: string
 - positions?: number[]

@@ -1,12 +1,12 @@
-import { elementValues, linkServing, linksFedFrom, serviceLinkName, type Command, type ElementId, type ModelState, type ServiceLink } from "@permitzip/bim-kernel";
+import { elementValues, linkServing, linksFedFrom, serviceLinkName, type Command, type ModelState, type ServiceLink } from "@permitzip/bim-kernel";
 import { distributionEquipment, isCircuitableLoad } from "../connections/panel";
 import { electricalConnectorIds } from "../connections/systems";
-import { electricalConnect } from "./connect";
+import { planCircuitDrop } from "./drop";
 
 /**
  * Continue circuit (round 15, E2): keep adding devices to one circuit while
  * placing them. Each device placed while it is on joins the chosen circuit
- * through Electrical's connect face (the same plan the "+" grip and Add to
+ * through the drop planner (the same plan the "+" grip and Add to
  * circuit use: one edit, one undo step per device). The first device of a
  * new circuit starts it on the panel's best-balanced free spaces; every one
  * after joins that circuit.
@@ -44,14 +44,17 @@ export function continuePanels(model: Pick<ModelState, "elements">): { readonly 
   return distributionEquipment(model.elements).map((p) => ({ panelId: p.id, name: p.name }));
 }
 
-/** Devices that could go on a circuit and aren't on one yet, not among `known`: what was just placed. */
+function uncircuited(model: Pick<ModelState, "elements">, id: string): boolean {
+  const part = model.elements[id];
+  if (part?.kind !== "part" || !isCircuitableLoad(model.elements, part)) return false;
+  return electricalConnectorIds(model.elements, part).every(port => !linkServing(model.elements, id, port));
+}
+
+/** Devices outside a known set. This comparison alone cannot tell who placed them. */
 export function newUncircuitedDevices(model: Pick<ModelState, "elements">, known: ReadonlySet<string>): string[] {
   const out: string[] = [];
   for (const el of elementValues(model.elements)) {
-    if (el.kind !== "part" || known.has(el.id) || !isCircuitableLoad(model.elements, el)) continue;
-    const connector = electricalConnectorIds(model.elements, el)[0];
-    if (connector === undefined || linkServing(model.elements, el.id, connector)) continue;
-    out.push(el.id);
+    if (el.kind === "part" && !known.has(el.id) && uncircuited(model, el.id)) out.push(el.id);
   }
   return out;
 }
@@ -62,18 +65,14 @@ function liveLink(model: ModelState, id: string | null): ServiceLink | null {
 }
 
 /**
- * The edit that puts one just-placed device on the circuit, through the
- * connect face: the circuit's own spaces name it (join), or none yet (start
- * one). `linkId` is the circuit the device ends up on.
+ * Keep the chosen circuit ID when placing another device. Looking it up by
+ * slot could join a different circuit after a panel change.
  */
 export function planContinueCircuit(model: ModelState, deviceId: string, target: ContinueCircuitTarget): ContinueCircuitPlan {
   const joining = liveLink(model, target.linkId);
   if (target.linkId !== null && !joining) return { ok: false, reason: "That circuit is gone (undone or deleted). Pick another, or start a new one." };
   const panel = distributionEquipment(model.elements).find((p) => p.id === target.panelId);
   if (!panel) return { ok: false, reason: "That panel is gone. Pick another." };
-  const plan = electricalConnect(model, { elementId: deviceId as ElementId }, { sourceId: panel.id as ElementId, label: panel.name, distanceMm: 0, ...(joining ? { positions: joining.source.positions } : {}) }, target.newLinkId);
-  if (!plan) return { ok: false, reason: `${panel.name} can't take circuits.` };
-  if (!plan.ok) return { ok: false, reason: plan.reason };
-  const last = plan.labels[plan.labels.length - 1] ?? "add to circuit";
-  return { ok: true, commands: plan.commands, label: last, linkId: joining?.id ?? target.newLinkId };
+  if (!uncircuited(model, deviceId)) return { ok: false, reason: "Choose a device that is still off circuit." };
+  return planCircuitDrop(model, [deviceId], { panelId: panel.id, ...(joining ? { linkId: joining.id } : {}) }, target.newLinkId);
 }

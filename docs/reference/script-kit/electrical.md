@@ -44,6 +44,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`electrical.runEgressLightingCheck`](#electricalrunegresslightingcheck): Check modeled egress routes against the configured lighting limits at the start and after 90 minutes.
 - [`electrical.runExteriorPhotometrics`](#electricalrunexteriorphotometrics): Exterior site lighting grid, property-line spill and luminaire schedule (`electrical.photometrics_site`).
 - [`electrical.enablePhotometricOverlay`](#electricalenablephotometricoverlay): Show footcandle readings, contours and failures on floor or ceiling plans (normal, egress, site or off).
+- [`electrical.moveToCircuit`](#electricalmovetocircuit): Move devices to another electrical branch circuit by service link ID.
 - [`electrical.branchWireSettings`](#electricalbranchwiresettings): Read the project's copper AWG defaults for 15, 20 and 30 A breakers and the voltage drop target in percent.
 - [`electrical.setRacewayInstallation`](#electricalsetracewayinstallation): Declare above or below grade and PVC schedule on one conduit segment for every linked feeder.
 - [`electrical.setBranchWireSettings`](#electricalsetbranchwiresettings): Set project wire defaults by breaker and a voltage drop target above 0% and up to 10%.
@@ -2093,6 +2094,54 @@ export default defineScript({
     const walls = building.walls(ctx, { level: "L1", points: [{ x: units.ft(0), y: units.ft(0) }, { x: units.ft(30), y: units.ft(0) }, { x: units.ft(30), y: units.ft(20) }, { x: units.ft(0), y: units.ft(20) }], closed: true, thickness: units.in(8), height: units.ft(10) });
     const plan = documents.planView(ctx, { level: "L1", name: "Level 1 - Plan", scale: 48 });
     electrical.enablePhotometricOverlay(ctx, plan, { mode: "normal", showHeatmap: true, contourLevels: [5, 10, 20, 30] });
+  },
+});
+```
+
+</details>
+
+## electrical.moveToCircuit
+
+Move devices to another electrical branch circuit by service link ID. Use `reads: { all: true }` to check the old and new circuits together. Returns the destination circuit summary. Run the move on its own to undo it in one step.
+
+```ts
+moveToCircuit(ctx: ScriptContext, linkId: string, deviceIds: readonly string[]): string
+```
+
+Topics: move receptacles between circuits, change circuit, reassign devices, recircuit, join existing circuit, branch circuit, add_link_members, remove_link_members
+
+Search phrases: move to another circuit, put a device on a different circuit
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+import { defineScript, electrical } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  notes: { publicNote: "Move the reception receptacle to the spare 20 A circuit on LP-1 for the Showcase circuiting example." },
+  parameters: {},
+  run(ctx) {
+    const device = ctx.model.find("rec-105");
+    const panel = ctx.model.find("lp-1");
+    if (device?.kind !== "part" || device.mark !== "R-01" || panel?.kind !== "part") {
+      ctx.report("No move", "Run this example on a fresh Showcase to move R-01 on panel LP-1.");
+      return;
+    }
+    type Circuit = { linkId: string; positions: number[]; ratingA: number | null; members: { elementId: string }[] };
+    const { links } = ctx.read<{ links: Circuit[] }>("electrical.loads", { panel: panel.id });
+    const branch = links.find(link => link.linkId === "ckt-lp-rec");
+    const spare = links.find(link => link.linkId === "ckt-lp-spare");
+    if (branch?.positions[0] !== 3 || !branch.members.some(m => m.elementId === device.id) ||
+        spare?.positions[0] !== 24 || spare.ratingA !== 20 || spare.members.length !== 0) {
+      ctx.report("No move", "Expected R-01 on LP-1 circuit 3 and an unused 20 A breaker at circuit 24.");
+      return;
+    }
+    const summary = electrical.moveToCircuit(ctx, spare.linkId, [device.id]);
+    ctx.report("Destination on E-101", summary);
+    ctx.label("Move R-01 from LP-1 circuit 3 to circuit 24");
   },
 });
 ```

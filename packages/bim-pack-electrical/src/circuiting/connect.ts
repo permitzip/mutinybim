@@ -17,6 +17,5 @@ export function electricalConnect(model: ModelState, end: SourceEndRef, source: 
   const held = slot === undefined ? undefined : linksFedFrom(model.elements, source.sourceId).find((l) => l.role === "branch" && l.source.positions.includes(slot));
   const plan = planCircuitDrop(model, [end.elementId], { panelId: source.sourceId, ...(held ? { linkId: held.id } : slot !== undefined ? { slot } : {}) }, newId);
   if (!plan.ok) return plan;
-  const last = plan.commands.length - 1;
-  return { ok: true, commands: plan.commands, labels: plan.commands.map((_, i) => (i === last ? plan.label : "take devices off their old circuit")) };
+  return { ok: true, commands: plan.commands, labels: [plan.label] };
 }

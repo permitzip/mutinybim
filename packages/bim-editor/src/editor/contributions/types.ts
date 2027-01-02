@@ -265,6 +265,8 @@ export interface WorkflowServices {
   readonly lightingPreset?: SceneLightingPreset
   /** Hear what the pointer is over in the plan or 3D view (ids, null when nothing); returns the unsubscribe. */
   readonly subscribeHover?: (listener: (ids: readonly string[] | null) => void) => () => void
+  /** Hear new parts placed here, independently of other clients' edits. */
+  readonly subscribePlacement?: (listener: (id: string, typeId: string) => void) => () => void
   /** Take plan and 3D clicks before selection (a proposal accepting the room under the pointer); returns the unregister. */
   readonly setClickHandler?: (handler: ClickHandler) => () => void
   /** Frame these plan points. */

@@ -93,6 +93,7 @@ lineagesReview = lineages:review
 lineagesRoles = lineages:roles
 linksDesign = links:design
 linksGroundRole = links:ground_role
+linksSourceTrade = links:source_trade
 materialsEmission = materials:emission_1
 materialsPaint = materials:paint_1
 materialsPaint2 = materials:paint_2
@@ -362,6 +363,7 @@ levels:starter
 library:addon_rows
 links:design
 links:ground_role
+links:source_trade
 materials:emission_1
 materials:paint_1
 materials:paint_2

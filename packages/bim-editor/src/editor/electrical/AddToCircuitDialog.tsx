@@ -15,7 +15,6 @@ import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectVa
 import { ToggleGroup, ToggleGroupItem } from '../../ui/toggle-group'
 import type { SubmitCommand } from '../views-sheets/types'
 
-const NEW = 'new'
 /** Let the model pick: the next free slots that best even out the panel's phases. */
 const AUTO = 'auto'
 
@@ -35,7 +34,7 @@ export function AddToCircuitDialog({
   onClose,
   onDone,
   onPlacePanel,
-  onPickOnPlan,
+  renderPicker,
 }: {
   readonly model: ModelState
   readonly memberIds: readonly string[]
@@ -51,7 +50,7 @@ export function AddToCircuitDialog({
   readonly onDone: (panelId: string) => void
   readonly onPlacePanel: () => void
   /** Let the user click a circuited device on the plan to join its circuit. */
-  readonly onPickOnPlan?: () => void
+  readonly renderPicker?: (onPicked: (panelId: string, linkId: string) => void, onCancel: () => void) => React.ReactElement
 }) {
   const els = model.elements
   const loads = memberIds.filter((id) => {
@@ -82,7 +81,10 @@ export function AddToCircuitDialog({
     }
     return null
   }, [els, loads])
-  const [circuit, setCircuit] = useState<string>(() => (initialCircuitId && existing.some((c) => c.linkId === initialCircuitId) ? initialCircuitId : NEW))
+  // A missing selection must never become a request for a new circuit. Even "new" is a valid link ID.
+  const [circuit, setCircuit] = useState(initialCircuitId)
+  const [picking, setPicking] = useState(false)
+  const showCircuitChoice = existing.length > 0 || circuit !== null
   const choices = panelId && poles ? slotChoices(els, panelId, poles) : []
   const [slotsPick, setSlotsPick] = useState<{ panel: string; key: string } | null>(null)
   const slotsKey = slotsPick && slotsPick.panel === panelId && (slotsPick.key === AUTO || choices.some((c) => c.join(',') === slotsPick.key)) ? slotsPick.key : AUTO
@@ -90,11 +92,23 @@ export function AddToCircuitDialog({
   const [description, setDescription] = useState(() => defaultCircuitDescription(els, loads))
   const [submitError, setSubmitError] = useState<string | null>(null)
 
+  // Keep the draft mounted so cancelling the pick restores every field.
+  if (picking && renderPicker) {
+    return renderPicker((panel, link) => {
+      setPanelId(panel)
+      setCircuit(link)
+      setSubmitError(null)
+      setPicking(false)
+    }, () => setPicking(false))
+  }
+
   const breakerA = breaker.trim() === '' ? null : Number(breaker)
-  const breakerBad = breakerA !== null && (!Number.isFinite(breakerA) || breakerA <= 0)
-  const target: CircuitTarget = circuit === NEW ? { kind: 'new', linkId: newLinkId, positions: slotsKey && slotsKey !== AUTO ? slotsKey.split(',').map(Number) : null, ratingA: breakerBad ? null : breakerA, description } : { kind: 'existing', linkId: circuit }
-  const plan = panelId ? planAddToCircuit(model, loads, panelId, target) : null
-  const moving = loads.filter((id) => electricalConnections(els, id).some((c) => c.circuit !== null)).length
+  const breakerBad = circuit === null && breakerA !== null && (!Number.isFinite(breakerA) || breakerA <= 0)
+  const target: CircuitTarget = circuit === null ? { kind: 'new', linkId: newLinkId, positions: slotsKey && slotsKey !== AUTO ? slotsKey.split(',').map(Number) : null, ratingA: breakerBad ? null : breakerA, description } : { kind: 'existing', linkId: circuit }
+  const plan = circuit !== null && !existing.some(c => c.linkId === circuit)
+    ? { ok: false as const, reason: 'The picked circuit is no longer available for these devices. Choose another circuit.' }
+    : panelId ? planAddToCircuit(model, loads, panelId, target) : null
+  const moving = loads.some(id => electricalConnections(els, id).some(c => c.circuit !== null))
   const only = loads.length === 1 ? els[loads[0] ?? ''] : undefined
   const noun = only?.kind === 'part' ? memberName(els, only) : `${loads.length} devices`
   const why = !panelId ? 'Choose the panel it goes on.' : breakerBad ? 'The breaker is amps, a number above 0 (or leave it empty for the default).' : plan && !plan.ok ? plan.reason : null
@@ -102,15 +116,8 @@ export function AddToCircuitDialog({
   const send = (e: React.FormEvent) => {
     e.preventDefault()
     if (!plan?.ok || why) return
-    for (let i = 0; i < plan.commands.length; i++) {
-      const command = plan.commands[i]
-      if (!command) continue
-      const refusal = submit(command, i === plan.commands.length - 1 ? plan.label : 'take devices off their old circuit')
-      if (refusal) {
-        setSubmitError(refusal)
-        return
-      }
-    }
+    const refusal = submit(plan.commands[0], plan.label)
+    if (refusal) return setSubmitError(refusal)
     onDone(panelId)
   }
 
@@ -119,9 +126,9 @@ export function AddToCircuitDialog({
       <DialogContent className="sm:max-w-lg" data-testid="circuit-dialog">
         <form onSubmit={send} className="flex flex-col gap-4">
           <DialogHeader>
-            <DialogTitle>{moving > 0 ? `Change the circuit of ${noun}` : `Add ${noun} to a circuit`}</DialogTitle>
+            <DialogTitle>{moving ? `Change the circuit of ${noun}` : `Add ${noun} to a circuit`}</DialogTitle>
             <DialogDescription>
-              {moving > 0 ? `${moving === loads.length ? 'Everything selected is' : `${moving} of these are`} on a circuit now; they come off it first.` : 'Pick the panel. The free slots that best even out its phases are chosen for you; you can pick others.'} You can undo this.
+              {moving ? 'Devices already on the chosen circuit stay connected. The rest move in one change.' : 'Pick the panel. The suggested free slots balance its phases. You can choose others.'} You can undo this.
             </DialogDescription>
           </DialogHeader>
           {panels.length === 0 ? (
@@ -148,7 +155,7 @@ export function AddToCircuitDialog({
                   value={panelId}
                   onValueChange={(v) => {
                     setPanelId(v)
-                    setCircuit(NEW)
+                    setCircuit(null)
                     setSubmitError(null)
                   }}
                 >
@@ -166,25 +173,25 @@ export function AddToCircuitDialog({
                   </SelectContent>
                 </Select>
               </Field>
-              {(existing.length > 0 || onPickOnPlan) && (
+              {(showCircuitChoice || renderPicker) && (
                 <Field>
                   <FieldLabel>Circuit</FieldLabel>
                   <div className="flex flex-wrap items-center gap-2">
-                    {existing.length > 0 && (
-                      <ToggleGroup type="single" variant="outline" value={circuit === NEW ? NEW : 'existing'} onValueChange={(v) => v && setCircuit(v === NEW ? NEW : (existing[0]?.linkId ?? NEW))} aria-label="New or existing circuit">
-                        <ToggleGroupItem value={NEW}>New circuit</ToggleGroupItem>
-                        <ToggleGroupItem value="existing">Add to one on {schedule?.name}</ToggleGroupItem>
+                    {showCircuitChoice && (
+                      <ToggleGroup type="single" variant="outline" value={circuit === null ? 'new' : 'existing'} onValueChange={(v) => v && setCircuit(v === 'new' ? null : (existing[0]?.linkId ?? null))} aria-label="New or existing circuit">
+                        <ToggleGroupItem value="new">New circuit</ToggleGroupItem>
+                        <ToggleGroupItem value="existing" disabled={!existing.length}>Add to one on {schedule?.name}</ToggleGroupItem>
                       </ToggleGroup>
                     )}
-                    {onPickOnPlan && (
-                      <Button type="button" variant="outline" size="sm" onClick={onPickOnPlan} data-testid="circuit-pick-on-plan">
+                    {renderPicker && (
+                      <Button type="button" variant="outline" size="sm" onClick={() => setPicking(true)} data-testid="circuit-pick-on-plan">
                         Pick circuit on plan
                       </Button>
                     )}
                   </div>
                 </Field>
               )}
-              {circuit !== NEW ? (
+              {circuit !== null ? (
                 <Field>
                   <FieldLabel htmlFor="bm-circuit-existing">Existing circuit</FieldLabel>
                   <Select value={circuit} onValueChange={setCircuit}>
@@ -298,7 +305,7 @@ export function AddToCircuitDialog({
             </Button>
             <Button type="submit" disabled={why !== null || panels.length === 0} data-testid="circuit-submit">
               <Cable data-icon="inline-start" />
-              {circuit === NEW ? 'Add to circuit' : 'Add to this circuit'}
+              {circuit === null ? 'Add to circuit' : 'Add to this circuit'}
             </Button>
           </DialogFooter>
         </form>

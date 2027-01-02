@@ -340,6 +340,7 @@ export function describeCommand(view: ModelState | null, command: Command): stri
       return command.segmentIds.length === 1 ? 'resize' : `resize ${command.segmentIds.length} pieces`
     case 'drag_run':
       return `drag ${name(command.elementId)}`
+    case 'batch_service_links':
     case 'batch_edits':
       return command.label ? command.label.charAt(0).toLowerCase() + command.label.slice(1) : `${command.commands.length} edits`
     default:
@@ -791,6 +792,7 @@ export class ModelSession {
   private planPick: { readonly at: Vec2; readonly view: ModelState; readonly id: string; readonly hint: string } | null = null
   /** Who wants to know what the pointer is over (a proposer previewing the room under it). */
   private readonly hoverListeners = new Set<(ids: readonly string[] | null) => void>()
+  private readonly placementListeners = new Set<(id: string, typeId: string) => void>()
   private clickHandler: ClickHandler | null = null
   private groupIds: readonly string[] | null = null
   private runDrag: {
@@ -2212,6 +2214,15 @@ export class ModelSession {
           else hearer.hear(answer)
         }
         const after = client.view()
+        if (command.type === 'place_part' && after?.elements[command.partId]?.kind === 'part' && !before?.elements[command.partId]) {
+          for (const listener of this.placementListeners) {
+            try {
+              listener(command.partId, command.typeId)
+            } catch (err) {
+              console.error('[model-session] a placement listener failed', err)
+            }
+          }
+        }
         if (before && after && ids) this.noteEffects(before, after, ids, command, res.request.idempotencyKey, step ? { step } : { label })
       } else if (
         res.error.code === 'forbidden' &&
@@ -2558,6 +2569,12 @@ export class ModelSession {
       this.notifyHover()
     }
     return tabHint(next)
+  }
+
+  /** Placements predicted by this client only, including placements on a printed drawing. */
+  onLocalPlacement(listener: (id: string, typeId: string) => void): () => void {
+    this.placementListeners.add(listener)
+    return () => { this.placementListeners.delete(listener) }
   }
 
   /** Hear what the pointer is over (the pre-highlight's ids, null when nothing); returns the unsubscribe. */

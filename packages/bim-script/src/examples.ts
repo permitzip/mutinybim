@@ -2392,6 +2392,13 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["electrical.setBranchWire", "voltage drop", "equipment ground", "EGC", "branch circuit", "panel schedule", "NEC 250.122(B)"],
   },
   {
+    name: "move-to-circuit",
+    title: "Move a receptacle to another circuit",
+    fixture: "showcase",
+    builds: "On E-101, move R-01 from LP-1 circuit 3 to spare circuit 24. The move checks both circuits before it changes either. One undo puts the device back.",
+    topics: ["electrical.moveToCircuit", "change circuit", "move devices", "reassign receptacles", "branch circuit", "LP-1", "E-101"],
+  },
+  {
     name: "raceway-cost",
     title: "Compare conduit costs for splitting EMT or upsizing conductors",
     fixture: "showcase",

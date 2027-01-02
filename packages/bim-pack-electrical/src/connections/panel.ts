@@ -329,10 +329,7 @@ export function electricalConnections(elements: Elements, partId: string): Elect
   });
 }
 
-/** Parts that can go on a branch circuit (devices and equipment with a power connector, not distribution equipment). */
-export function isCircuitableLoad(elements: Elements, part: PartInstance): boolean {
-  return !distributionOf(elements, part) && electricalConnectorIds(elements, part).length > 0;
-}
+export { isCircuitableLoad } from "./systems";
 
 /** Every slot group a breaker of `poles` poles could take on a panel now, lowest first. `except` frees a circuit's own slots (moving it). */
 export function slotChoices(elements: Elements, panelId: string, poles: number, except?: string): number[][] {

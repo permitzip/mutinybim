@@ -83,6 +83,8 @@ const electricalEditSchema = z.object({
   feederType: z.string().trim().min(1).max(40).nullable().optional(),
 }).strict();
 
+const expectedSourceTrade = z.string().trim().min(1).max(40).optional().describe("Connect only if the source still supplies physical connectors for this trade.");
+
 /**
  * Served-from link commands, for every trade. Membership is only ever what
  * the sender lists: nothing here picks members by proximity or any other
@@ -92,6 +94,7 @@ const electricalEditSchema = z.object({
 export const serviceLinkCommandSchemas = [
   z.object({
     type: z.literal("create_service_link"),
+    expectedSourceTrade,
     /** Chosen by the sender so a retried request makes the same link, not a second one. */
     linkId: idSchema,
     sourceId: idSchema,
@@ -124,6 +127,7 @@ export const serviceLinkCommandSchemas = [
   z.object({
     type: z.literal("add_link_members"),
     linkId: idSchema,
+    expectedSourceTrade,
     /** When replacing the sole endpoint, recompute the role without recreating the link. */
     inferRoleWhenEmpty: z.boolean().optional().describe("For an empty link, infer its role from the replacement members. Otherwise retain the original role."),
     members: z.array(memberSchema).min(1).max(200),
@@ -179,6 +183,11 @@ interface SourceContext {
   readonly port?: SourcePortRules | null;
   readonly adapter: TradeAdapter;
   readonly info: NonNullable<ReturnType<TradeAdapter["source"]>>;
+}
+
+/** A move planned for physical service must not become a logical link or change trades in transit. */
+function checkSourceTrade(expected: string | undefined, source: PartInstance, actual?: string): void {
+  if (expected !== undefined && expected !== actual) refuse("invalid_value", "This source no longer supplies the expected physical service. Check the source before connecting.", [source.id]);
 }
 
 function sourceContext(reader: TrackedReader, sourceId: string, sourcePort?: string, design?: ServiceLink["design"]): SourceContext {
@@ -401,6 +410,7 @@ function newLink(reader: TrackedReader, command: CreateLinkCommand): { readonly 
     const part = requirePart(reader, command.sourceId, "What a link is fed from");
     const found = sourceTradeOf(reader.model.elements, part);
     if (usesLogicalPorts(command.adapter, found)) {
+      checkSourceTrade(command.expectedSourceTrade, part);
       return newLogicalLink(reader, command, command.adapter);
     }
   }
@@ -408,6 +418,7 @@ function newLink(reader: TrackedReader, command: CreateLinkCommand): { readonly 
   const linkId = asElementId(command.linkId);
   if (reader.find(linkId)) refuse("already_exists", `${command.linkId} already exists; choose a new id`, [linkId]);
   const ctx = sourceContext(reader, command.sourceId, command.sourcePort, command.design);
+  checkSourceTrade(command.expectedSourceTrade, ctx.part, ctx.adapter.trade);
   const members = resolveMembers(reader, ctx, command.members, command.linkId);
   // An explicit branch can serve one distribution input, but it must pass
   // the same member check as add_link_members. Leave custom roles to their adapter.
@@ -581,6 +592,7 @@ function addMembers(model: ModelState, command: Extract<ServiceLinkCommand, { ty
     const existingSource = requirePart(reader, link.source.elementId, "What a link is fed from");
     const found = sourceTradeOf(reader.model.elements, existingSource);
     if (usesLogicalPorts(link.adapter, found)) {
+      checkSourceTrade(command.expectedSourceTrade, existingSource);
       const seen = new Set<string>(link.members.map((m) => `${m.elementId}#${m.connector}`));
       const incoming: MemberCandidate[] = [];
       for (const m of command.members) {
@@ -610,6 +622,11 @@ function addMembers(model: ModelState, command: Extract<ServiceLinkCommand, { ty
     }
   }
   const ctx = sourceContext(reader, link.source.elementId, link.source.port, link.design);
+  checkSourceTrade(command.expectedSourceTrade, ctx.part, ctx.adapter.trade);
+  // Adding to a named link keeps its positions. The source may have changed
+  // since they were assigned, even between a move's preview and its commit.
+  const invalid = ctx.adapter.positionsRefusal(model.elements, ctx.part, link.source.positions);
+  if (invalid) refuse("invalid_value", invalid, [ctx.part.id, link.id]);
   const incoming = resolveMembers(reader, ctx, command.members, link.id).filter((m) => !serviceHasMember(link, m.part.id, m.connector));
   if (incoming.length === 0) refuse("invalid_value", `Everything listed is already on ${serviceLinkName(model.elements, link)}`, [link.id]);
   const existing = link.members.map((m) => ({ part: requirePart(reader, m.elementId, "A circuit member"), connector: m.connector }));

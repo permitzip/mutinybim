@@ -78,6 +78,7 @@ export interface ElectricalWorkflowInput {
   /** Switch 3D time-of-day lighting preset (`morning`, `noon`, `afternoon`, `evening`, `night`, `night_blackout`, `no_shadows`). */
   readonly setLightingPreset?: (preset: SceneLightingPreset) => void
   readonly lightingPreset?: SceneLightingPreset
+  readonly subscribePlacement?: WorkflowServices['subscribePlacement']
   /** Hear what the pointer is over (the Propose tool previews the room under it). */
   readonly subscribeHover?: (listener: (ids: readonly string[] | null) => void) => () => void
   /** Take plan clicks before selection (a click on a previewed room places its devices); returns the unregister. */
@@ -110,8 +111,7 @@ export interface ElectricalWorkflow {
 }
 
 type DialogState =
-  | { readonly kind: 'add'; readonly memberIds: readonly string[]; readonly linkId: string; readonly pickedPanelId?: string | null; readonly pickedCircuitId?: string | null }
-  | { readonly kind: 'add_pick'; readonly memberIds: readonly string[]; readonly linkId: string }
+  | { readonly kind: 'add'; readonly memberIds: readonly string[]; readonly linkId: string }
   | { readonly kind: 'edit'; readonly linkId: string }
   | { readonly kind: 'controls' }
   | { readonly kind: 'feed'; readonly panelId: string; readonly linkId: string }
@@ -152,6 +152,11 @@ export function useElectricalWorkflow(input: ElectricalWorkflowInput): Electrica
   const [wireSettingsOpen, setWireSettingsOpen] = useState(false)
   const openWireSettings = () => setWireSettingsOpen(true)
   const [dock, setDock] = useState<Dock>(null)
+  // A disconnected client temporarily has no generation. Keep Continue
+  // Circuit until the server actually identifies a different model copy.
+  const generation = input.modelCopy?.generation
+  const [knownGeneration, setKnownGeneration] = useState(generation)
+  if (generation !== undefined && generation !== knownGeneration) setKnownGeneration(generation)
   // The docked schedule: which record is open lives in the page address, so Back and reload restore it.
   const docked = useDockedSchedule(DOCK)
   const panelViewId = docked.openId
@@ -235,14 +240,10 @@ export function useElectricalWorkflow(input: ElectricalWorkflowInput): Electrica
       notify(plan.reason, 'error')
       return false
     }
-    for (let i = 0; i < plan.commands.length; i++) {
-      const command = plan.commands[i]
-      if (!command) continue
-      const refusal = submit(command, i === plan.commands.length - 1 ? plan.label : 'take devices off their old circuit')
-      if (refusal) {
-        notify(refusal, 'error')
-        return false
-      }
+    const refusal = submit(plan.commands[0], plan.label)
+    if (refusal) {
+      notify(refusal, 'error')
+      return false
     }
     return true
   }
@@ -279,10 +280,7 @@ export function useElectricalWorkflow(input: ElectricalWorkflowInput): Electrica
       if (!model) return
       const plan = planRemoveFromCircuits(model, target.loads)
       if (!plan.ok) return notify(plan.reason)
-      for (const command of plan.commands) {
-        const refusal = submit(command, plan.label)
-        if (refusal) return notify(refusal, 'error')
-      }
+      sendPlan(plan)
     },
     removeBlocked,
     feedPanel: () => openFeed(),
@@ -443,6 +441,8 @@ export function useElectricalWorkflow(input: ElectricalWorkflowInput): Electrica
       )}
       {dock?.kind === 'continue' && (
         <ContinueCircuitPanel
+          key={JSON.stringify([input.modelCopy?.scope, knownGeneration, model.modelId])}
+          subscribePlacement={input.subscribePlacement}
           model={model}
           editBlocked={editBlocked}
           submit={submit}
@@ -514,10 +514,10 @@ export function useElectricalWorkflow(input: ElectricalWorkflowInput): Electrica
       )}
       {dialog?.kind === 'add' && (
         <AddToCircuitDialog
+          key={dialog.linkId}
           model={model}
           memberIds={dialog.memberIds}
-          initialPanelId={dialog.pickedPanelId ?? singleCircuit?.sourceId ?? lastPanelId}
-          initialCircuitId={dialog.pickedCircuitId ?? null}
+          initialPanelId={singleCircuit?.sourceId ?? lastPanelId}
           newLinkId={dialog.linkId}
           submit={submit}
           onClose={() => setDialog(null)}
@@ -529,16 +529,15 @@ export function useElectricalWorkflow(input: ElectricalWorkflowInput): Electrica
             setDialog(null)
             ribbon.place('panel_208')
           }}
-          onPickOnPlan={() => setDialog({ kind: 'add_pick', memberIds: dialog.memberIds, linkId: dialog.linkId })}
-        />
-      )}
-      {dialog?.kind === 'add_pick' && (
-        <PlanCircuitPick
-          model={model}
-          pickPartAt={input.pickPartAt}
-          onPicked={(panelId, linkId) => setDialog({ kind: 'add', memberIds: dialog.memberIds, linkId: dialog.linkId, pickedPanelId: panelId, pickedCircuitId: linkId })}
-          onNotify={(msg) => notify(msg, 'info')}
-          onCancel={() => setDialog({ kind: 'add', memberIds: dialog.memberIds, linkId: dialog.linkId })}
+          renderPicker={(onPicked, onCancel) => (
+            <PlanCircuitPick
+              model={model}
+              pickPartAt={input.pickPartAt}
+              onPicked={onPicked}
+              onNotify={(msg) => notify(msg, 'info')}
+              onCancel={onCancel}
+            />
+          )}
         />
       )}
       {dialog?.kind === 'feed' && (
@@ -618,7 +617,10 @@ function PlanCircuitPick({
 }) {
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onCancel()
+      if (e.key !== 'Escape' || e.defaultPrevented) return
+      e.preventDefault()
+      e.stopPropagation()
+      onCancel()
     }
     const onClick = (e: MouseEvent) => {
       if (e.button !== 0) return
@@ -636,10 +638,10 @@ function PlanCircuitPick({
       e.stopPropagation()
       onPicked(link.source.elementId, link.id)
     }
-    window.addEventListener('keydown', onKey)
+    window.addEventListener('keydown', onKey, true)
     window.addEventListener('click', onClick, true)
     return () => {
-      window.removeEventListener('keydown', onKey)
+      window.removeEventListener('keydown', onKey, true)
       window.removeEventListener('click', onClick, true)
     }
   }, [model, pickPartAt, onPicked, onNotify, onCancel])

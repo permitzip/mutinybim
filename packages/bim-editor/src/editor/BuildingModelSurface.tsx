@@ -3944,6 +3944,7 @@ function EditorSurfaceContent({ projectId, projectName, projectNumber, userName,
     setLightingPreset: viewLight.setPreset,
     lightingPreset: viewLight.value.preset,
     subscribeHover: (listener) => sessionRef.current?.onHoverChange(listener) ?? (() => undefined),
+    subscribePlacement: (listener) => sessionRef.current?.onLocalPlacement(listener) ?? (() => undefined),
     setClickHandler: (claimer) => {
       clickClaimerRef.current = claimer
       const unregister = sessionRef.current?.setClickHandler(claimer) ?? (() => undefined)

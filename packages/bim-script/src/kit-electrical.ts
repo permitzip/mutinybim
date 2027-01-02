@@ -6,6 +6,8 @@ import {
   TRANSFORMER_SIZING_SHEET_ID,
   arcFlashIeee1584InputSchema,
   arcFlashIeee1584SheetOptions,
+  draggableLoads,
+  planAddToCircuit,
   supplyStandardOf,
   transformerSizingBlockOptions,
   transformerSizingInputSchema,
@@ -26,7 +28,7 @@ import { officeReceptacleMinimum2020, type DemandProfileItem } from "@permitzip/
 import { ScriptRunError, type ScriptContext } from "./context";
 import { editElementValues, type ScriptExportRequest } from "./output";
 import type { PlacedPart } from "./kit-building";
-import { onWorking, onWorkingWithTouched, sliceOf } from "./working";
+import { onCompleteWorking, onWorking, onWorkingWithTouched, sliceOf, withWorkingEdits } from "./working";
 import { reviewEquipmentSupply } from "./kit-equipment-supply";
 export type { EquipmentSupplyReview, EquipmentSupplySpec } from "./kit-equipment-supply";
 import { placeConduitBox as placeConduitBoxImpl, type PlacedConduitBox, type PlaceConduitBoxSpec } from "./kit-run-parts";
@@ -1239,6 +1241,23 @@ export const electrical = {
   /** Check the working copy against project sizes and voltage drop before applying edits. */
   reviewBranchWires(ctx: ScriptContext): readonly BranchWireReview[] {
     return ctx.read<readonly BranchWireReview[]>("electrical.branch_wire_review");
+  },
+
+  /** Check the whole move before queuing either the departures or the arrival. */
+  moveToCircuit(ctx: ScriptContext, linkId: string, deviceIds: readonly string[]): string {
+    if (typeof linkId !== "string" || !isReadonlyArray(deviceIds)) throw new ScriptRunError("Give a destination circuit ID and a list of device IDs.");
+    const ids = [...new Set(deviceIds)];
+    const plan = onCompleteWorking(ctx, "electrical.moveToCircuit", (model) => {
+      const circuit = model.elements[linkId];
+      if (circuit?.kind !== "service_link") throw new ScriptRunError("Choose an existing circuit by its service link ID.");
+      if (ids.some(id => typeof id !== "string") || draggableLoads(model, ids).length !== ids.length) {
+        throw new ScriptRunError("Choose only placed devices with a power connection.");
+      }
+      return planAddToCircuit(model, ids, circuit.source.elementId, { kind: "existing", linkId });
+    });
+    if (!plan.ok) throw new ScriptRunError(plan.reason);
+    withWorkingEdits(ctx, "electrical.moveToCircuit", () => ctx.editSteps(plan.commands[0]));
+    return plan.summary;
   },
 
   /**
