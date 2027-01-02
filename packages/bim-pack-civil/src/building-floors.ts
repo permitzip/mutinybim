@@ -6,6 +6,7 @@ import {
   detectRoomsFromWalls,
   distanceToOutline as distanceTo,
   elementKeys,
+  elementSlots,
   elementLevel,
   elementValues,
   elementsOfKind,
@@ -320,6 +321,17 @@ function settled(elements: Elements, keys: readonly string[]): Elements {
   // A key that holds nothing can have the name of something every object has.
   return Object.fromEntries(last.flatMap((key): (readonly [string, BimElement])[] => { const el = Object.hasOwn(elements, key) ? elements[key] : undefined; return el ? [[key, el]] : []; }));
 }
+/** A model at rest, and what was in it. `asked` is how often it was the same since. */
+interface AtRest {
+  readonly model: Elements;
+  readonly keys: readonly string[];
+  readonly values: readonly BimElement[];
+  readonly asked: number;
+  /** The kernel's own table of a preview, which is another one after any write. */
+  readonly slots?: ReturnType<typeof elementSlots>;
+}
+/** Going over a whole preview this often is fine. Something asked for every lot or row is asked more, and then the kernel's table tells. */
+const OFTEN = 3;
 /**
  * The elements in an object that nobody writes to. For a preview of an edit that is a copy of what it holds now, the same one until it
  * changes: the kernel keeps what it read from a record, so after a write it could still go by what the preview held before. A revision
@@ -327,13 +339,17 @@ function settled(elements: Elements, keys: readonly string[]): Elements {
  */
 function atRest(elements: Elements): Elements {
   if (behind(elements) !== elements) return elements;
-  const known = activePackSet().memo("civil.atRest", () => new WeakMap<Elements, { readonly model: Elements; readonly keys: readonly string[]; readonly values: readonly BimElement[] }>()), held = known.get(elements);
+  const known = activePackSet().memo("civil.atRest", () => new WeakMap<Elements, AtRest>()), held = known.get(elements);
   const isFixed = recordSlots(elements) !== null;
-  if (held && isFixed) return held.model;
+  if (held && (isFixed || (held.slots && held.slots === elementSlots(elements)))) return held.model;
   const keys = elementKeys(elements), values = isFixed ? [] : elementValues(elements);
-  if (held && areSame(held.keys, keys) && areSame(held.values, values)) return held.model;
+  if (held && areSame(held.keys, keys) && areSame(held.values, values)) {
+    const asked = held.asked + 1;
+    known.set(elements, { ...held, asked, ...(asked >= OFTEN ? { slots: elementSlots(elements) } : {}) });
+    return held.model;
+  }
   const model = isFixed && new Set(keys).size === keys.length ? elements : settled(elements, keys);
-  known.set(elements, { model, keys: isFixed ? [] : keys, values });
+  known.set(elements, { model, keys: isFixed ? [] : keys, values, asked: 0 });
   return model;
 }
 /** What `work` gives for `held`, which has the elements `elements` has. If that is a view that notes what is read, it notes what `work` reads. */

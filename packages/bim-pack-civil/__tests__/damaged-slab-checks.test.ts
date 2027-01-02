@@ -9,7 +9,7 @@ import { openSchedule } from "@permitzip/bim-kernel/schedules";
 import { PackSet, contribute, definePack, runPackCalc, runPackLint, withPackSet } from "@permitzip/bim-pack";
 import { CIVIL_PACK, CIVIL_SITE_GRAPHICS_ROW, CIVIL_SITE_STATISTICS_TEMPLATE, CREATE_FEATURE_LINE, SITE_LAYOUT_CLASS, SITE_LAYOUT_PARAM, evaluateCivilSiteStatisticsForm, evaluateSiteStatistics, solveVehicleSweptPath, DESIGN_VEHICLES } from "../src";
 import { buildingSlabs, mayLieWithin } from "../src/building-floors";
-import { SITE_LINT_READS } from "../src/site-zoning";
+import { SITE_LINT_READS, cachedSiteStats } from "../src/site-zoning";
 import { CIVIL_FIELD_PROVIDER } from "../src/fields";
 import { SITE_EASEMENT_SCHEDULE } from "../src/schedules";
 
@@ -3011,3 +3011,41 @@ it("takes no long time over a tower with a drawn space and a linked room for eac
   expect(performance.now() - start).toBeLessThan(10_000);
   expect(found.totalGfaSqFt).toBe(1_630.7);
 }, 90_000);
+
+it("checks a subdivision while it is edited without going over the whole model for each lot", () => withPackSet(SET, () => {
+  const plan = build(slab("s", [4_000, 5_000], [14_000, 18_000])), { lot, ...rest } = plan.elements, els: Record<string, unknown> = { ...rest };
+  if (lot?.kind !== "zone") throw new Error("no lot");
+  for (let i = 0; i < 2_048; i++) {
+    const x = (i % 64) * 20_000, y = Math.floor(i / 64) * 30_000;
+    els[`lot${i}`] = { ...lot, id: `lot${i}`, name: `lot${i}`, bounds: { ...lot.bounds, outline: box([x, y], [x + 18_000, y + 28_000]) } };
+    for (let j = 0; j < 64; j++) { const id = `part-${i}-${j}`; els[id] = { kind: "part", id, version: 1, authoredRev: {}, partition: { level: "L1" }, classId: "fixture", levelId: "L1", typeId: "fixtureType", mark: id, offsetMm: 0, rotationDeg: 0, values: {}, position: at(x + 5_000 + (j % 8) * 1_000, y + 6_500 + Math.floor(j / 8) * 1_000) }; }
+  }
+  const elements = draftElements(els as ModelState["elements"]);
+  if (!elements.s) throw new Error("no slab");
+  elements.s = { ...elements.s, version: 2 };
+  const start = performance.now();
+  runPackLint({ ...plan, elements }, SET, { ids: ["s"] });
+  expect(performance.now() - start).toBeLessThan(5_000);
+}), 90_000);
+
+it("sees every write to a model that is being edited, however often the totals were asked for", () => withPackSet(SET, () => {
+  const plan = build(slab("s", [0, 0], [10_000, 10_000]), slab("t", [20_000, 0], [30_000, 10_000])), elements = draftElements(plan.elements), model = { ...plan, elements }, { s, t } = plan.elements;
+  if (s?.kind !== "slab" || t?.kind !== "slab") throw new Error("no slab");
+  const gfaOf = () => { const seen = new Set(Array.from({ length: 8 }, () => cachedSiteStats(model).totalGfaSqFt)); return [...seen]; };
+  const both = gfaOf(), halved = box([0, 0], [10_000, 5_000]);
+  expect(both).toEqual([2_152.8]);
+  elements.s = { ...s, outline: halved, placement: { kind: "area", levelId: asElementId("L1"), outline: halved, offsetMm: 0, vertical: "top" } };
+  expect(gfaOf()).toEqual([1_614.6]);
+  Reflect.deleteProperty(elements, "t");
+  expect(gfaOf()).toEqual([538.2]);
+  elements.t = t;
+  elements.s = s;
+  expect(gfaOf()).toEqual(both);
+}));
+
+it("doesn't take two levels that are no real values for the same one", () => {
+  const plan = build(room("r", [1_000, 1_000], [4_000, 4_000]), { type: "make_spaces_from_rooms", roomIds: [asElementId("r")] }), { "space:r": own } = plan.elements;
+  const statsOn = (levelId: unknown) => withPackSet(SET, () => evaluateSiteStatistics({ ...plan, elements: { ...plan.elements, "space:r": { ...own, levelId }, span: { ...own, id: "span", levelId, bounds: { kind: "outline", outline: box([0, 0], [5_000, 5_000]) } } } as unknown as ModelState["elements"] }, limits));
+  expect(statsOn("L1").totalGfaSqFt).toBe(269.1);
+  expect(statsOn(NaN).totalGfaSqFt).toBe(366);
+});

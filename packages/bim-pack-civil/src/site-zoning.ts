@@ -500,14 +500,14 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   let roomAllSqFt = 0;
   // Rooms inside a space that is counted already (a suite) add no area of their own.
   const nestedRooms = new Set<string>();
-  const drawnSpaces = new Map<Space["levelId"], (Extent & { readonly outline: readonly Vec2[] })[]>();
+  const drawnSpaces = new Map<Space["levelId"], (Extent & Pick<Space, "levelId"> & { readonly outline: readonly Vec2[] })[]>();
   for (const sp of spaces) {
     if (sp.bounds.kind !== "outline") continue;
     const { outline } = sp.bounds;
     const bounds = measuredAreaSqFt(outline) === null ? null : polygonBounds(outline);
     if (!bounds) continue;
     const { min, max } = bounds, here = drawnSpaces.get(sp.levelId) ?? [];
-    here.push({ outline, west: min.x - 1, east: max.x + 1, south: min.y - 1, north: max.y + 1 });
+    here.push({ levelId: sp.levelId, outline, west: min.x - 1, east: max.x + 1, south: min.y - 1, north: max.y + 1 });
     drawnSpaces.set(sp.levelId, here);
   }
   const levelOfLinkedRoom = new Map<string, Space["levelId"]>();
@@ -569,10 +569,10 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
     if (sf > MIN_ROOM_SQFT) {
       // Nor does a room with a space of its own that lies inside a drawn space on that level.
       // The box around the space rules out nearly all of them before the exact test.
-      const corner = rm.outline?.[0], near = levelOfLinkedRoom.has(rm.id) ? drawnSpaces.get(levelOfLinkedRoom.get(rm.id)) ?? [] : [];
+      const corner = rm.outline?.[0], spaceLevel = levelOfLinkedRoom.get(rm.id), near = levelOfLinkedRoom.has(rm.id) ? drawnSpaces.get(spaceLevel) ?? [] : [];
       tally(near.length);
       const insideDrawnSpace = corner !== undefined && near.some((sp) =>
-        corner.x >= sp.west && corner.x <= sp.east && corner.y >= sp.south && corner.y <= sp.north && containsOutline(sp.outline, rm.outline));
+        sp.levelId === spaceLevel && corner.x >= sp.west && corner.x <= sp.east && corner.y >= sp.south && corner.y <= sp.north && containsOutline(sp.outline, rm.outline));
       const addedSqFt = nestedRooms.has(rm.id) || insideDrawnSpace ? 0 : sf;
       roomAllSqFt += addedSqFt;
       if ((!allSlabSqFt || (isGround && !groundSlabSqFt)) && parcel &&
@@ -1772,6 +1772,9 @@ export const cachedBuildingGeometry = oncePerRevision("civil.buildingGeometry", 
 /** What the site statistics read: also what can be over a slab, and the types and materials that decide whether it is. */
 export const SITE_LINT_READS = ["zone", "slab", "wall", "architecture.roof", "room", "space", "level", "part", "ceiling", "component", "space_separator", "element_type", "part_type", "service_catalog"] as const;
 
+/** Asked for once in each run of the checks. Seeing that an edited model is still the same takes going over all of it. */
+const statsIn = (ctx: RuleContext): SiteStatisticsResult => ctx.once("civil.siteStats", () => cachedSiteStats(ctx.model));
+
 export const SITE_ZONING_LINT_RULES: readonly RuleDef[] = [
   {
     id: "civil.setback_encroachment",
@@ -1784,7 +1787,7 @@ export const SITE_ZONING_LINT_RULES: readonly RuleDef[] = [
     reads: SITE_LINT_READS,
     run(ctx: RuleContext, el: BimElement) {
       if (el.kind !== "zone" || !isZoneOfCivilClass(el, SITE_LAYOUT_CLASS.setback)) return;
-      const stats = cachedSiteStats(ctx.model);
+      const stats = statsIn(ctx);
       const isOneOf = stats.setbacks.surelyBrokenIds?.includes(el.id) === true;
       const hits = stats.setbacks.encroachments.filter((e) => e.setbackId === el.id && (isOneOf || !e.inDoubt));
       if (hits.length === 0) return;
@@ -1811,7 +1814,7 @@ export const SITE_ZONING_LINT_RULES: readonly RuleDef[] = [
     reads: SITE_LINT_READS,
     run(ctx: RuleContext, el: BimElement) {
       if (el.kind !== "zone" || !isZoneOfCivilClass(el, SITE_LAYOUT_CLASS.easement)) return;
-      const stats = cachedSiteStats(ctx.model);
+      const stats = statsIn(ctx);
       const ez = stats.easements.find((e) => e.id === el.id);
       if (!ez || !hasSureConflict(ez)) return;
       const out = zoneOutlineOf(el);
@@ -1837,7 +1840,7 @@ export const SITE_ZONING_LINT_RULES: readonly RuleDef[] = [
     reads: SITE_LINT_READS,
     run(ctx: RuleContext, el: BimElement) {
       if (el.kind !== "zone" || !isZoneOfCivilClass(el, SITE_LAYOUT_CLASS.parcel)) return;
-      const stats = cachedSiteStats(ctx.model);
+      const stats = statsIn(ctx);
       if (stats.parcelId !== el.id) return;
       const reasons: string[] = [];
       if (stats.scope.parking && !stats.parking.passParking && parkingRatioIsSet(stats.limits)) reasons.push(stats.controlBasis.stallsInDoubt ? `total ${stats.parking.providedTotal}, required count not certain` : `total ${stats.parking.providedTotal}/${stats.parking.requiredTotal}`);
