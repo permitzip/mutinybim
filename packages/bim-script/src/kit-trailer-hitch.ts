@@ -1,10 +1,15 @@
 // SPDX-License-Identifier: Apache-2.0
 import { copyPlainData } from "@permitzip/bim-kernel";
-import type { TrailerHitchInput } from "@permitzip/bim-moves";
+import type { TrailerHitchInput, TrailerHitchVerdict } from "@permitzip/bim-moves";
 import { replayField } from "./replay-field";
 
 export type TrailerHitchCheck =
-  | { readonly status: "accepted"; readonly verdict: "within_declared_limit" | "outside_declared_limit" | "not_proven"; readonly endRad: readonly [number, number]; readonly rangeRad: readonly [number, number] }
+  | {
+    readonly status: "accepted"; readonly verdict: TrailerHitchVerdict; readonly endRad: readonly [number, number]; readonly rangeRad: readonly [number, number];
+    readonly hitchVerdict?: TrailerHitchVerdict;
+    readonly secondJoint?: { readonly verdict: TrailerHitchVerdict; readonly endRad: readonly [number, number]; readonly rangeRad: readonly [number, number] };
+    readonly reason?: string;
+  }
   | { readonly status: "rejected"; readonly reason: string };
 
 const HITCH_DATA = { depth: 8, entries: 30_000, characters: 16_384 };
@@ -17,7 +22,7 @@ export async function trailerHitch(input: TrailerHitchInput, replay?: { witness:
   try {
     const field = replayField(replay, "witness");
     if (field === null) return rejected("shape");
-    receiving = copyPlainData(input, invalid, HITCH_DATA);
+    receiving = copyPlainData(input, invalid, HITCH_DATA, { optional: ["hitchSetBackM", "secondJoint"] });
     stored = field ? { witness: copyPlainData(field.value, invalid, HITCH_DATA) } : null;
   } catch { return rejected("shape"); }
   const { proveTrailerHitch, readTrailerHitchWitness } = await import("@permitzip/bim-moves");

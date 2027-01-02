@@ -122,3 +122,16 @@ test("the machine's settings and the image give the server's heap the same limit
   // One drawing process at its limit (2 GB), and 1 GB for the system.
   expect(limit(fly)).toBeLessThanOrEqual(machine - 3 * 1024);
 });
+
+test("the image warms the app factory as its runtime user without launching the server", () => {
+  const docker = readFileSync(path.resolve(__dirname, "../Dockerfile"), "utf8");
+  const user = docker.indexOf("useradd --system --uid 10001");
+  const warm = docker.indexOf("RUN HOME=/tmp setpriv --reuid=10001 --regid=10001 --clear-groups --");
+  const launch = docker.indexOf('CMD ["node", "--import", "tsx", "apps/mutinybim-web/src/server.ts"]');
+  expect(user).toBeGreaterThan(0);
+  expect(warm).toBeGreaterThan(user);
+  expect(launch).toBeGreaterThan(warm);
+  const build = docker.slice(warm, launch);
+  expect(build).toContain('await import("./apps/mutinybim-web/src/app.ts")');
+  expect(build).not.toContain("src/server.ts");
+});

@@ -38,10 +38,18 @@ Top and bottom offsets are X,Z. Left and right use Y,Z. Back uses X,Y. Hub IDs m
 
 Set `kind` to `sweep`. Supply `angleDeg` above 0 and up to 90, centreline `radiusMm`, and `inletStraightMm` and `outletStraightMm` to the tangent points. Use zero for a documented absence of a straight. Only uniform round sections with circular bore are supported. The `inlet` starts at the insertion point. The path starts along +X and turns towards +Y. Rotate the placement to orient the sweep. The `outlet` is at the end of the second straight. The sweep is a modeled part with a hollow section and requires the host geometry engine.
 
+### Couplings
+
+Set `kind` to `coupling` for an inline straight-through raceway coupling (such as set-screw, compression, threaded or solvent-weld). Supply overall `lengthMm`, sleeve `outerDiameterMm` and per-end `insertionDepthMm` (with `2 * insertionDepthMm < lengthMm` so a center stop remains). `outerDiameterMm` must contain both the supplied raceway outside diameter and any standard outside diameter from the routing table. Optional `couplingStyle` (`"set_screw" | "compression" | "threaded" | "solvent_weld"`) records drawing metadata without inferring a listing. The insertion point is the coupling centre; `inlet` sits at `-lengthMm / 2` along `-X` and `outlet` sits at `+lengthMm / 2` along `+X`.
+
+### Connectors
+
+Set `kind` to `connector` for an enclosure or box knockout raceway connector. Supply raceway-side `bodyLengthMm` and `bodyDiameterMm`, enclosure-side `threadLengthMm` and `threadDiameterMm`, and `insertionDepthMm` (`< bodyLengthMm`). `bodyDiameterMm` must contain both the supplied outside diameter and any standard outside diameter from the routing table, and `internalAreaMm2` must fit inside `threadDiameterMm`. Optional `connectorStyle` (`"set_screw" | "compression" | "threaded" | "insulated_throat"`) records drawing metadata only. The insertion point `[0, 0, 0]` sits at the enclosure shoulder stop: `raceway` sits at `-bodyLengthMm` along `-X` (matching conduit material and trade size) and `enclosure` sits at `+threadLengthMm` along `+X` (carrying `"electrical.port_kind": "enclosure_knockout"` and `"electrical.thread_diameter_mm"`).
+
 ## What the model carries
 
-The normal part command stores fixed type quantities and the drawing reference. `param.trade_size`, `param.outside_diameter` and `param.internal_area` read them back. The host can include them in part schedules. The run connects to the hub face at nominal size. Material mismatch is rejected through the common connector check. The optional `kernel.run_material` connector value holds an exact run material ID.
+The normal part command stores fixed type quantities and the drawing reference. `param.trade_size`, `param.outside_diameter` and `param.internal_area` read them back (plus body, sweep, coupling or connector dimensions). The host can include them in part schedules. The run connects to the hub face at nominal size. Material mismatch is rejected through the common connector check. The optional `kernel.run_material` connector value holds an exact run material ID.
 
-This work covers native project model persistence and plan views. There is no dedicated IFC raceway classification, fabrication export, connector or coupling catalog, bend compliance check, or verified pull-point reset. Trace through inline products when checking a path independently. A route ending at a part alone does not establish a pull point.
+This work covers native project model persistence and plan views for bodies (`LB`, `LL`, `LR`, `T`, `C`), circular sweeps, inline couplings and box/enclosure connectors. There is no dedicated IFC raceway classification, fabrication export, bundled manufacturer catalog, bend compliance check, or verified pull-point reset. Trace through inline products when checking a path independently. A route ending at a part alone does not establish a pull point.
 
 [Software tests](./__tests__/manufactured-raceway.test.ts) use synthetic records only.

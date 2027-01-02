@@ -16,7 +16,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`electrical.transformerSizingBlock`](#electricaltransformersizingblock): Build a live `electrical.transformer_sizing` calculation block descriptor (`{ template, options }`) for `documents.placeCalcBlock`.
 - [`electrical.officeReceptacleMinimum2020`](#electricalofficereceptacleminimum2020): Compare office building receptacle loads before demand under NEC 2020 220.14(I) and (K).
 - [`electrical.schoolLightingMinimum2020`](#electricalschoollightingminimum2020): Check the NEC 2020 Table 220.12 general lighting minimum for a school or university.
-- [`electrical.racewayProduct`](#electricalracewayproduct): Build a conduit body (LB, LL, LR, C or T) or a circular sweep from one drawing.
+- [`electrical.racewayProduct`](#electricalracewayproduct): Build a conduit body (LB, LL, LR, C or T), circular sweep, inline coupling or box/enclosure connector from one drawing.
 - [`electrical.luminaireSourceEvidence`](#electricalluminairesourceevidence): Review saved native fixture IDs, effective LM-63 distribution hashes, representative fallback, ratings, and aiming without emitting IES text.
 - [`electrical.reviewEquipmentSupply`](#electricalreviewequipmentsupply): Compare a named source's modeled supply to one equipment part and 1–99 distinct candidate parts by ID.
 - [`electrical.deviceLoadVa`](#electricaldeviceloadva): Read a device's effective circuit load as a power_apparent Measure, including its connection type.
@@ -481,13 +481,13 @@ export default defineScript({
 
 ## electrical.racewayProduct
 
-Build a conduit body (LB, LL, LR, C or T) or a circular sweep from one drawing. Returns a part definition for save_part_types. Supply maker, catalog, source, conduitType, tradeInches, outsideDiameterMm and internalAreaMm2. Face the cover with the top hub up. Give offsets in X,Z on top and bottom, Y,Z on sides, X,Y on the back. Sweeps start along +X and turn toward +Y. Verify product listing, access and pull points separately.
+Build a conduit body (LB, LL, LR, C or T), circular sweep, inline coupling or box/enclosure connector from one drawing. Returns a part definition for save_part_types. Supply maker, catalog, source, conduitType, tradeInches, outsideDiameterMm and internalAreaMm2. Face body covers (+Z) with top hub up (+Y); sweeps start along +X and turn toward +Y; couplings and connectors lie along local X (connector shoulder stop at [0,0,0], raceway hub at -X, knockout hub at +X). Verify product listing, access and pull points separately.
 
 ```ts
 racewayProduct(ctx: ScriptContext, spec: RacewayProductSpec): PartTypeDefinition
 ```
 
-Topics: conduit body, conduit fitting, conduit sweep, manufactured sweep, EMT fitting, raceway fitting, LB conduit body, conduit hubs, raceway product, electrical.raceway_product
+Topics: conduit body, conduit fitting, conduit sweep, manufactured sweep, conduit coupling, EMT coupling, conduit connector, EMT connector, box connector, raceway coupling, EMT fitting, raceway fitting, LB conduit body, conduit hubs, raceway product, electrical.raceway_product
 
 <details><summary>Example script</summary>
 
@@ -502,7 +502,10 @@ export default defineScript({
   parameters: {},
   run(ctx) {
     const bodyId = "example.raceway-ll", sweepId = "example.raceway-sweep";
-    if (ctx.model.find(bodyId) || ctx.model.find(sweepId)) throw new Error("The sample types already exist. Use a fresh model.");
+    const couplingId = "example.raceway-coupling", connectorId = "example.raceway-connector";
+    if (ctx.model.find(bodyId) || ctx.model.find(sweepId) || ctx.model.find(couplingId) || ctx.model.find(connectorId)) {
+      throw new Error("The sample types already exist. Use a fresh model.");
+    }
     const section = {
       maker: "Synthetic", source: "Example drawing A, page 1", conduitType: "emt",
       tradeInches: 0.75, outsideDiameterMm: 23.42, internalAreaMm2: 343,
@@ -518,9 +521,30 @@ export default defineScript({
       ...section, catalog: "SW-1", kind: "sweep", angleDeg: 90, radiusMm: 157,
       inletStraightMm: 30, outletStraightMm: 50,
     });
-    ctx.report("Type dimensions in mm and mm²", { body: body.typeValues, sweep: sweep.typeValues });
-    ctx.edit({ type: "save_part_types", types: [{ typeId: bodyId, definition: body }, { typeId: sweepId, definition: sweep }] });
-    ctx.note({ publicNote: "Add two synthetic EMT fitting types for the drawing example." });
+    const coupling = electrical.racewayProduct(ctx, {
+      ...section, catalog: "CP-1", kind: "coupling", lengthMm: 52, outerDiameterMm: 28,
+      insertionDepthMm: 22, couplingStyle: "set_screw",
+    });
+    const connector = electrical.racewayProduct(ctx, {
+      ...section, catalog: "CN-1", kind: "connector", bodyLengthMm: 34, bodyDiameterMm: 30,
+      threadLengthMm: 14, threadDiameterMm: 26.6, insertionDepthMm: 22, connectorStyle: "insulated_throat",
+    });
+    ctx.report("Type dimensions in mm and mm²", {
+      body: body.typeValues,
+      sweep: sweep.typeValues,
+      coupling: coupling.typeValues,
+      connector: connector.typeValues,
+    });
+    ctx.edit({
+      type: "save_part_types",
+      types: [
+        { typeId: bodyId, definition: body },
+        { typeId: sweepId, definition: sweep },
+        { typeId: couplingId, definition: coupling },
+        { typeId: connectorId, definition: connector },
+      ],
+    });
+    ctx.note({ publicNote: "Add synthetic EMT body, sweep, coupling and connector fitting types for the drawing example." });
   },
 });
 ```

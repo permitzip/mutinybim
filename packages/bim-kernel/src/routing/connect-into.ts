@@ -10,7 +10,7 @@ import { asElementId, type BimElement, type ElementId, type ModelState, type Vec
 import { workAxes, workingAngleOf } from "../work-frame";
 import { Chain } from "./command-chain";
 import { FLEX_DOMAIN, FLEX_LENGTH_WARNING_MM } from "./flex";
-import { connectorSize, hostHalfHeight, isPlumbRiserSegment, isVertical, partConnector, portInfo, segmentAxisLengthMm } from "./geometry";
+import { connectorMountOnly, connectorSize, hostHalfHeight, isPlumbRiserSegment, isVertical, partConnector, portInfo, segmentAxisLengthMm } from "./geometry";
 import { uprightPaths } from "./facing-verticals";
 import { frameShiftMm } from "./levels-across";
 import { resolveSegmentFlowSign } from "./flow-direction";
@@ -207,6 +207,7 @@ function sourceEnd(elements: Elements, source: ConnectIntoSource): SourceEnd | M
     const label = `${name}'s ${w.connector.label.toLowerCase()}`;
     if (el.links?.[source.port]) return `${label} is already connected`;
     const conn = w.connector;
+    if (connectorMountOnly(conn)) return `${label} is a mounting port and cannot take a routed run`;
     return { source, label, position: w.position, direction: w.direction, levelId: el.levelId, carries: conn.domain, size: null, connectorSizeFor: (like) => connectorSize(conn, like), systemKind: conn.systemKind, systemId: null, part: { partId: el.id, connectorId: source.port }, ownRunId: null };
   }
   if (el.kind === "run_segment" || el.kind === "run_fitting") {

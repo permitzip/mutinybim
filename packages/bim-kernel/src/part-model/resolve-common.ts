@@ -2,6 +2,7 @@ import type { Frame, Mat4Tuple, SolidProgram, Vec3Tuple } from "@permitzip/bim-g
 import type { UnitSystem } from "../display-units";
 import type { Dim } from "../part-dim";
 import { BUILTIN_PLANES, type DetailLevel, type PartModel, type PlaneAxis, type ReferencePlane, type Sketch } from "./schema";
+import type { PartModel2 } from "./schema-2";
 import type { ResolvedSkin } from "./skin";
 import type { Steps } from "../steps";
 import { solveSketch, type PlaneLine, type SketchSolution } from "./sketch";
@@ -13,6 +14,27 @@ import { solveSketch, type PlaneLine, type SketchSolution } from "./sketch";
  */
 
 export const DEFAULT_CIRCULAR_SEGMENTS = 48;
+
+/** Identify the authored boundary before circles and straight edges become the same list of vertices.
+ * A ring has a circular exterior. A straight profile with holes isn't a simple filled polygon. */
+export function simpleProfileBoundary(model: Pick<PartModel2, "profiles" | "sketches">, id: string): "circle" | "polygon" | null {
+  const profile = model.profiles.find(p => p.id === id);
+  const sketch = model.sketches.find(s => s.id === profile?.sketch);
+  if (!profile || !sketch) return null;
+  const drawn = profile.outer.edges.map(edge => sketch.entities.find(e => e.id === edge)?.kind);
+  if (drawn.length === 1 && drawn[0] === "circle") return "circle";
+  if (profile.holes?.length) return null;
+  return (drawn.length === 1 && drawn[0] === "rectangle") || (drawn.length > 0 && drawn.every(kind => kind === "line")) ? "polygon" : null;
+}
+
+type Outline = readonly (readonly [number, number])[];
+
+/** A hole that reaches past its circle may be drawn as more solid, not less. */
+export function liesInRound(hole: Outline, circle: Outline): boolean {
+  const mean = (i: 0 | 1) => circle.reduce((sum, p) => sum + p[i], 0) / circle.length;
+  const u = mean(0), v = mean(1), from = ([x, y]: Outline[number]) => Math.hypot(x - u, y - v);
+  return Math.max(...hole.map(from)) <= Math.min(...circle.map(from));
+}
 
 export interface ModelIssue {
   readonly field: string;

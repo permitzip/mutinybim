@@ -9,7 +9,7 @@ import type { ComponentProps, ReactNode } from "react";
 import { randomUUID } from "node:crypto";
 import { StorageCard, UploadCard, type UploadListing } from "./upload-views";
 import type { Usage } from "./uploads";
-import { assistantAnchor, labels as permissionLabels, groups as permissionGroups, type Choices } from "./assistant-permissions";
+import { assistantAnchor, labels as permissionLabels, groups as permissionGroups, type Choices, type PdfChoice } from "./assistant-permissions";
 import type { PermissionReview } from "./permission-proposals";
 import { cliGrant } from "./cli-grant";
 import { requestedPlanReview, returnedPlanReview } from "./approval-feedback";
@@ -1910,6 +1910,7 @@ function Code({ children }: { children: ReactNode }) {
 export interface ConnectView {
   readonly savedAssistant?: string;
   readonly choices?: ReadonlyMap<string, Choices>;
+  readonly pdfChoices?: ReadonlyMap<string, ReadonlyMap<string, PdfChoice>>;
   readonly models: readonly ModelRow[];
   readonly keys: readonly AgentKeyRow[];
   readonly assistants: readonly AssistantGrantRow[];
@@ -2037,6 +2038,40 @@ export function permissionReviewPage(config: WebConfig, user: UserRow, review: P
   );
 }
 
+function SharedPdfChoices({ assistant, models, choices }: {
+  assistant: AssistantGrantRow; models: readonly ModelRow[]; choices: ReadonlyMap<string, PdfChoice> | undefined;
+}) {
+  if (!choices || !models.length) return null;
+  const count = models.filter(model => choices.get(model.id)?.enabled).length;
+  return (
+    <details className="w-full border-t border-(--mutiny-border) pt-3 text-sm">
+      <summary className="cursor-pointer font-semibold">Shared PDF uploads · {count ? `Allowed on ${count} of ${models.length} models` : "Ask every time"}</summary>
+      <p className="my-3">
+        Allow this connection to add new PDFs without asking each time. Everyone with model access can read them on all branches.
+        Files use your storage quota. Each choice takes effect immediately and stays on until you revoke it or disconnect.
+        File changes, deletions and model edits keep their existing rules.
+      </p>
+      {models.map(model => {
+        const choice = choices.get(model.id);
+        const allowed = choice?.enabled === true;
+        const label = allowed ? "Revoke PDF permission" : "Allow PDF uploads";
+        return (
+          <ConfirmForm key={model.id} action={`/connect/assistants/${assistant.id}/shared-pdfs`}
+            question={allowed ? `Ask again before adding PDFs to ${model.name}?` :
+              `Allow ${assistant.client_name} to add PDFs to ${model.name} without asking each time? Everyone with access can read them on all branches.`}
+            className="flex flex-wrap items-center gap-2 border-t border-(--mutiny-border) py-2">
+            <input type="hidden" name="model" value={model.id} />
+            <input type="hidden" name="previous" value={choice?.version ?? "initial"} />
+            <input type="hidden" name="action" value={allowed ? "ask" : "allow"} />
+            <span className="min-w-0 flex-1 [overflow-wrap:anywhere]">{model.name} <span className="text-(--mutiny-muted)">{model.id}</span></span>
+            <Button type="submit" size="sm" variant="outline" aria-label={`${label} for ${model.name}`}>{label}</Button>
+          </ConfirmForm>
+        );
+      })}
+    </details>
+  );
+}
+
 export function connectPage(config: WebConfig, user: UserRow, view: ConnectView, flash?: Flash): string {
   const { models, keys, assistants, newKey } = view;
   const mcpUrl = `${config.origin}/mcp`;
@@ -2123,6 +2158,7 @@ export function connectPage(config: WebConfig, user: UserRow, view: ConnectView,
                   </Button>
                 </ConfirmForm>
                 <PermissionFields assistant={a} choices={view.choices?.get(a.id)} saved={view.savedAssistant === a.id} />
+                <SharedPdfChoices assistant={a} models={models} choices={view.pdfChoices?.get(a.id)} />
               </li>
             ))}
           </ul>

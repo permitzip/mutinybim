@@ -135,6 +135,15 @@ and saving. A new sign-in starts fresh. Only the signed-in person can edit
 these rules at `/connect#assistant-permissions`. They do not grant model or
 company rights. Branch rules are separate.
 
+**Shared PDF uploads** has a separate choice for each model you own, on
+hosts that support uploads. Open the section under the connection and
+choose **Allow PDF uploads** beside one model. Every person with model
+access can read the new PDFs on all branches. The permission covers adding
+new PDFs only. Each upload still needs its own preview. With
+`standingApproval: true`, the assistant can apply that exact preview without
+another prompt. Choose **Revoke PDF permission** to restore prompting.
+Changing the permission invalidates earlier upload previews.
+
 A single request needs every relevant choice. Publishing a walkthrough
 with a PDF on both galleries requires publishing, drawings, homepage and
 portfolio. Creating a shared model requires both creation and the requested

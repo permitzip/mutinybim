@@ -180,8 +180,8 @@ export function firePumpNfpa20SheetSpec(request: CalcSheetBuildRequest): CalcShe
   const curveRows: string[][] = [
     ["0% Churn (shutoff)", "0 gpm", `${fmt(r.churnPressurePsi, 1)} psi`, `${fmt(r.maxSystemPressurePsi, 1)} psi`, `${fmt(r.churnRatio * 100, 1)}% (<= 140%)`, churnAnchorOk ? "PASS" : "FAIL"],
     ["Design demand", `${fmt(r.demandFlowGpm, 0)} gpm`, `${fmt(r.pumpBoostAtDemandPsi, 1)} psi`, `${fmt(r.dischargePressureAtDemandPsi, 1)} psi`, r.curveAnchorsOk ? `${fmt(r.operatingPct, 1)}% (<= 150%)` : `${fmt(r.operatingPct, 1)}% (curve unverified)`, r.curveAnchorsOk && r.demandPressureOk && r.operatingPointOk ? "PASS" : "FAIL"],
-    ["100% Rated", `${fmt(r.ratedFlowGpm, 0)} gpm`, ratedBoostMatches ? `${fmt(r.ratedPressurePsi, 1)} psi` : `${fmt(r.ratedPressurePsi, 1)} psi (modeled ${fmt(r.pumpBoostAtRatedPsi, 1)})`, `${fmt(r.suctionResidualPsi + r.ratedPressurePsi, 1)} psi`, ratedBoostMatches ? "100.0% rated" : `Modeled ${fmt(r.pumpBoostAtRatedPsi, 1)} vs declared ${fmt(r.ratedPressurePsi, 1)} psi`, ratedBoostMatches ? "REF" : "FAIL"],
-    ["150% Overload", `${fmt(r.overloadFlowGpm, 0)} gpm`, overloadBoostMatches ? `${fmt(r.overloadPressurePsi, 1)} psi` : `${fmt(r.overloadPressurePsi, 1)} psi (modeled ${fmt(r.pumpBoostAtOverloadPsi, 1)})`, `${fmt(r.suctionPressure150Psi + r.overloadPressurePsi, 1)} psi`, overloadBoostMatches ? `${fmt(r.overloadRatio * 100, 1)}% (>= 65%)` : `Modeled ${fmt(r.pumpBoostAtOverloadPsi, 1)} vs declared ${fmt(r.overloadPressurePsi, 1)} psi`, overloadAnchorOk ? "PASS" : "FAIL"],
+    ["100% Rated", `${fmt(r.ratedFlowGpm, 0)} gpm`, ratedBoostMatches ? `${fmt(r.ratedPressurePsi, 1)} psi` : `${fmt(r.ratedPressurePsi, 1)} psi (modeled ${fmt(r.pumpBoostAtRatedPsi, 1)})`, r.dischargePressureAtRatedPsi === null ? "Unavailable" : `${fmt(r.dischargePressureAtRatedPsi, 1)} psi`, ratedBoostMatches ? "100.0% rated" : `Modeled ${fmt(r.pumpBoostAtRatedPsi, 1)} vs declared ${fmt(r.ratedPressurePsi, 1)} psi`, ratedBoostMatches ? "REF" : "FAIL"],
+    ["150% Overload", `${fmt(r.overloadFlowGpm, 0)} gpm`, overloadBoostMatches ? `${fmt(r.overloadPressurePsi, 1)} psi` : `${fmt(r.overloadPressurePsi, 1)} psi (modeled ${fmt(r.pumpBoostAtOverloadPsi, 1)})`, r.dischargePressureAtOverloadPsi === null ? "Unavailable" : `${fmt(r.dischargePressureAtOverloadPsi, 1)} psi`, overloadBoostMatches ? `${fmt(r.overloadRatio * 100, 1)}% (>= 65%)` : `Modeled ${fmt(r.pumpBoostAtOverloadPsi, 1)} vs declared ${fmt(r.overloadPressurePsi, 1)} psi`, overloadAnchorOk ? "PASS" : "FAIL"],
     [
       "Curve anchor check",
       "0 / 100 / 150%",
@@ -191,7 +191,7 @@ export function firePumpNfpa20SheetSpec(request: CalcSheetBuildRequest): CalcShe
       r.curveAnchorsOk
         ? "Matches declared anchors"
         : `Declared ${fmt(r.churnPressurePsi, 1)} / ${fmt(r.ratedPressurePsi, 1)} / ${fmt(r.overloadPressurePsi, 1)} psi`,
-      r.curveAnchorsOk ? "Monotonic non-increasing" : r.curveConflicts.join("; "),
+      r.curveAnchorsOk ? "Anchors non-increasing" : r.curveConflicts.join("; "),
       r.curveAnchorsOk ? "PASS" : "FAIL",
     ],
     ["Max churn working pressure", "0 gpm", `${fmt(r.maxSystemPressurePsi, 1)} psi`, `Limit ${fmt(r.componentRatingPsi, 0)} psi`, r.pressureReliefOrHighRatingRequired ? "Relief / 300 psi req." : "Within rating", r.churnOverpressureOk ? "PASS" : "FAIL"],

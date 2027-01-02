@@ -259,9 +259,12 @@ test("the live form prints the solved cases and says which rows are one sprinkle
   expect(form(slack).grid.rows[1]?.slice(4, 7)).toEqual(["0.000", readTree(slack, "s").totalGpm.toFixed(3), "0.000"]);
   expect(shown.notes.join(" ")).toContain(pin(model).snapshotDigest.slice(0, 23));
   expect(form(sharedType(model)).grid.rows.map(r => r.at(-1))).toEqual(["-", "NO"]);
+  expect(shown.notes.join(" ")).toContain("Q^1.852 tested to 100.000 gpm");
+  expect(form(supplied(1)).grid.rows.map(r => r[7])).toEqual(["Above test", "Above test", "Above test"]);
   expect(form(fixture(0)).grid.rows.map(r => r[7])).toEqual(["Unknown", "Unknown", "Unknown"]);
   expect(form({ ...model, partialRead: true }).problem).toContain("INCOMPLETE_SCOPE");
   const metric = form(apply(model, { type: "set_model_unit_system", expected: "imperial", unitSystem: "metric" }));
+  expect(metric.notes.join(" ")).toContain("Q^1.852 tested to 6.309 L/s");
   expect(metric.grid.headings).toEqual(expect.arrayContaining(["Entry kPa", "Change kPa", "Change L/s", "Supply margin kPa"]));
   expect(form({ ...model, revision: asRevision(model.revision + 1) }).notes.join(" ")).toContain("rev " + (model.revision + 1));
 });

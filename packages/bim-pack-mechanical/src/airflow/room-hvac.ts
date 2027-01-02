@@ -53,6 +53,19 @@ function reading({ part, def }: Device, keys: readonly string[]): Reading | unde
   return result;
 }
 
+function authoredParameter(part: PartInstance, def: PartTypeDefinition, name: string): boolean {
+  return part.values[name] !== undefined || def.typeValues[name] !== undefined || paramNamed(def, name)?.formula !== undefined;
+}
+
+/** A bound flow is authored by the project only when its parameter has an instance value, type value or formula. */
+function authoredFlow(part: PartInstance, def: PartTypeDefinition, connectorId: string): boolean {
+  const flow = def.connectors.find(c => c.id === connectorId)?.flow;
+  if (flow === undefined) return part.values[AIRFLOW_KEY] !== undefined || authoredParameter(part, def, "airflow");
+  if (typeof flow === "number") return true;
+  if ("formula" in flow) return true;
+  return authoredParameter(part, def, flow.param);
+}
+
 function opening(device: Device, face: RoomTerminalFace) {
   const width = reading(device, [CLEAR_WIDTH, "clear_width_mm"]);
   const depth = reading(device, [CLEAR_DEPTH, "clear_depth_mm"]);
@@ -189,8 +202,8 @@ export function deriveRoomHVAC(model: ModelState, { mapping, refused }: RoomTerm
       issues.add("Restore the terminal and type for " + id + ".");
       continue;
     }
-    // These ceiling necks read the airflow parameter. A generic library fallback is not a project flow.
-    if (part.values[AIRFLOW_KEY] === undefined && part.values.airflow === undefined && def.typeValues.airflow === undefined && !paramNamed(def, "airflow")?.formula) {
+    // Follow the connector binding that produced the face flow. A generic library fallback is not a project flow.
+    if (!authoredFlow(part, def, face.connectorId)) {
       issues.add(id + " needs an authored airflow on the terminal.");
     }
     const packFlow = part.values[AIRFLOW_KEY];

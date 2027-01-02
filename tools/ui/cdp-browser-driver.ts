@@ -25,7 +25,8 @@
 
 import { spawn, type ChildProcess } from "node:child_process";
 import { randomUUID } from "node:crypto";
-import { existsSync, mkdtempSync, rmSync } from "node:fs";
+import { existsSync, mkdtempSync } from "node:fs";
+import { rm } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import path from "node:path";
 import WebSocket, { type RawData } from "ws";
@@ -874,6 +875,7 @@ export async function createCdpBrowserDriver(
   let blockedByGuardUntilMs = 0;
   let closed = false;
   let closingPromise: Promise<void> | null = null;
+  let cleanupError: Error | undefined;
   const driverDomMutationCount = 0;
 
   const trackAsync = (task: Promise<void>): void => {
@@ -939,8 +941,11 @@ export async function createCdpBrowserDriver(
         await transport.send("Browser.close", {}).catch(() => {});
       } finally {
         await transport.close().catch(() => {});
-        if (options.onCloseCleanup) {
-          await Promise.resolve(options.onCloseCleanup()).catch(() => {});
+        try {
+          await options.onCloseCleanup?.();
+        } catch (cause) {
+          // Preserve a guard's refusal. Explicit close callers must learn that cleanup failed.
+          cleanupError = new Error("Browser cleanup failed.", { cause });
         }
       }
     })();
@@ -1695,14 +1700,17 @@ export async function createCdpBrowserDriver(
 
     async close(): Promise<void> {
       await closeDriverInternal("explicit_close");
+      if (cleanupError) throw cleanupError;
     },
   };
 
   if (options.initialUrl !== undefined) {
     const initialOutcome = await driver.navigate(options.initialUrl);
     if (initialOutcome.decision === "refuse") {
-      await driver.close();
-      throw new BrowserDriverGuardError(initialOutcome.code, initialOutcome.message);
+      await closeDriverInternal(initialOutcome.code);
+      const refusal = new BrowserDriverGuardError(initialOutcome.code, initialOutcome.message);
+      if (cleanupError) refusal.cause = cleanupError;
+      throw refusal;
     }
   }
 
@@ -1795,38 +1803,42 @@ async function waitForDevToolsWsUrl(
   });
 }
 
-async function stopChildProcess(child: ChildProcess): Promise<void> {
-  if (child.exitCode !== null || child.signalCode !== null) return;
-  await new Promise<void>((resolve) => {
-    let done = false;
-    const finish = () => {
-      if (done) return;
-      done = true;
-      clearTimeout(killTimer);
-      clearTimeout(giveUpTimer);
-      child.off("exit", finish);
-      resolve();
-    };
-    child.once("exit", finish);
+// Register at spawn. The child can exit before Browser.close returns, and its
+// helpers can still write to the profile until their inherited pipes close.
+function childCleanup(child: ChildProcess, removeProfile: () => Promise<void>): () => Promise<void> {
+  const closed = new Promise<void>((resolve) => child.once("close", () => resolve()));
+  const signal = (name: NodeJS.Signals) => {
+    if (child.exitCode !== null || child.signalCode !== null) return;
     try {
-      child.kill("SIGTERM");
+      child.kill(name);
     } catch {
-      finish();
-      return;
+      // The process may already be gone. Still wait for its pipes.
     }
-    const killTimer = setTimeout(() => {
-      if (child.exitCode === null && child.signalCode === null) {
-        try {
-          child.kill("SIGKILL");
-        } catch {
-          // Process already gone.
-        }
-      }
-    }, 2_000);
+  };
+  const stop = async () => {
+    signal("SIGTERM");
+    const killTimer = setTimeout(() => signal("SIGKILL"), 2_000);
     killTimer.unref();
-    const giveUpTimer = setTimeout(finish, 4_000);
-    giveUpTimer.unref();
-  });
+    try {
+      await new Promise<void>((resolve, reject) => {
+        const deadline = setTimeout(() => reject(new Error("Browser did not close.")), 4_000);
+        deadline.unref();
+        void closed.then(() => {
+          clearTimeout(deadline);
+          resolve();
+        });
+      });
+    } catch (err) {
+      // Do not race a live writer even if the caller's shutdown deadline expired.
+      void closed.then(removeProfile).catch(() => {});
+      throw err;
+    } finally {
+      clearTimeout(killTimer);
+    }
+    await removeProfile();
+  };
+  let pending: Promise<void> | undefined;
+  return () => (pending ??= stop());
 }
 
 /**
@@ -1849,9 +1861,9 @@ export async function launchHardenedCdpDriver(
   const userDataDir =
     options.userDataDir ?? mkdtempSync(path.join(tmpdir(), "mutinybim-cdp-profile-"));
 
-  const cleanupProfile = (): void => {
+  const cleanupProfile = async (): Promise<void> => {
     if (ownsUserDataDir) {
-      rmSync(userDataDir, { recursive: true, force: true });
+      await rm(userDataDir, { recursive: true, force: true, maxRetries: 5, retryDelay: 150 });
     }
   };
 
@@ -1870,7 +1882,7 @@ export async function launchHardenedCdpDriver(
       extraArgs,
     });
   } catch (err) {
-    cleanupProfile();
+    await cleanupProfile();
     throw err;
   }
 
@@ -1885,6 +1897,7 @@ export async function launchHardenedCdpDriver(
     stdio: ["ignore", "pipe", "pipe"],
   });
 
+  const cleanup = childCleanup(child, cleanupProfile);
   const launchTimeoutMs = options.launchTimeoutMs ?? 15_000;
   let transport: WebSocketCdpTransport | null = null;
 
@@ -1902,10 +1915,7 @@ export async function launchHardenedCdpDriver(
       initialUrl: options.initialUrl,
       clock: options.clock,
       onTraceRefusal: options.onTraceRefusal,
-      onCloseCleanup: async () => {
-        await stopChildProcess(child);
-        cleanupProfile();
-      },
+      onCloseCleanup: cleanup,
     });
 
     return Object.assign(driver, {
@@ -1915,8 +1925,12 @@ export async function launchHardenedCdpDriver(
     });
   } catch (err) {
     await transport?.close().catch(() => {});
-    await stopChildProcess(child);
-    cleanupProfile();
+    // A failed launch can already have closed the driver. Do not replace the
+    // navigation refusal with the same rejected cleanup promise on the way out.
+    await cleanup().catch((cause: unknown) => {
+      if (!(err instanceof BrowserDriverGuardError)) throw cause;
+      err.cause ??= cause;
+    });
     throw err;
   }
 }

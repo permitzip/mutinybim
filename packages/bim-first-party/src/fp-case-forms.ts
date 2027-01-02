@@ -78,9 +78,9 @@ export const FP_MINIMUM_CASES: FormScheduleDef = {
       const cases = raisedCases(model, before.systemId, before);
       verifyIds([...cases.map(c => c.typeId), ...before.audit.outlets.map(h => h.id)]);
       const answers = (solved: Pick<typeof before, "entryPsi" | "totalGpm" | "audit">) => {
-        const margin = solved.audit.supplyCurve?.marginPsi;
+        const curve = solved.audit.supplyCurve;
         return { entry: printed(u.p(solved.entryPsi), 3), total: printed(u.q(solved.totalGpm), 3),
-          margin: margin == null ? "Unknown" : printed(u.p(margin), 3),
+          margin: curve?.status === "above_range" ? "Above test" : curve?.marginPsi == null ? "Unknown" : printed(u.p(curve.marginPsi), 3),
           governs: solved.audit.criticalPaths.map(p => p.headId).join(", ") };
       };
       const row = (ids: readonly string[], values: Record<string, string>) => ({ ids, value: (path: string) => values[path] ?? "" });
@@ -94,7 +94,11 @@ export const FP_MINIMUM_CASES: FormScheduleDef = {
       const paper = u.columns(def, FP_MINIMUM_CASES);
       const receipt = (revision: number | string, snapshot: string) => "System " + before.systemId + " rev " + revision + ". Snapshot " + snapshot + ". Study only.";
       const snapshot = before.receipt.snapshotDigest.slice(0, 23);
+      const supply = before.audit.supplyCurve;
       const notes = [...paper.template.notes,
+        { mark: "S", text: supply
+          ? `Supply Q^${supply.exponent} tested to ${printed(u.q(supply.residualGpm), 3)} ${u.flow}. Margins only within test and with complete losses.`
+          : "No supply assessment." },
         { mark: "C", text: "Each row raises one type by " + printed(u.p(STEP_PSI), u.metric ? 3 : 0) + " " + u.pressure + " on an unsaved copy. Change is from the first row." },
         { mark: "T", text: "NO: the type is on more than one sprinkler, so the change is not one sprinkler's." },
         { mark: "D", text: receipt(before.revision, snapshot) }];

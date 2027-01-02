@@ -323,6 +323,67 @@ describe("plumbing.fire_pump_nfpa20 physics & NFPA 20-2022 compliance", () => {
 });
 
 describe("plumbing.fire_pump_nfpa20 live calc sheet block & script kit", () => {
+  const ratedPump = { rated_flow_gpm: 750, rated_pressure_psi: 100, demand_pressure_psi: 110 } as const;
+  function dischargeCells(input: Parameters<typeof plumbing.firePumpNfpa20Block>[0]) {
+    const block = plumbing.firePumpNfpa20Block(input);
+    expect(block.template).toBe(FIRE_PUMP_NFPA20_SHEET_ID);
+    const saved: typeof block = JSON.parse(JSON.stringify(block));
+    expect(firePumpNfpa20InputsFromOptions(saved.options)).toEqual({ inputs: input });
+    const sheet = firePumpNfpa20SheetSpec(saved);
+    if ("refused" in sheet) throw new Error(sheet.refused);
+    const rows = sheet.sections?.[0]?.rows;
+    return {
+      rated: rows?.find((row) => row[0] === "100% Rated")?.[3],
+      overload: rows?.find((row) => row[0] === "150% Overload")?.[3],
+      demand: rows?.find((row) => row[0] === "Design demand")?.[3],
+    };
+  }
+
+  it("keeps rated discharge at rated flow when demand changes on a saved pump block", () => {
+    const flow_test = { static_psi: 55, residual_psi: 40, test_flow_gpm: 1000 };
+    const atRating = { ...ratedPump, flow_test, demand_flow_gpm: 750 };
+    const aboveRating = { ...atRating, demand_flow_gpm: 900 };
+    // Rated discharge = 100 psi boost + 55 psi static - 15 psi drop scaled to 750 gpm.
+    const expected = 100 + 55 - 15 * (750 / 1000) ** 1.85;
+    expect(dischargeCells(atRating)).toEqual({ rated: "146.2 psi", overload: "101.3 psi", demand: "146.2 psi" });
+    expect(dischargeCells(aboveRating)).toEqual({ rated: "146.2 psi", overload: "101.3 psi", demand: "130.7 psi" });
+    expect(runCalc(aboveRating).dischargePressureAtRatedPsi).toBeCloseTo(expected, 8);
+  });
+
+  it.each([400, 750, 1000, 1125])("uses measured or flow-test suction at each discharge point for %i gpm demand", (flow) => {
+    const input = { ...ratedPump, demand_pressure_psi: 125, demand_flow_gpm: flow };
+    const direct = { ...input, suction_static_psi: 60, suction_residual_psi: 40 };
+    const result = runCalc(direct);
+    expect(result.dischargePressureAtRatedPsi).toBe(flow === 750 ? 140 : null);
+    expect(result.dischargePressureAtOverloadPsi).toEqual(flow === 1125 ? expect.closeTo(105, 8) : null);
+    expect(dischargeCells(direct)).toMatchObject({
+      rated: flow === 750 ? "140.0 psi" : "Unavailable",
+      overload: flow === 1125 ? "105.0 psi" : "Unavailable",
+    });
+    // The separate 150% suction check still evaluates the existing extrapolation.
+    expect(result.suctionPressure150Psi).toBeCloseTo(60 - 20 * (1125 / flow) ** 1.85, 8);
+
+    const tested = { ...input, flow_test: { static_psi: 60, residual_psi: 40, test_flow_gpm: 1000 } };
+    expect(runCalc(tested).dischargePressureAtOverloadPsi).toBeCloseTo(65 + 60 - 20 * (1125 / 1000) ** 1.85, 8);
+    expect(dischargeCells(tested)).toMatchObject({ rated: "148.3 psi", overload: "100.1 psi" });
+  });
+
+  it("does not infer either discharge from the 400 gpm reading alone", () => {
+    const direct = {
+      ...ratedPump,
+      demand_flow_gpm: 400,
+      demand_pressure_psi: 125,
+      suction_static_psi: 60,
+      suction_residual_psi: 60 - 20 * (400 / 1000) ** 1.85,
+    };
+    expect(dischargeCells(direct)).toMatchObject({ rated: "Unavailable", overload: "Unavailable" });
+  });
+
+  it("refuses incomplete direct suction readings", () => {
+    expect(firePumpNfpa20SheetSpec({ options: { ...ratedPump, demand_flow_gpm: 750, suction_static_psi: 55 } }))
+      .toHaveProperty("refused", expect.stringContaining("suction_residual_psi"));
+  });
+
   it("round-trips flat block options, refuses unknown options, and evaluates cleanly via placeCalcSheet", () => {
     const input = {
       mark: "FP-2D",
@@ -378,6 +439,8 @@ describe("plumbing.fire_pump_nfpa20 live calc sheet block & script kit", () => {
       status: "PASS",
       ratedFlowGpm: 750,
       ratedPressurePsi: 85,
+      dischargePressureAtRatedPsi: 125,
+      dischargePressureAtOverloadPsi: null,
       maxSystemPressurePsi: 157,
       driverHp: 50,
       suctionPipeIn: 6,
@@ -388,6 +451,8 @@ describe("plumbing.fire_pump_nfpa20 live calc sheet block & script kit", () => {
       status: "PASS",
       ratedFlowGpm: 1000,
       ratedPressurePsi: 115,
+      dischargePressureAtRatedPsi: expect.closeTo(115 + 65 - 17 * (1000 / 1200) ** 1.85, 8),
+      dischargePressureAtOverloadPsi: expect.closeTo(115 * 0.65 + 65 - 17 * (1500 / 1200) ** 1.85, 8),
       maxSystemPressurePsi: 203,
       totalDeratePct: 14,
       driverHp: 125,
@@ -493,6 +558,8 @@ describe("plumbing.fire_pump_nfpa20 live calc sheet block & script kit", () => {
     expect(badCalc.detail.overloadPressurePsi).toBe(85);
     expect(badCalc.detail.pumpBoostAtRatedPsi).toBeCloseTo(80, 4);
     expect(badCalc.detail.pumpBoostAtOverloadPsi).toBeCloseTo(80, 4);
+    expect(badCalc.detail.dischargePressureAtRatedPsi).toBeCloseTo(120, 4);
+    expect(badCalc.detail.dischargePressureAtRatedPsi).toBe(badCalc.detail.dischargePressureAtDemandPsi);
     expect(badCalc.detail.curveConflicts.some((c) => c.includes("0% churn") && c.includes("100% rated"))).toBe(true);
     expect(badCalc.detail.curveConflicts.some((c) => c.includes("150% overload") && c.includes("0% churn"))).toBe(true);
     expect(badCalc.detail.curveConflicts.some((c) => c.includes("modeled 100% rated boost"))).toBe(true);
@@ -575,6 +642,11 @@ describe("plumbing.fire_pump_nfpa20 live calc sheet block & script kit", () => {
     expect(badCurveRows.find((r) => r[0] === "Design demand")?.[5]).toBe("FAIL");
     expect(badCurveRows.find((r) => r[0] === "100% Rated")?.[5]).toBe("FAIL");
     expect(badCurveRows.find((r) => r[0] === "150% Overload")?.[5]).toBe("FAIL");
+    // Declared 100 and 85 psi remain visible, but the capped model delivers 80 psi at both points.
+    expect(badCurveRows.find((r) => r[0] === "100% Rated")?.[3]).toBe("120.0 psi");
+    expect(badCurveRows.find((r) => r[0] === "150% Overload")?.[3]).toBe("Unavailable");
+    const atOverload = { ...badInput, demand_flow_gpm: 1125 };
+    expect(dischargeCells(atOverload)).toMatchObject({ rated: "Unavailable", overload: "120.0 psi" });
     const badAnchorRow = badCurveRows.find((r) => r[0] === "Curve anchor check");
     expect(badAnchorRow?.[5]).toBe("FAIL");
     expect(badAnchorRow?.[2]).toContain("80.0 / 80.0 / 80.0");
