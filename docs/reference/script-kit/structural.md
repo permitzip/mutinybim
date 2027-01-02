@@ -39,6 +39,9 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`structural.checkSteelFrameFabrication`](#structuralchecksteelframefabrication): Experimental.
 - [`structural.exportSteelFrameFabrication`](#structuralexportsteelframefabrication): Experimental, NOT FOR FABRICATION.
 - [`structural.steelFrameIssues`](#structuralsteelframeissues): Experimental.
+- [`structural.saveSteelFrameJob`](#structuralsavesteelframejob): Experimental, NOT FOR FABRICATION.
+- [`structural.steelFrameJobs`](#structuralsteelframejobs): Experimental.
+- [`structural.removeSteelFrameJob`](#structuralremovesteelframejob): Experimental.
 - [`structural.loadCriteria`](#structuralloadcriteria): Read the Structural pack's saved Project gravity criteria by stable model level ID.
 - [`structural.loadCombinationEnvelope`](#structuralloadcombinationenvelope): Evaluate ASCE/SEI 7-22 LRFD (§2.3.1 basic, §2.3.6 seismic) and/or ASD (§2.4.1 basic, §2.4.5 seismic) load combinations and controlling max/min envelopes on unfactored scalar load effects (`D`, `L`, `Lr`, `S`, `R`, `W`, `Eh`, `F`, `H`, each with `{ value, source }`) in any consistent `unit`, via `struct.load_combinations`.
 - [`structural.loadCombinationsBlock`](#structuralloadcombinationsblock): Build a live `struct.load_combinations` calculation sheet block (`{ template, options }`) for `documents.placeCalcBlock`, printing unfactored load cases with sources, controlling LRFD/ASD max/min envelopes (and optional §12.4.3 overstrength envelopes), and the full ASCE 7-22 combination breakdown table.
@@ -1774,7 +1777,7 @@ export default defineScript({
 
 ## structural.checkSteelFrameFabrication
 
-Experimental. The to-do list before fabrication files for a steel frame of beams and columns, 250 members at most. Finds every beam end that meets a member of the job, its support and position (`column_flange`, `column_web` or `girder_web`), and says whether it is `ready`, a `missing_input` or `unsupported`, and why. Leave out `joints` to see what each one needs. It never refuses for a missing input and never assumes one. Wrong or contradictory values, unknown members and a design for another position are refused. A girder counts as a support only where the beam names it with `struct.start_support` or `struct.end_support`; one it only seems to meet is reported as a question. With `columnBases: "in_this_job"` it does the same for the base plate under each column. `plainEnds` names beams whose connections are not in this job. With `fastening.access` it also says for each joint whether its bolts have room to go in and be tightened (`boltAccess`: PASS, FAIL or NOT CHECKED). A single plate joins only an upright wide flange to a wide flange: at a channel, an angle or a tube the joint is `unsupported` and says why. The design is taken as its document states it and is not checked. Nothing is released.
+Experimental. The to-do list before fabrication files for a steel frame of beams and columns, 250 members at most. Finds every beam end that meets a member of the job, its support and position (`column_flange`, `column_web`, `girder_web`, or `column_wall` at a rectangular tube column), and says whether it is `ready`, a `missing_input` or `unsupported`, and why. Leave out `joints` to see what each one needs. It never refuses for a missing input and never assumes one. Wrong or contradictory values, unknown members and a design for another position are refused. A girder counts as a support only where the beam names it with `struct.start_support` or `struct.end_support`; one it only seems to meet is reported as a question. With `columnBases: "in_this_job"` it does the same for the base plate under each column. `plainEnds` names beams whose connections are not in this job. With `fastening.access` it also says for each joint whether its bolts have room to go in and be tightened (`boltAccess`: PASS, FAIL or NOT CHECKED). Every connection kind joins upright or level wide flanges, and `single_plate` also joins a beam to a rectangular tube column's wall: at a channel, an angle or any other tube the joint is `unsupported` and says why. The design is taken as its document states it and is not checked. Nothing is released.
 
 ```ts
 checkSteelFrameFabrication(ctx: ScriptContext, job: SteelFrameJob): SteelFrameFabricationReport
@@ -1897,7 +1900,7 @@ export default defineScript({
 
 ## structural.exportSteelFrameFabrication
 
-Experimental, NOT FOR FABRICATION. Queues one ZIP for a steel frame joined by single plates at column flanges, column webs and girder webs, with base plates under its columns: a drawing (PDF) and an NC1 file for each kind of piece, a DXF for each kind of plate, a drawing of each kind of welded assembly, erection plans, elevations on the grid lines, field connection details, an anchor rod setting plan, a 3D model (IFC4), the material, assembly, bolt and weld lists, registers of pieces, bolts, drawings, exceptions and checks (CSV), and `job-manifest.json`, which ties them together. Every sheet has its bill of materials at the top right, counted against the job, and its title block at the bottom right. `titleBlock` gives its project, job number and who drew it, which otherwise read NOT STATED. Plans give the top of steel of every beam, column and base plate. A plan or elevation that would be smaller than 1/8 in to the foot, or 1:100, goes on to as many sheets as it takes, with match lines and a key plan. The model gives the members and grid lines, so put `beam`, `column`, `grid` and `element_type` in reads. You give the connection and base plate designs, which one goes where, and the shop's preferences. `complete_job` writes nothing until everything is ready. `ready_pieces` leaves out every member at a joint that is not, and says PARTIAL. A failed check stops the whole job in both. A design can also state its `fastening` and `rodHardware`: hole type, nuts, washers and how they are put in. Anything it leaves out is printed as NOT STATED and listed in `exceptions`, never assumed. The plans show true north if the model has it (`set_true_north`, with `site` in reads). Without `issue`, marks are provisional and can change the next time. `issue` gives a revision, date and note, and `keepAs` names the job in the model: the script then adds one edit that keeps this issue there, and the next one goes on from it. Marks stay with their steel, a sheet that did not change is written again byte for byte, and `changes` says what did. A revision given out once is refused if the steel or the job is no longer as it was. `keepAs` needs steel that is already saved, and `struct.fabrication_issue` in reads. `previous` takes the `job-record.json` of a ZIP whose issue the model does not have. Members can be wide flanges, channels, angles, and rectangular, square and round tubes, or a made-up wide flange, each read from its own outline and label. `shapes` gives what the model lacks: a steel catalogue's rows, a name, or which wall a tube has. A shape known only from a table's row has one flange thickness, so its slope is not shown and that is listed. One whose corner curves are not known gets no machine file. `fastening.access` states the hardware sizes, the side the bolts go in from, the tool's own envelope with its source, and which steel is in place. Nothing is assumed: without it the answer is NOT CHECKED, a FAIL makes the joint `blocked` and stops `complete_job`, and every answer is in the bolt access register. Slopes, skews, braces, splices, moment connections and other connection types are not covered. No strength is checked. Read `notCovered` and `exceptions` to the person.
+Experimental, NOT FOR FABRICATION. Queues one ZIP for a steel frame, with base plates under its columns: a drawing (PDF) and an NC1 file for each kind of piece, a DXF for each kind of plate, a drawing of each kind of welded assembly, erection plans, elevations on the grid lines, field connection details, an anchor rod setting plan, a 3D model (IFC4.3), the material, assembly, bolt and weld lists, registers of pieces, bolts, drawings, exceptions and checks (CSV), and `job-manifest.json`, which ties them together. Every sheet has its bill of materials at the top right, counted against the job, and its title block at the bottom right. `titleBlock` gives its project, job number and who drew it, which otherwise read NOT STATED. Plans give the top of steel of every beam, column and base plate. A plan or elevation that would be smaller than 1/8 in to the foot, or 1:100, goes on to as many sheets as it takes, with match lines and a key plan. The model gives the members and grid lines, so put `beam`, `column`, `grid` and `element_type` in reads. You give the connection and base plate designs, which one goes where, and the shop's preferences. `complete_job` writes nothing until everything is ready. `ready_pieces` leaves out every member at a joint that is not, and says PARTIAL. A failed check stops the whole job in both. A design can also state its `fastening` and `rodHardware`: hole type, nuts, washers and how they are put in. Anything it leaves out is printed as NOT STATED and listed in `exceptions`, never assumed. The plans show true north if the model has it (`set_true_north`, with `site` in reads). Without `issue`, marks are provisional and can change the next time. `issue` gives a revision, date and note, and `keepAs` names the job in the model: the script then adds one edit that keeps this issue there, and the next one goes on from it. Marks stay with their steel, a sheet that did not change is written again byte for byte, and `changes` says what did. A revision given out once is refused if the steel or the job is no longer as it was. `keepAs` needs steel that is already saved, and `struct.fabrication_issue` in reads. `previous` takes the `job-record.json` of a ZIP whose issue the model does not have. Members can be wide flanges, channels, angles, and rectangular, square and round tubes, or a made-up wide flange, each read from its own outline and label. `shapes` gives what the model lacks: a steel catalogue's rows, a name, or which wall a tube has. A shape known only from a table's row has one flange thickness, so its slope is not shown and that is listed. One whose corner curves are not known gets no machine file. `fastening.access` states the hardware sizes, the side the bolts go in from, the tool's own envelope with its source, and which steel is in place. Nothing is assumed: without it the answer is NOT CHECKED, a FAIL makes the joint `blocked` and stops `complete_job`, and every answer is in the bolt access register. Beam ends take a `single_plate` at a column's flange or web, a girder's web or a rectangular tube column's wall, an `end_plate` at a column's flange or web, `clip_angles` at a column's flange or web or a girder's web, or `moment_plates` at a column's flange. `splices` joins two pieces of one wide flange end to end with `splice_plates`. Each takes every size from its document, since none is worked out from a load. The building can stand anywhere and at any angle. Sloped and skewed members, braces and gussets, seats, stiffeners, haunches and curved members are not covered: a joint of theirs is `unsupported` and says why. No strength is checked. Read `notCovered` and `exceptions` to the person.
 
 ```ts
 exportSteelFrameFabrication(ctx: ScriptContext, spec: SteelFrameExport): SteelFrameFabricationReport
@@ -1905,7 +1908,7 @@ exportSteelFrameFabrication(ctx: ScriptContext, spec: SteelFrameExport): SteelFr
 
 Topics: structural, steel, fabrication, shop drawing, assembly drawing, erection plan, erection elevation, anchor rod plan, base plate, cope, single plate, shear tab, NC1, DSTV, DXF, IFC, bolt list, weld list, channel, angle, HSS, tube, bolt access, wrench clearance, erectability, bill of materials, title block, drawing register, revision, export, ZIP, PDF
 
-Search phrases: shop drawings for a whole steel frame, shop drawings for a steel building, NC1 files for every beam and column, assembly drawings with welded plates, field bolt list for a steel frame, anchor rod setting plan, erection drawings for a steel building, reissue shop drawings after a change, DXF for connection plates, shop drawing of a channel or an angle, NC1 file for an HSS tube, is there room for the wrench at this bolt, bolt installation and tightening clearance
+Search phrases: shop drawings for a whole steel frame, shop drawings for a steel building, NC1 files for every beam and column, assembly drawings with welded plates, field bolt list for a steel frame, anchor rod setting plan, erection drawings for a steel building, reissue shop drawings after a change, DXF for connection plates, shop drawing of a channel or an angle, NC1 file for an HSS tube, is there room for the wrench at this bolt, bolt installation and tightening clearance, shop drawings for end plates or clip angles, moment connection with flange plates, beam or column splice
 
 <details><summary>Example script</summary>
 
@@ -2135,6 +2138,270 @@ export default defineScript({
     ctx.report("Checks", report.checks.map((c) => c.check));
     ctx.report("Not covered", report.notCovered);
     ctx.label("Steel frame files, NOT FOR FABRICATION");
+  },
+});
+```
+
+</details>
+
+## structural.saveSteelFrameJob
+
+Experimental, NOT FOR FABRICATION. One edit that keeps a steel fabrication job in the model under a name, or changes the one of that name. The Structural tab's Fabrication view then shows its steel in 3D as it is made: cut lengths, copes, holes, plates, angles, bolts, rods and welds, in place of the design steel or over it. The model keeps only the members' ids and the stated designs. Every solid is worked out from the members each time, so a changed beam never shows its old steel. Files given out under the same name (`keepAs`) are marked out of date in that view once their steel changes. The job takes the same options as `structural.checkSteelFrameFabrication`, without `issue`, `previous` and `keepAs`, and may be incomplete: members at a joint that is not ready are listed there with the reason. The members have to be in the model already, so save the steel first.
+
+```ts
+saveSteelFrameJob(ctx: ScriptContext, name: string, job: Omit<SteelFrameJob, "issue" | "previous" | "keepAs">): void
+```
+
+Topics: structural, steel, fabrication, 3D, connection, plate, bolt, weld, detailing, job
+
+Search phrases: show the steel connections in 3D, fabrication view of the steel, see bolts and plates in the 3D model, 3D model of steel details
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Experimental: end plates, clip angles, flange plates and a splice on one small steel frame, seen in 3D. NOT FOR FABRICATION.
+ *
+ * The members come from the model. Every connection size is stated here, as its document would state it. The sizes are made up to show
+ * the files. Nobody designed them, and no strength is checked.
+ *
+ * The job is kept in the model. Open the 3D view and choose Structural > Fabrication view to see the steel as it is made, in place of
+ * the design steel or over it. Change a beam and its solids are worked out again.
+ *
+ * Run it: `npm run example -- steel-connection-kinds`.
+ */
+import { building, defineScript, structural, units, type SteelFrameJob } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["beam", "column", "grid", "element_type", "site"] },
+  run(ctx) {
+    const { ft, in: inch } = units;
+    ctx.note({ publicNote: "Synthetic frame and connections. Not designed and not for fabrication." });
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+
+    // 1. The steel: two bays of 18 ft, one of 24 ft, all turned 30 degrees. The drawings and files follow whatever angle it stands at.
+    const turn = Math.PI / 6, at = (x: number, y: number) => ({ x: ft(2100 + x * Math.cos(turn) - y * Math.sin(turn)), y: ft(800 + x * Math.sin(turn) + y * Math.cos(turn)) });
+    const columns = [0, 18, 36].flatMap((x, i) => [0, 24].map((y, j) => building.column(ctx, { level, at: at(x, y), section: "W10X33", grade: "A992", height: ft(14), rotationDeg: 30, mark: `CK-C${i}${j}` })));
+    const beam = (mark: string, section: string, from: readonly [number, number], to: readonly [number, number], drop = 0, values: Record<string, string> = {}) =>
+      building.beam(ctx, { level, from: at(...from), to: at(...to), section, grade: "A992", baseOffset: inch(12 * 12 - drop), mark: `CK-${mark}`, values });
+    const ends = beam("G0", "W18X35", [0, 0], [0, 24]), moment = beam("G1", "W18X35", [18, 0], [18, 24]);
+    const pieces = [beam("G2A", "W18X35", [36, 0], [36, 9]), beam("G2B", "W18X35", [36, 9], [36, 24])] as const;
+    // The second bay's beams are 1 ft down. At one height, the angles on both sides of the middle columns would need the same holes.
+    const ties = [0, 18].flatMap((x, i) => [0, 24].map((y, j) => beam(`B${i}${j}`, "W12X26", [x, y], [x + 18, y], 12 * i)));
+    // Its top is 2 1/2 in. down, so it clears the girders' flanges without a cope. It names the girders that carry it.
+    const filler = beam("F0", "W12X26", [0, 12], [18, 12], 2.5, { "struct.start_support": ends, "struct.end_support": moment });
+
+    // 2. The designs. A size left out is listed as missing. None is assumed, and none is worked out from a load.
+    const design = { basis: "synthetic_example", document: "EXAMPLE-3", revision: "A" } as const;
+    const bolt = { design, boltDiameter: inch(3 / 4), holeDiameter: inch(13 / 16), boltGrade: "A325" } as const;
+    const angle = { name: "L3-1/2X3X5/16", legOnBeam: inch(3.5), legOnSupport: inch(3), thickness: inch(5 / 16), rootRadius: inch(3 / 8) } as const;
+    const clip = { ...bolt, kind: "clip_angles", angle, angleGrade: "A36", angleTopBelowBeamTop: inch(2), boltPitch: inch(3), boltVerticalEdge: inch(1.5), beamBoltsFromSupport: inch(2.25), supportBoltsFromWeb: inch(1.75), beamBoltLength: inch(2.25), supportBoltLength: inch(2), beamEndGap: inch(0.5) } as const;
+    const specifications: SteelFrameJob["specifications"] = {
+      end_plate: { ...bolt, kind: "end_plate", support: "column_flange", plateThickness: inch(0.5), plateWidth: inch(7.5), plateHeight: inch(18.75), plateGrade: "A572 Gr 50", plateAboveBeam: inch(0.5), boltLength: inch(2), boltRows: 4, boltPitch: inch(3), boltGauge: inch(5), firstRowBelowPlateTop: inch(4.875), weldType: "fillet_all_around", weldSize: inch(0.25) },
+      moment_web: { ...bolt, kind: "single_plate", support: "column_flange", cope: "none", plateThickness: inch(7 / 16), plateWidth: inch(5), plateHeight: inch(12), plateGrade: "A572 Gr 50", plateTopBelowBeamTop: inch(2.75), boltLength: inch(2), boltRows: 4, boltPitch: inch(3), boltVerticalEdge: inch(1.5), boltLineFromSupport: inch(3), firstBoltBelowBeamTop: inch(4.25), weldType: "fillet_both_sides", weldSize: inch(5 / 16), beamEndGap: inch(0.5) },
+      moment: { ...bolt, kind: "moment_plates", support: "column_flange", webSpecification: "moment_web", plateThickness: inch(5 / 8), plateWidth: inch(7), plateLength: inch(10), plateGrade: "A572 Gr 50", boltLength: inch(2.25), boltRows: 3, boltPitch: inch(3), boltGauge: inch(3.5), firstBoltFromBeamEnd: inch(2), boltEndEdge: inch(1.5), weldType: "fillet_both_sides", weldSize: inch(5 / 16) },
+      splice: { ...bolt, kind: "splice_plates", endGap: inch(0.5), plateGrade: "A572 Gr 50", flangePlateThickness: inch(0.5), flangePlateWidth: inch(6), flangePlateLength: inch(18.5), flangeBoltRows: 3, flangeBoltPitch: inch(3), flangeBoltGauge: inch(3.5), flangeBoltEdge: inch(1.5), flangeBoltLength: inch(2.25), webPlateThickness: inch(5 / 16), webPlateHeight: inch(12), webPlateLength: inch(6.5), webBoltRows: 4, webBoltColumns: 1, webBoltPitch: inch(3), webBoltColumnPitch: inch(3), webBoltEdge: inch(1.5), webBoltLength: inch(2.25) },
+      clip_column: { ...clip, support: "column_web", angleLength: inch(9), boltRows: 3 },
+      clip_girder: { ...clip, support: "girder_web", angleLength: inch(6), boltRows: 2 },
+    };
+
+    // 3. Which design goes where: this script's own choice for each beam end, and one splice.
+    const both = (id: string, specification: string) => (["start", "end"] as const).map((end) => ({ beam: id, end, specification }));
+    const job: SteelFrameJob = {
+      members: [...columns, ends, moment, ...pieces, ...ties, filler], specifications, columnBases: "not_in_this_job",
+      joints: [...both(ends, "end_plate"), ...both(moment, "moment"), { beam: pieces[0], end: "start", specification: "end_plate" }, { beam: pieces[1], end: "end", specification: "end_plate" }, ...ties.flatMap((t) => both(t, "clip_column")), ...both(filler, "clip_girder")],
+      splices: [{ members: pieces, specification: "splice" }],
+      fabricator: { source: "Synthetic shop preferences", plateSide: "left_from_support", drawingUnits: "feet_inches", paper: "ARCH-D" }, titleBlock: { project: "Steel connection kinds" },
+    };
+
+    // 4. Keep the job for the 3D view, and write the files. A check print has provisional marks.
+    structural.saveSteelFrameJob(ctx, "Connection kinds", job);
+    const report = structural.exportSteelFrameFabrication(ctx, { ...job, output: "complete_job" });
+    ctx.report("Status", `${report.status}. ${report.note}`);
+    ctx.report("Joints", report.joints.map((j) => ({ joint: j.id, support: j.support, design: j.specification, geometry: j.geometry, needs: j.reasons.join(". ") })));
+    ctx.report("Pieces", report.pieces);
+    ctx.report("Totals", report.totals);
+    ctx.report("Exceptions", report.exceptions);
+    ctx.report("Not covered", report.notCovered);
+    ctx.label("Steel connection kinds, NOT FOR FABRICATION");
+  },
+});
+```
+
+</details>
+
+## structural.steelFrameJobs
+
+Experimental. The steel fabrication jobs the model keeps for its Fabrication view: name, members and the names of their stated designs. Put `struct.fabrication_job` in `reads.kinds`.
+
+```ts
+steelFrameJobs(ctx: ScriptContext): readonly SteelFrameKeptJob[]
+```
+
+Topics: structural, steel, fabrication, job, list
+
+Search phrases: which steel fabrication jobs does this model keep
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Experimental: end plates, clip angles, flange plates and a splice on one small steel frame, seen in 3D. NOT FOR FABRICATION.
+ *
+ * The members come from the model. Every connection size is stated here, as its document would state it. The sizes are made up to show
+ * the files. Nobody designed them, and no strength is checked.
+ *
+ * The job is kept in the model. Open the 3D view and choose Structural > Fabrication view to see the steel as it is made, in place of
+ * the design steel or over it. Change a beam and its solids are worked out again.
+ *
+ * Run it: `npm run example -- steel-connection-kinds`.
+ */
+import { building, defineScript, structural, units, type SteelFrameJob } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["beam", "column", "grid", "element_type", "site"] },
+  run(ctx) {
+    const { ft, in: inch } = units;
+    ctx.note({ publicNote: "Synthetic frame and connections. Not designed and not for fabrication." });
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+
+    // 1. The steel: two bays of 18 ft, one of 24 ft, all turned 30 degrees. The drawings and files follow whatever angle it stands at.
+    const turn = Math.PI / 6, at = (x: number, y: number) => ({ x: ft(2100 + x * Math.cos(turn) - y * Math.sin(turn)), y: ft(800 + x * Math.sin(turn) + y * Math.cos(turn)) });
+    const columns = [0, 18, 36].flatMap((x, i) => [0, 24].map((y, j) => building.column(ctx, { level, at: at(x, y), section: "W10X33", grade: "A992", height: ft(14), rotationDeg: 30, mark: `CK-C${i}${j}` })));
+    const beam = (mark: string, section: string, from: readonly [number, number], to: readonly [number, number], drop = 0, values: Record<string, string> = {}) =>
+      building.beam(ctx, { level, from: at(...from), to: at(...to), section, grade: "A992", baseOffset: inch(12 * 12 - drop), mark: `CK-${mark}`, values });
+    const ends = beam("G0", "W18X35", [0, 0], [0, 24]), moment = beam("G1", "W18X35", [18, 0], [18, 24]);
+    const pieces = [beam("G2A", "W18X35", [36, 0], [36, 9]), beam("G2B", "W18X35", [36, 9], [36, 24])] as const;
+    // The second bay's beams are 1 ft down. At one height, the angles on both sides of the middle columns would need the same holes.
+    const ties = [0, 18].flatMap((x, i) => [0, 24].map((y, j) => beam(`B${i}${j}`, "W12X26", [x, y], [x + 18, y], 12 * i)));
+    // Its top is 2 1/2 in. down, so it clears the girders' flanges without a cope. It names the girders that carry it.
+    const filler = beam("F0", "W12X26", [0, 12], [18, 12], 2.5, { "struct.start_support": ends, "struct.end_support": moment });
+
+    // 2. The designs. A size left out is listed as missing. None is assumed, and none is worked out from a load.
+    const design = { basis: "synthetic_example", document: "EXAMPLE-3", revision: "A" } as const;
+    const bolt = { design, boltDiameter: inch(3 / 4), holeDiameter: inch(13 / 16), boltGrade: "A325" } as const;
+    const angle = { name: "L3-1/2X3X5/16", legOnBeam: inch(3.5), legOnSupport: inch(3), thickness: inch(5 / 16), rootRadius: inch(3 / 8) } as const;
+    const clip = { ...bolt, kind: "clip_angles", angle, angleGrade: "A36", angleTopBelowBeamTop: inch(2), boltPitch: inch(3), boltVerticalEdge: inch(1.5), beamBoltsFromSupport: inch(2.25), supportBoltsFromWeb: inch(1.75), beamBoltLength: inch(2.25), supportBoltLength: inch(2), beamEndGap: inch(0.5) } as const;
+    const specifications: SteelFrameJob["specifications"] = {
+      end_plate: { ...bolt, kind: "end_plate", support: "column_flange", plateThickness: inch(0.5), plateWidth: inch(7.5), plateHeight: inch(18.75), plateGrade: "A572 Gr 50", plateAboveBeam: inch(0.5), boltLength: inch(2), boltRows: 4, boltPitch: inch(3), boltGauge: inch(5), firstRowBelowPlateTop: inch(4.875), weldType: "fillet_all_around", weldSize: inch(0.25) },
+      moment_web: { ...bolt, kind: "single_plate", support: "column_flange", cope: "none", plateThickness: inch(7 / 16), plateWidth: inch(5), plateHeight: inch(12), plateGrade: "A572 Gr 50", plateTopBelowBeamTop: inch(2.75), boltLength: inch(2), boltRows: 4, boltPitch: inch(3), boltVerticalEdge: inch(1.5), boltLineFromSupport: inch(3), firstBoltBelowBeamTop: inch(4.25), weldType: "fillet_both_sides", weldSize: inch(5 / 16), beamEndGap: inch(0.5) },
+      moment: { ...bolt, kind: "moment_plates", support: "column_flange", webSpecification: "moment_web", plateThickness: inch(5 / 8), plateWidth: inch(7), plateLength: inch(10), plateGrade: "A572 Gr 50", boltLength: inch(2.25), boltRows: 3, boltPitch: inch(3), boltGauge: inch(3.5), firstBoltFromBeamEnd: inch(2), boltEndEdge: inch(1.5), weldType: "fillet_both_sides", weldSize: inch(5 / 16) },
+      splice: { ...bolt, kind: "splice_plates", endGap: inch(0.5), plateGrade: "A572 Gr 50", flangePlateThickness: inch(0.5), flangePlateWidth: inch(6), flangePlateLength: inch(18.5), flangeBoltRows: 3, flangeBoltPitch: inch(3), flangeBoltGauge: inch(3.5), flangeBoltEdge: inch(1.5), flangeBoltLength: inch(2.25), webPlateThickness: inch(5 / 16), webPlateHeight: inch(12), webPlateLength: inch(6.5), webBoltRows: 4, webBoltColumns: 1, webBoltPitch: inch(3), webBoltColumnPitch: inch(3), webBoltEdge: inch(1.5), webBoltLength: inch(2.25) },
+      clip_column: { ...clip, support: "column_web", angleLength: inch(9), boltRows: 3 },
+      clip_girder: { ...clip, support: "girder_web", angleLength: inch(6), boltRows: 2 },
+    };
+
+    // 3. Which design goes where: this script's own choice for each beam end, and one splice.
+    const both = (id: string, specification: string) => (["start", "end"] as const).map((end) => ({ beam: id, end, specification }));
+    const job: SteelFrameJob = {
+      members: [...columns, ends, moment, ...pieces, ...ties, filler], specifications, columnBases: "not_in_this_job",
+      joints: [...both(ends, "end_plate"), ...both(moment, "moment"), { beam: pieces[0], end: "start", specification: "end_plate" }, { beam: pieces[1], end: "end", specification: "end_plate" }, ...ties.flatMap((t) => both(t, "clip_column")), ...both(filler, "clip_girder")],
+      splices: [{ members: pieces, specification: "splice" }],
+      fabricator: { source: "Synthetic shop preferences", plateSide: "left_from_support", drawingUnits: "feet_inches", paper: "ARCH-D" }, titleBlock: { project: "Steel connection kinds" },
+    };
+
+    // 4. Keep the job for the 3D view, and write the files. A check print has provisional marks.
+    structural.saveSteelFrameJob(ctx, "Connection kinds", job);
+    const report = structural.exportSteelFrameFabrication(ctx, { ...job, output: "complete_job" });
+    ctx.report("Status", `${report.status}. ${report.note}`);
+    ctx.report("Joints", report.joints.map((j) => ({ joint: j.id, support: j.support, design: j.specification, geometry: j.geometry, needs: j.reasons.join(". ") })));
+    ctx.report("Pieces", report.pieces);
+    ctx.report("Totals", report.totals);
+    ctx.report("Exceptions", report.exceptions);
+    ctx.report("Not covered", report.notCovered);
+    ctx.label("Steel connection kinds, NOT FOR FABRICATION");
+  },
+});
+```
+
+</details>
+
+## structural.removeSteelFrameJob
+
+Experimental. One edit that takes a kept steel fabrication job out of the model by its name. Its members, and the issues given out under that name, stay. Put `struct.fabrication_job` in `reads.kinds`.
+
+```ts
+removeSteelFrameJob(ctx: ScriptContext, name: string): void
+```
+
+Topics: structural, steel, fabrication, job, remove
+
+Search phrases: remove a steel fabrication job
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/**
+ * Experimental: end plates, clip angles, flange plates and a splice on one small steel frame, seen in 3D. NOT FOR FABRICATION.
+ *
+ * The members come from the model. Every connection size is stated here, as its document would state it. The sizes are made up to show
+ * the files. Nobody designed them, and no strength is checked.
+ *
+ * The job is kept in the model. Open the 3D view and choose Structural > Fabrication view to see the steel as it is made, in place of
+ * the design steel or over it. Change a beam and its solids are worked out again.
+ *
+ * Run it: `npm run example -- steel-connection-kinds`.
+ */
+import { building, defineScript, structural, units, type SteelFrameJob } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { levels: true, kinds: ["beam", "column", "grid", "element_type", "site"] },
+  run(ctx) {
+    const { ft, in: inch } = units;
+    ctx.note({ publicNote: "Synthetic frame and connections. Not designed and not for fabrication." });
+    const level = ctx.model.levels()[0]?.id ?? building.level(ctx, { name: "Level 1", elevation: ft(0) });
+
+    // 1. The steel: two bays of 18 ft, one of 24 ft, all turned 30 degrees. The drawings and files follow whatever angle it stands at.
+    const turn = Math.PI / 6, at = (x: number, y: number) => ({ x: ft(2100 + x * Math.cos(turn) - y * Math.sin(turn)), y: ft(800 + x * Math.sin(turn) + y * Math.cos(turn)) });
+    const columns = [0, 18, 36].flatMap((x, i) => [0, 24].map((y, j) => building.column(ctx, { level, at: at(x, y), section: "W10X33", grade: "A992", height: ft(14), rotationDeg: 30, mark: `CK-C${i}${j}` })));
+    const beam = (mark: string, section: string, from: readonly [number, number], to: readonly [number, number], drop = 0, values: Record<string, string> = {}) =>
+      building.beam(ctx, { level, from: at(...from), to: at(...to), section, grade: "A992", baseOffset: inch(12 * 12 - drop), mark: `CK-${mark}`, values });
+    const ends = beam("G0", "W18X35", [0, 0], [0, 24]), moment = beam("G1", "W18X35", [18, 0], [18, 24]);
+    const pieces = [beam("G2A", "W18X35", [36, 0], [36, 9]), beam("G2B", "W18X35", [36, 9], [36, 24])] as const;
+    // The second bay's beams are 1 ft down. At one height, the angles on both sides of the middle columns would need the same holes.
+    const ties = [0, 18].flatMap((x, i) => [0, 24].map((y, j) => beam(`B${i}${j}`, "W12X26", [x, y], [x + 18, y], 12 * i)));
+    // Its top is 2 1/2 in. down, so it clears the girders' flanges without a cope. It names the girders that carry it.
+    const filler = beam("F0", "W12X26", [0, 12], [18, 12], 2.5, { "struct.start_support": ends, "struct.end_support": moment });
+
+    // 2. The designs. A size left out is listed as missing. None is assumed, and none is worked out from a load.
+    const design = { basis: "synthetic_example", document: "EXAMPLE-3", revision: "A" } as const;
+    const bolt = { design, boltDiameter: inch(3 / 4), holeDiameter: inch(13 / 16), boltGrade: "A325" } as const;
+    const angle = { name: "L3-1/2X3X5/16", legOnBeam: inch(3.5), legOnSupport: inch(3), thickness: inch(5 / 16), rootRadius: inch(3 / 8) } as const;
+    const clip = { ...bolt, kind: "clip_angles", angle, angleGrade: "A36", angleTopBelowBeamTop: inch(2), boltPitch: inch(3), boltVerticalEdge: inch(1.5), beamBoltsFromSupport: inch(2.25), supportBoltsFromWeb: inch(1.75), beamBoltLength: inch(2.25), supportBoltLength: inch(2), beamEndGap: inch(0.5) } as const;
+    const specifications: SteelFrameJob["specifications"] = {
+      end_plate: { ...bolt, kind: "end_plate", support: "column_flange", plateThickness: inch(0.5), plateWidth: inch(7.5), plateHeight: inch(18.75), plateGrade: "A572 Gr 50", plateAboveBeam: inch(0.5), boltLength: inch(2), boltRows: 4, boltPitch: inch(3), boltGauge: inch(5), firstRowBelowPlateTop: inch(4.875), weldType: "fillet_all_around", weldSize: inch(0.25) },
+      moment_web: { ...bolt, kind: "single_plate", support: "column_flange", cope: "none", plateThickness: inch(7 / 16), plateWidth: inch(5), plateHeight: inch(12), plateGrade: "A572 Gr 50", plateTopBelowBeamTop: inch(2.75), boltLength: inch(2), boltRows: 4, boltPitch: inch(3), boltVerticalEdge: inch(1.5), boltLineFromSupport: inch(3), firstBoltBelowBeamTop: inch(4.25), weldType: "fillet_both_sides", weldSize: inch(5 / 16), beamEndGap: inch(0.5) },
+      moment: { ...bolt, kind: "moment_plates", support: "column_flange", webSpecification: "moment_web", plateThickness: inch(5 / 8), plateWidth: inch(7), plateLength: inch(10), plateGrade: "A572 Gr 50", boltLength: inch(2.25), boltRows: 3, boltPitch: inch(3), boltGauge: inch(3.5), firstBoltFromBeamEnd: inch(2), boltEndEdge: inch(1.5), weldType: "fillet_both_sides", weldSize: inch(5 / 16) },
+      splice: { ...bolt, kind: "splice_plates", endGap: inch(0.5), plateGrade: "A572 Gr 50", flangePlateThickness: inch(0.5), flangePlateWidth: inch(6), flangePlateLength: inch(18.5), flangeBoltRows: 3, flangeBoltPitch: inch(3), flangeBoltGauge: inch(3.5), flangeBoltEdge: inch(1.5), flangeBoltLength: inch(2.25), webPlateThickness: inch(5 / 16), webPlateHeight: inch(12), webPlateLength: inch(6.5), webBoltRows: 4, webBoltColumns: 1, webBoltPitch: inch(3), webBoltColumnPitch: inch(3), webBoltEdge: inch(1.5), webBoltLength: inch(2.25) },
+      clip_column: { ...clip, support: "column_web", angleLength: inch(9), boltRows: 3 },
+      clip_girder: { ...clip, support: "girder_web", angleLength: inch(6), boltRows: 2 },
+    };
+
+    // 3. Which design goes where: this script's own choice for each beam end, and one splice.
+    const both = (id: string, specification: string) => (["start", "end"] as const).map((end) => ({ beam: id, end, specification }));
+    const job: SteelFrameJob = {
+      members: [...columns, ends, moment, ...pieces, ...ties, filler], specifications, columnBases: "not_in_this_job",
+      joints: [...both(ends, "end_plate"), ...both(moment, "moment"), { beam: pieces[0], end: "start", specification: "end_plate" }, { beam: pieces[1], end: "end", specification: "end_plate" }, ...ties.flatMap((t) => both(t, "clip_column")), ...both(filler, "clip_girder")],
+      splices: [{ members: pieces, specification: "splice" }],
+      fabricator: { source: "Synthetic shop preferences", plateSide: "left_from_support", drawingUnits: "feet_inches", paper: "ARCH-D" }, titleBlock: { project: "Steel connection kinds" },
+    };
+
+    // 4. Keep the job for the 3D view, and write the files. A check print has provisional marks.
+    structural.saveSteelFrameJob(ctx, "Connection kinds", job);
+    const report = structural.exportSteelFrameFabrication(ctx, { ...job, output: "complete_job" });
+    ctx.report("Status", `${report.status}. ${report.note}`);
+    ctx.report("Joints", report.joints.map((j) => ({ joint: j.id, support: j.support, design: j.specification, geometry: j.geometry, needs: j.reasons.join(". ") })));
+    ctx.report("Pieces", report.pieces);
+    ctx.report("Totals", report.totals);
+    ctx.report("Exceptions", report.exceptions);
+    ctx.report("Not covered", report.notCovered);
+    ctx.label("Steel connection kinds, NOT FOR FABRICATION");
   },
 });
 ```

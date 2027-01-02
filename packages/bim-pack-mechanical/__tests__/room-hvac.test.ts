@@ -1,6 +1,6 @@
 /** @jest-environment node */
 // SPDX-License-Identifier: Apache-2.0
-import { canonicalJson } from "@permitzip/bim-kernel";
+import { asElementId, canonicalJson } from "@permitzip/bim-kernel";
 import { K15Model, lib } from "../../bim-kernel/__tests__/k15-fixtures";
 import { roomHVAC, roomTerminalsRead } from "../src/airflow/room-terminals";
 
@@ -50,6 +50,49 @@ test("reads authored openings, a serving unit and its outdoor flow through a com
   expect(hvac.sources[0]?.handlerId).toBeUndefined();
   expect(roomTerminalsRead.run(m.head, { spaceId: "room" }, { complete: true, holdsAll: () => true })).toMatchObject({ hvac });
   expect(canonicalJson(m.head)).toBe(before);
+});
+
+test("follows the connector's bound airflow parameter and refuses unverified defaults", () => {
+  const readWith = (mode: "authored" | "type" | "default" | "unrelated" | "pack") => {
+    const { m, read } = office();
+    const part = m.part("s");
+    const type = m.head.elements[part.typeId];
+    if (type?.kind !== "part_type") throw Error("Missing terminal type");
+    const definition = structuredClone(type.definition);
+    const parameter = definition.instanceParams.find(p => p.name === "airflow");
+    if (!parameter) throw Error("Missing airflow parameter");
+    parameter.name = "design_cfm";
+    parameter.default = 300;
+    const connector = definition.connectors.find(c => c.domain === "duct");
+    if (!connector) throw Error("Missing duct connector");
+    connector.flow = { param: "design_cfm" };
+    definition.source = {
+      kind: "revit", familyName: "Study", typeName: "Plate",
+      revitCategory: "Air Terminals", boundingBoxGeometry: false,
+    };
+    const values = { ...part.values };
+    delete values.airflow;
+    values["mechanical.supply_temperature"] = 14;
+    if (mode === "authored") values.design_cfm = 300;
+    if (mode === "type") definition.typeValues = { ...definition.typeValues, design_cfm: 300 };
+    if (mode === "unrelated") values.airflow = 200;
+    if (mode === "pack") values["mechanical.airflow"] = 300;
+    const typeId = asElementId("imported:plate");
+    m.head = { ...m.head, elements: { ...m.head.elements,
+      [typeId]: { ...type, id: typeId, definition }, s: { ...part, typeId, values } } };
+    return read();
+  };
+
+  for (const mode of ["authored", "type"] as const) {
+    const result = readWith(mode);
+    expect(result.issues).toEqual([]);
+    expect(result.modelTerminals?.find(t => t.id === "s")).toBeDefined();
+  }
+  for (const mode of ["default", "unrelated", "pack"] as const) {
+    const result = readWith(mode);
+    expect(result.modelTerminals).toBeUndefined();
+    expect(result.issues).toEqual(["s needs an authored airflow on the terminal."]);
+  }
 });
 
 test("service links supply equipment data and downstream supply conditions take precedence", () => {

@@ -1089,7 +1089,7 @@ test("hosted upload folders filter reads and approve each shared Files change ag
   } finally { await client.close(); await reader.close(); await other.close(); }
 }, 30_000);
 
-test("hosted PDF upload stores the checked bytes once, only after explicit approval for the named shared model", async () => {
+test("hosted PDF uploads require approval by default and respect an owner grant on one connection and model", async () => {
   await app?.close();
   const original = await readFile(path.resolve("packages/bim-script/examples/fixtures/g19-synthetic-drawing.pdf"));
   const digest = "sha384:" + createHash("sha384").update(original).digest("hex");
@@ -1140,7 +1140,7 @@ test("hosted PDF upload stores the checked bytes once, only after explicit appro
   expect(await app.db.share({ modelId: model, userId: viewerId, invitedBy: ownerId, role: "view" })).toBe(true);
   const asked: string[] = [];
   let accept = false;
-  const { access } = await signInAssistant(owner);
+  const { access, clientId } = await signInAssistant(owner);
   const client = await connect(access, "/mcp", message => {
     asked.push(message);
     return accept ? "accept" : "decline";
@@ -1211,6 +1211,41 @@ test("hosted PDF upload stores the checked bytes once, only after explicit appro
     expect(objects.get(saved + "/0")).toEqual(Uint8Array.from(original));
     expect(await call(tool, next)).toMatchObject({ status: "refused" });
     expect(count).toBe(1);
+
+    const id = (await app.db.assistantGrantsOf(ownerId)).find(g => g.client_id === clientId)!.id;
+    const pathForChoice = `/connect/assistants/${id}/shared-pdfs`;
+    const settings = async () => (await fetch(base + "/connect", { headers: { cookie: owner } })).text();
+    const permission = { model, action: "allow", previous: "initial" };
+    expect(await settings()).toContain("Everyone with model access can read them on all branches.");
+    expect((await post(pathForChoice, permission, viewer)).status).toBe(403);
+    const readerGrant = (await app.db.assistantGrantsOf(viewerId))[0]!;
+    expect((await post(`/connect/assistants/${readerGrant.id}/shared-pdfs`, permission, viewer)).status).toBe(403);
+    expect((await fetch(base + pathForChoice, {
+      method: "POST", redirect: "manual", headers: { cookie: owner, origin: "https://other.test", "content-type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams(permission),
+    })).status).toBe(403);
+    const before = await call("bim_run_script", preview);
+    expect(before.standingApproval).toBeUndefined();
+    expect((await post(pathForChoice, permission, owner)).status).toBe(303);
+    expect((await call(tool, before.apply_with.args)).status).toBe("refused");
+    const active = await settings();
+    const form = active.split(`action="${pathForChoice}"`)[1]?.split("</form>")[0] ?? "";
+    expect(form).toContain("Revoke PDF permission");
+    const previous = /name="previous" value="([0-9a-f-]+)"/.exec(form)?.[1];
+    if (!previous) throw new Error("Missing form version");
+    const enabled = await call("bim_run_script", preview);
+    expect(enabled.standingApproval).toBe(true);
+    expect(JSON.stringify(enabled)).not.toContain(previous);
+    expect(await call(tool, enabled.apply_with.args)).toMatchObject({ status: "saved", standingApproval: true, digest });
+    expect(await call(tool, enabled.apply_with.args)).toMatchObject({ status: "refused" });
+    expect(count).toBe(2);
+    const pending = await call("bim_run_script", preview);
+    expect((await post(pathForChoice, { model, previous, action: "ask" }, owner)).status).toBe(303);
+    expect((await post(pathForChoice, permission, owner)).status).toBe(409);
+    expect(await call(tool, pending.apply_with.args)).toMatchObject({ status: "refused" });
+    expect(asked).toHaveLength(1);
+    expect(count).toBe(2);
+    expect(await settings()).toContain("Allow PDF uploads");
   } finally { await client.close(); await reader.close(); }
 }, 60_000);
 
@@ -1300,6 +1335,11 @@ test("hosted IFC placement pins Main, link, version and adjustment through appro
     expect(unanswered.message).not.toContain("declined");
     expect(saves).toBe(0);
     expect(reference.adjustment).toEqual(before);
+    // A retry reuses the open request. Resolve it before testing fresh in-box approvals.
+    const waitingId = unanswered.message.match(/\/approvals\/([0-9a-f-]{36})/)?.[1];
+    expect(waitingId).toBeTruthy();
+    expect((await post(`/approvals/${waitingId}`, { decision: "decline" }, owner)).status).toBe(200);
+    expect(saves).toBe(0);
     boxCloses = false;
     asked.length = 0;
     onApprove = () => { reference.adjustment = { ...before, x: 0 }; };
@@ -1441,7 +1481,7 @@ test("hosted IFC link script lists model Files IFCs, previews without mutating, 
   expect(await app.db.share({ modelId: model, userId: viewerId, invitedBy: ownerId, role: "view" })).toBe(true);
 
   const asked: string[] = [];
-  let responseMode: "accept" | "decline" | "cancel" = "accept";
+  let responseMode: "accept" | "cancel" = "accept";
   const client = await connect((await signInAssistant(owner)).access, "/mcp", (message) => {
     asked.push(message);
     return responseMode;
@@ -1512,13 +1552,16 @@ test("hosted IFC link script lists model Files IFCs, previews without mutating, 
     expect(unanswered).toMatchObject({ status: "refused", message: expect.stringContaining("/approvals/") });
     expect(saves).toBe(0);
 
-    // Declined approval links nothing.
-    responseMode = "decline";
-    expect(await call(tool, args)).toMatchObject({ status: "refused", nothing_changed: true });
+    // A retry must keep the same waiting request, even if a new box would be accepted.
+    responseMode = "accept";
+    expect(await call(tool, args)).toMatchObject({ status: "refused", message: unanswered.message, nothing_changed: true });
+    expect(asked).toHaveLength(1);
+    const waitingId = unanswered.message.match(/\/approvals\/([0-9a-f-]{36})/)?.[1];
+    expect(waitingId).toBeTruthy();
+    expect((await post(`/approvals/${waitingId}`, { decision: "decline" }, owner)).status).toBe(200);
     expect(saves).toBe(0);
 
     // Approved apply converts studio.ifc via shared ifcReferences and saves the link.
-    responseMode = "accept";
     const saved = await call(tool, args);
     expect(saved).toMatchObject({
       status: "saved",
