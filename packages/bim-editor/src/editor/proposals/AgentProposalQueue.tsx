@@ -50,7 +50,7 @@ const SIDES = [
 
 export interface AgentProposalQueueDrawerProps {
   /** Published comparisons are observation only, never dev queue actions. */
-  readonly readOnly?: boolean
+  readonly readOnly?: boolean | 'viewer'
   readonly publicationPreview?: boolean
   readonly rationales?: Readonly<Record<string, string>>
   readonly queue: UseAgentProposalQueueResult
@@ -71,7 +71,7 @@ export interface AgentProposalQueueDrawerProps {
 
 export function AgentProposalQueueDrawer({
   queue,
-  readOnly = false,
+  readOnly: reviewMode = false,
   publicationPreview = false,
   rationales,
   model,
@@ -88,6 +88,8 @@ export function AgentProposalQueueDrawer({
   const [activeId, setActiveId] = useState<string | null>(null)
   const [side, setSide] = useState<(typeof SIDES)[number]['side']>('both')
   const [sheetMode, setSheetMode] = useState<SheetDiffMode>('overlay')
+  const viewerOnly = reviewMode === 'viewer'
+  const readOnly = Boolean(reviewMode)
   const [isolate, setIsolate] = useState(!readOnly)
   const [busyId, setBusyId] = useState<string | null>(null)
   const [returningId, setReturningId] = useState<string | null>(null)
@@ -297,7 +299,7 @@ export function AgentProposalQueueDrawer({
       {sheetOverlay ? (overlayHost ? createPortal(sheetOverlay, overlayHost) : sheetOverlay) : null}
 
       <aside
-        aria-label={nativeReview ? 'Reconciliation' : readOnly ? publicationPreview ? "Publication preview comparison" : "Published model comparison" : "Agent change review queue"}
+        aria-label={viewerOnly ? "View proposals" : nativeReview ? 'Reconciliation' : readOnly ? publicationPreview ? "Publication preview comparison" : "Published model comparison" : "Agent change review queue"}
         data-testid="agent-proposal-queue-drawer"
         className={
           docked
@@ -308,7 +310,7 @@ export function AgentProposalQueueDrawer({
         <div className={docked ? 'flex items-center justify-between gap-2 border-b border-(--mutiny-border) pb-2' : 'flex items-center justify-between gap-2 border-b border-(--mutiny-border) px-3 py-2'}>
           <div className="flex min-w-0 items-center gap-1.5 text-sm font-medium">
             <Inbox className="size-4 shrink-0 text-(--mutiny-muted)" aria-hidden />
-            <span className="truncate">{nativeReview ? 'Reconciliation' : readOnly ? publicationPreview ? 'Publication preview' : 'Published comparison' : docked ? 'Review queue' : 'Agent review queue'}</span>
+            <span className="truncate">{viewerOnly ? 'Review queue · View only' : nativeReview ? 'Reconciliation' : readOnly ? publicationPreview ? 'Publication preview' : 'Published comparison' : docked ? 'Review queue' : 'Agent review queue'}</span>
             <Badge className="shrink-0 whitespace-nowrap" variant={queue.pendingCount > 0 ? 'default' : 'secondary'}>
               {readOnly ? 'Proposed' : <>{queue.pendingCount} pending</>}
             </Badge>
@@ -392,13 +394,13 @@ export function AgentProposalQueueDrawer({
                         ) : null}
                       </div>
                       <p className="text-(--mutiny-muted)">{active.summary}</p>
-                      {readOnly && <ul aria-label={nativeReview || publicationPreview ? "Selected changes" : "Published changes"} className="space-y-1.5 py-2">
+                      {readOnly && <ul aria-label={viewerOnly || nativeReview || publicationPreview ? "Selected changes" : "Published changes"} className="space-y-1.5 py-2">
                         {diffRows.map(row => <li key={row.id} className="text-xs">
                           <strong>{row.label}</strong>{rationales?.[row.id] && <p className="text-(--mutiny-muted)">{rationales[row.id]}</p>}
                         </li>)}
                       </ul>}
                       <p className="text-[11px] text-(--mutiny-muted)">
-                        {nativeReview ? 'Destination' : readOnly ? publicationPreview ? 'Not yet published' : 'Published proposal' : <>Proposed by <strong className="font-medium text-(--mutiny-text)">{active.agent}</strong></>} at Rev {active.baseRevision}
+                        {viewerOnly ? 'Proposed changes' : nativeReview ? 'Destination' : readOnly ? publicationPreview ? 'Not yet published' : 'Published proposal' : <>Proposed by <strong className="font-medium text-(--mutiny-text)">{active.agent}</strong></>} at Rev {active.baseRevision}
                         {active.diffBasis === 'base' ? ` · showing original diff at Rev ${active.baseRevision} until updated` : active.rebaseStatus === 'rebased' ? ` · cleanly updated onto Rev ${active.currentRevision}` : ''}
                       </p>
                       {active.rebaseStatus === 'conflict' && active.conflicts && active.conflicts.length > 0 ? (

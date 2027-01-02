@@ -211,7 +211,7 @@ export function evaluateExteriorLuminaireSchedule(
         ? formatQuantity(qty("length", lum.mountingHeightFt, "ft"), "length", PROFILE_METRIC_MM, height)
         : `${lum.mountingHeightFt.toFixed(1)}'`,
       profile: lum.profileId,
-      lumens: lum.ratedLumens.toLocaleString(),
+      lumens: lum.ratedLumens.toLocaleString("en-US"),
       watts: `${lum.inputWatts.toFixed(0)} W`,
       qty: String(lum.quantity),
       total_w: `${lum.totalWatts.toFixed(0)} W`,
@@ -271,7 +271,7 @@ export function evaluateExteriorPhotometricsSummarySchedule(
     const sampled = z.gridPoints.length > 0;
     const map: Readonly<Record<string, string>> = {
       zone: z.name,
-      area_sf: Math.round(z.areaSqFt).toLocaleString(),
+      area_sf: Math.round(z.areaSqFt).toLocaleString("en-US"),
       calc_avg: !sampled ? "—" : z.avgFc.toFixed(2),
       calc_min: !sampled ? "—" : z.minFc.toFixed(2),
       calc_max: !sampled ? "—" : z.maxFc.toFixed(2),
@@ -306,7 +306,7 @@ export function evaluateExteriorPhotometricsSummarySchedule(
     value: (path: string) => {
       const totMap: Readonly<Record<string, string>> = {
         zone: `Total Exterior Connected Load (${result.totalExteriorLuminaires} fixt.)`,
-        area_sf: Math.round(result.totalAreaSqFt).toLocaleString(),
+        area_sf: Math.round(result.totalAreaSqFt).toLocaleString("en-US"),
         calc_avg: result.gridPoints.length === 0 ? "—" : result.overallAvgFc.toFixed(2),
         calc_min: "—",
         calc_max: `${result.totalExteriorWatts.toFixed(0)} W`,

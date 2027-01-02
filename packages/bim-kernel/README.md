@@ -6,6 +6,24 @@ browser (prediction), on the authority (commit) and in workers. It must not
 import any host app's code; authorization comes from the host through the contract in
 `packages/bim-sync/AUTHORIZATION.md`.
 
+## Enclosures on a level
+
+Use `enclosuresOnLevel(elements, levelId, accept?)` to find room-sized
+closed loops on a level, including ones with existing spaces. Like
+`previewRoomFromWalls`, it applies the optional element ID filter to the
+joined faces. Each result gives the outline in model mm, the elements
+along it and a point just inside it. A loop must pass the space outline
+checks and have a clear point just inside a boundary run at its midpoint.
+The query reads the level boundary index once for the arrangement and
+uses local index cells to check those points against joined wall bodies.
+An add-on that supplies segments alone defines no solid wall body.
+Use the preview for a single point.
+
+For example, a 10 m square with a centered 1.6 m square core, measured on
+the axes of 200 mm walls, gives a 9.8 m square loop and a 1.4 m square
+loop. The larger outline includes the core. Never sum these areas as
+floor area. Use `detectRoomsFromWalls` for proposals to place.
+
 ## Flat slab placement
 
 For a flat slab, `vertical` selects which part of the slab sits at the level
@@ -22,6 +40,20 @@ all three cases.
 With `"top"`, the slab extends 150 mm down from the reference elevation.
 With `"center"`, it extends 75 mm in each direction. With `"bottom"`, it
 extends 150 mm up.
+
+## Surface queries across edits
+
+`structureAboveAt`, `surfacesAt` and `highestRoofAt` share a plan grid for
+each elements record and active pack set. Pass the current record directly,
+including a view that tracks reads. An add-on can base its footprint on another
+record, such as the boundary of a space. A change to that boundary can move,
+remove or restore the face even when the roof record stays the same.
+
+On a new record the kernel uses the kind index to find faced elements. It
+checks add-on footprints once, including missing ones. Returning the same
+immutable outline when its shape is unchanged lets the grid survive unrelated
+edits. The built-in slab reads its outline from the slab alone. The row still
+computes the height at each point from the current elements.
 
 ## Connected routing (duct, pipe; conduit structure only)
 

@@ -1,10 +1,8 @@
 import {
-  applyMat4, inFrame, mountPoint, partBaseMm, partToWorld, resolveDim, resolvePartModel, type ModelState, type PartInstance, type PartTypeDefinition,
+  applyMat4, inFrame, liesInRound, mountPoint, partBaseMm, partToWorld, resolveDim, resolvePartModel, simpleProfileBoundary, type ModelState, type PartInstance, type PartTypeDefinition,
 } from "@permitzip/bim-kernel";
 import { loftConvex, p3, type Convex } from "@permitzip/bim-lint";
 import { isConvexQuad, savedMechanism } from "./move-parked-part";
-
-type Outline = readonly (readonly [number, number])[];
 
 /** One solid feature where the saved joints hold it. */
 export interface HeldPiece {
@@ -17,13 +15,6 @@ export interface HeldPiece {
   readonly body: string;
   /** The feature it is, by id. */
   readonly feature: string;
-}
-
-/** A hole that reaches past its circle may be drawn as more solid, not less. */
-function liesInRound(hole: Outline, circle: Outline): boolean {
-  const mean = (i: 0 | 1) => circle.reduce((sum, p) => sum + p[i], 0) / circle.length;
-  const u = mean(0), v = mean(1), from = ([x, y]: Outline[number]) => Math.hypot(x - u, y - v);
-  return Math.max(...hole.map(from)) <= Math.min(...circle.map(from));
 }
 
 /**
@@ -43,13 +34,9 @@ export function moveHeldPieces(m: ModelState, part: PartInstance, def: PartTypeD
   for (const f of model.features) {
     if (mine && !mine.has(f.id)) continue;
     if (f.kind !== "extrude" || f.operation !== "join" || f.visibility || unread.has(f.id)) return null;
-    const profile = model.profiles.find(p => p.id === f.profile);
-    const sketch = model.sketches.find(s => s.id === profile?.sketch);
-    if (!profile || !sketch) return null;
-    const drawn = profile.outer.edges.map(id => sketch.entities.find(e => e.id === id)?.kind);
-    const round = drawn.length === 1 && drawn[0] === "circle";
-    if (!round && profile.holes?.length) return null;
-    if (!round && !drawn.every(kind => kind === "line") && !(drawn.length === 1 && drawn[0] === "rectangle")) return null;
+    const boundary = simpleProfileBoundary(model, f.profile);
+    if (!boundary) return null;
+    const round = boundary === "circle";
     unread.set(f.id, { round, name: (bodyNames.get(f.id) ?? f.name).replaceAll("_", " ") });
   }
 

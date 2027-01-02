@@ -34,6 +34,7 @@ your browser. The hosted app is at [app.mutinybim.com](https://app.mutinybim.com
   hardware, steel and foundation pieces, and what they don't tell a check
 - [Decisions: structural visual library](structural-decisions/visual-assets.md)
 - [Decisions: portal frames and narrow braced panels](structural-decisions/portal-frames.md)
+- [Decisions: whole-house framing](structural-decisions/house-framing.md)
 - [Decisions: wood splices and collar ties](structural-decisions/wood-splices-and-ties.md)
 - [Decisions: where the bracing tables stop](structural-decisions/bracing-limits.md)
 - [Decisions: wood connections](structural-decisions/wood-connections.md)

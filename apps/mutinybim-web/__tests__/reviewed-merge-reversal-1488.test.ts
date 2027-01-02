@@ -351,7 +351,7 @@ describe("hosted reviewed merge reversal (#1488)", () => {
     } finally {
       for (const dispose of disposers) dispose();
       await store.flush();
-      db.close();
+      await db.close();
       await rm(dir, { recursive: true, force: true });
     }
   });

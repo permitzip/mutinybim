@@ -3098,7 +3098,7 @@ Search phrases: point cloud viewer, show scan in 3D, registered scan, read point
 import { building, defineScript } from "@permitzip/bim-script";
 
 export default defineScript({
-  kind: "report",
+  kind: "layout",
   reads: { pointClouds: ["showcase-scan"] },
   parameters: {},
   run(ctx) {

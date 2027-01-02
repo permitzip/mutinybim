@@ -16,6 +16,26 @@ const grid = z.strictObject({
   x0Mm: coord, y0Mm: coord, dxMm: step, dyMm: step, nx: size, ny: size,
   zMm: z.array(coord).min(1).max(8).refine(zs => zs.every((z, i) => !i || z > (zs[i - 1] ?? z)), "Use increasing absolute elevations."),
 });
+// Cell boundaries in project millimetres, independent of the sparser arrow grid.
+// Keep the mask fixed so time interpolation never crosses a solid boundary.
+const axis = z.array(coord).min(2).max(129).refine(xs =>
+  xs.every((x,i) => !i || x - (xs[i-1] ?? x) >= 0.01), "Give increasing cell boundaries in mm.");
+const temperatures = z.strictObject({
+  runId: label, edgesMm: z.tuple([axis,axis,axis]),
+  frames: z.array(z.strictObject({
+    seconds: z.number().nonnegative().max(1e6),
+    temperaturesK: z.array(z.number().min(260).max(340).nullable()).min(1).max(16384),
+  })).min(2).max(60),
+}).refine(({edgesMm,frames}) => {
+  const cells = edgesMm.reduce((n,a) => n*(a.length-1),1);
+  const first = frames[0]?.temperaturesK;
+  return cells*frames.length <= 32768 && first?.some(t => t !== null) &&
+    frames.every(f => f.temperaturesK.length === cells &&
+      f.temperaturesK.every((t,i) => (t === null) === (first[i] === null)));
+}, "Use one temperature or null per cell, a fixed air mask and at most 32768 samples.");
+export type AirflowTemperatures = z.input<typeof temperatures>;
+export const airflowTemperatureKeys = Object.freeze(Object.keys(temperatures.shape));
+
 const data = z.strictObject({
   spaceId: id, solver: label, runId: label, ranAt: z.iso.datetime(), unit: z.literal("m/s"), grid,
   printLayer: z.int().nonnegative(), printFrame: z.int().nonnegative(),
@@ -32,7 +52,20 @@ function valid(s: Data) {
 }
 const invalid = "Give increasing times, one XYZ vector or null per cell (X fastest, then Y, then Z), at most 4096 samples and valid zero-based print indices.";
 const input = data.extend({ watchedIds: z.array(id).max(254).optional(), replacesRunId: label.optional() }).refine(valid, invalid);
-const stored = data.extend({ watchedIds: z.array(id).max(256), inputDigest: z.string().regex(/^sha256:[a-f0-9]{64}$/) }).refine(valid, invalid);
+const stored = data.extend({
+  temperatureCloud: temperatures.optional(),
+  watchedIds: z.array(id).max(256), inputDigest: z.string().regex(/^sha256:[a-f0-9]{64}$/),
+}).refine(valid, invalid).refine(s => {
+  const c = s.temperatureCloud;
+  if (!c) return true;
+  if (c.runId !== s.runId || c.frames.length !== s.frames.length ||
+      !c.frames.every((f,i) => f.seconds === s.frames[i]?.seconds)) return false;
+  const { nx, ny, dxMm, dyMm, x0Mm, y0Mm, zMm } = s.grid;
+  const [x,y,z] = c.edgesMm;
+  const inside = (a: number[], v: number) => v >= (a[0] ?? Infinity) && v <= (a.at(-1) ?? -Infinity);
+  return s.frames.every(f => f.vectors.every((v,i) => !v || (inside(x,x0Mm + (i%nx)*dxMm) &&
+    inside(y,y0Mm + (Math.floor(i/nx)%ny)*dyMm) && inside(z,zMm[Math.floor(i/(nx*ny))] ?? NaN))));
+}, "Match the saved airflow run, times and spatial extent.");
 export const velocityPlaybackKeys = Object.freeze(Object.keys(input.shape));
 export type VelocityPlaybackInput = z.input<typeof input>;
 export type VelocityPlayback = z.infer<typeof stored>;
@@ -43,14 +76,15 @@ declare module "@permitzip/bim-kernel" {
   }
 }
 
-function floor(model: ModelState, view: ViewElement, s: Data) {
+function floor(model: ModelState, view: ViewElement, s: Data & { temperatureCloud?: AirflowTemperatures }) {
   const space = model.elements[s.spaceId];
   const level = viewModelLevel(model, view.props?.level, view.props?.levelElevationMm);
   if (!level || space?.kind !== "space" || !isLiveElement(space) || level.id !== space.levelId) return null;
-  return s.grid.zMm.every(z => z >= level.elevationMm && z <= level.elevationMm + (space.ceilingHeightMm ?? Infinity)) ? level : null;
+  const within = (z: number) => z >= level.elevationMm && z <= level.elevationMm + (space.ceilingHeightMm ?? Infinity);
+  return s.grid.zMm.every(within) && (!s.temperatureCloud || s.temperatureCloud.edgesMm[2].every(within)) ? level : null;
 }
 
-export function velocityPlaybackCommand(model: ModelState, viewId: string, spec: VelocityPlaybackInput) {
+export function velocityPlaybackCommand(model: ModelState, viewId: string, spec: VelocityPlaybackInput, cloud?: AirflowTemperatures) {
   const result = input.safeParse(spec);
   if (!result.success) throw Error(result.error.issues[0]?.message ?? invalid);
   const { replacesRunId, watchedIds: watch, ...s } = result.data;
@@ -68,6 +102,7 @@ export function velocityPlaybackCommand(model: ModelState, viewId: string, spec:
   const watchedIds = [...new Set([s.spaceId, level.id, ...(watch ?? old?.watchedIds ?? [])])].sort();
   if (watchedIds.some(k => k === viewId || !isLiveElement(model.elements[k]))) throw Error("Watch existing inputs only, excluding the playback plan.");
   const velocityPlayback = { ...s, watchedIds, inputDigest: analysisInputDigest(model, { watchedIds }) };
+  if (cloud) return pairTemperatures(model,view,velocityPlayback,cloud);
   return { type: "set_view_properties" as const, viewId: asElementId(viewId), props: { velocityPlayback } };
 }
 
@@ -81,6 +116,56 @@ export function readVelocityPlayback(model: ModelState, view: ViewElement) {
   cache.set(raw, s);
   if (!floor(model, view, s) || analysisInputDigest(model, s) !== s.inputDigest) return "Velocity playback is out of date. Import a new run.";
   return s;
+}
+
+/** Attach once. A later velocity import creates a fresh run without this volume. */
+export function airflowTemperatureCommand(model: ModelState, viewId: string, spec: AirflowTemperatures) {
+  const view = model.elements[viewId];
+  if (view?.kind !== "view" || !isLiveElement(view) || view.viewType !== "floor_plan") {
+    throw Error("Choose a live airflow plan.");
+  }
+  const s = readVelocityPlayback(model,view);
+  if (typeof s === "string") throw Error(s);
+  if (s.temperatureCloud) throw Error("Import a new airflow run before replacing its temperature cloud.");
+  return pairTemperatures(model,view,s,spec);
+}
+
+function pairTemperatures(model: ModelState, view: ViewElement, s: VelocityPlayback, spec: AirflowTemperatures) {
+  const result = stored.safeParse({...s, temperatureCloud:spec});
+  if (!result.success || !result.data.temperatureCloud) {
+    throw Error(result.error?.issues[0]?.message ?? "Give the temperature cloud for this run.");
+  }
+  if (!floor(model,view,result.data)) throw Error("Keep temperature cells between the floor and ceiling.");
+  return { type:"set_view_properties" as const, viewId:view.id, props:{velocityPlayback:result.data} };
+}
+
+/** Project a validated, current playback into the existing volume renderer's SI coordinates. */
+export function airflowTemperatureSeries(s: VelocityPlayback) {
+  const c = s.temperatureCloud;
+  if (!c) return undefined;
+  const originM = c.edgesMm.map(a => (a[0] ?? 0)/1000);
+  const widths = c.edgesMm.map(a => a.slice(1).map((v,i) => (v-(a[i] ?? v))/1000));
+  const activeCells = c.frames[0]?.temperaturesK.flatMap((t,i) => t === null ? [] : [i]) ?? [];
+  let lowK = Infinity, highK = -Infinity;
+  const frames = c.frames.map(f => {
+    const temperaturesK = f.temperaturesK.filter(t => t !== null);
+    for (const t of temperaturesK) {
+      lowK = Math.min(lowK,t);
+      highK = Math.max(highK,t);
+    }
+    return {endS:f.seconds,temperaturesK};
+  });
+  const probeK = (frame: number, xMm: number, yMm: number, zMm: number) => {
+    const cell = (edges: number[], mm: number) => {
+      const j = edges.findIndex(v => v > mm);
+      return j === -1 && mm === edges.at(-1) ? edges.length-2 : j-1;
+    };
+    const [x,y,z] = c.edgesMm;
+    const i = cell(x,xMm), j = cell(y,yMm), k = cell(z,zMm);
+    if (i < 0 || j < 0 || k < 0) return null;
+    return c.frames[frame]?.temperaturesK[i+(x.length-1)*(j+(y.length-1)*k)] ?? null;
+  };
+  return {originM,widths,activeCells,frames,lowK,highK,probeK};
 }
 
 /** Same model-space glyphs for the read-only player and printed frame. No interpolation. */
@@ -102,7 +187,7 @@ export function velocityGlyphs(s: VelocityPlayback, frame: number, layer: number
     const points = horizontal
       ? [point(0.41, 0), point(-0.29, 0.21), point(-0.15, 0), point(-0.29, -0.21)]
       : [point(0.13, 0), point(0, 0.13), point(-0.13, 0), point(0, -0.13)];
-    return [{ points, x, y, v, speed, color: vz > 0 ? "#1565ad" : vz < 0 ? "#bb4618" : "#454953",
+    return [{ points, x, y, v, speed, cell: stride*layer+i, color: vz > 0 ? "#1565ad" : vz < 0 ? "#bb4618" : "#454953",
       grey: vz > 0 ? 0.25 : vz < 0 ? 0.6 : 0.4 }];
   });
 }

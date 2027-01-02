@@ -37,6 +37,23 @@ export const LOCAL_AGENT_NAME = "Local agent";
 
 export const READ_ONLY_REFUSAL = "This tool server is read-only (--read-only), so nothing was changed. Restart it without --read-only to edit.";
 
+/** A tool may only read or edit the ID it requested. The list of advertised models can predate a new copy. */
+async function openToolSession(options: LocalModelAccessOptions, modelId: string, interest: Interest | undefined): Promise<AgentSession> {
+  const { server, person, runId, agentName = LOCAL_AGENT_NAME } = options;
+  server.assertModel?.(modelId);
+  const session = await AgentSession.open({
+    url: server.url, token: server.token ?? "local", actor: agentActor(person, runId, agentName),
+    modelId, requireExactModelId: true, interest, socketFactory: server.socketFactory,
+  });
+  try {
+    await (options.partGeometry ?? defaultPartGeometry)(session);
+    return session;
+  } catch (err) {
+    session.close();
+    throw err;
+  }
+}
+
 async function defaultPartGeometry(session: AgentSession): Promise<void> {
   const geometry = await import("@permitzip/bim-editor/contracts/bim/part-geometry");
   if (geometry.hasModeledParts(session.model())) await geometry.initPartGeometry();
@@ -49,18 +66,14 @@ async function defaultPartGeometry(session: AgentSession): Promise<void> {
  * read-only server refuses edits before any model server contact.
  */
 export function localModelAccess(options: LocalModelAccessOptions): ModelAccess {
-  const partGeometry = options.partGeometry ?? defaultPartGeometry;
-  const agentName = options.agentName ?? LOCAL_AGENT_NAME;
   // The model server acknowledges an idempotent retry as saved. Share the
   // artifact result between acknowledged retries within this host, not just
   // the model commit. Keep in-flight exports pinned until they finish.
   const pendingEffects = new Map<string, Promise<Record<string, unknown>>>();
   const completedEffects = new Map<string, Record<string, unknown>>();
   const openRaw = async <T>(modelId: string, interest: Interest | undefined, work: (s: AgentSession) => Promise<T>): Promise<T> => {
-    options.server.assertModel?.(modelId);
-    const s = await AgentSession.open({ url: options.server.url, token: options.server.token ?? "local", modelId, actor: agentActor(options.person, options.runId, agentName), interest, socketFactory: options.server.socketFactory });
+    const s = await openToolSession(options, modelId, interest);
     try {
-      await partGeometry(s);
       return await work(s);
     } finally {
       s.close();
@@ -164,7 +177,6 @@ export function localModelAccess(options: LocalModelAccessOptions): ModelAccess 
  * read-only server refuses a write before any model server contact.
  */
 export function localCaller(options: LocalModelAccessOptions): ResolveBimCaller {
-  const partGeometry = options.partGeometry ?? defaultPartGeometry;
   const agentName = options.agentName ?? LOCAL_AGENT_NAME;
   return async (extra, projectId, write) => {
     if (write && options.readOnly) throw new Error(READ_ONLY_REFUSAL);
@@ -173,14 +185,7 @@ export function localCaller(options: LocalModelAccessOptions): ResolveBimCaller 
       runId: options.runId,
       agentName,
       async open(modelId, interest) {
-        options.server.assertModel?.(modelId);
-        const s = await AgentSession.open({ url: options.server.url, token: options.server.token ?? "local", modelId, actor: agentActor(options.person, options.runId, agentName), interest, socketFactory: options.server.socketFactory });
-        try {
-          await partGeometry(s);
-        } catch (err) {
-          s.close();
-          throw err;
-        }
+        const s = await openToolSession(options, modelId, interest);
         const gate = options.approvals;
         if (!gate) return s;
         // Every edit through this session asks the person first, whichever pack tool sends it.

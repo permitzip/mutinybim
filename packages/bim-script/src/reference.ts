@@ -354,7 +354,7 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.proposeHouseFraming",
-    summary: "Propose wood framing for a whole house from the lumber you state; changes nothing. floors: joistSize, spacing, maxSpan (the longest joist to accept, your own number), plies at openings and a girder to use where walls are too far apart. roofs: rafterSize, spacing, ridge (a beam with postSize and maxPostSpacing, or a board with ties), hipSize, valleySize or valleyPlateSize where roofs cross. walls: studSize, studSpacing, plates, headers, and others: how to class the walls nothing is found to stand on. It finds the walls and beams whose tops meet the framing, tries the arrangements with the same readers that draw and check framing, and returns an item per floor, group of crossing roofs and wall: action (frame: complete and ready; keep: framed already, left alone; manual: the closest attempt and what it lacks; leave: not wood framing), because (joist direction and the ones not chosen, interior walls taken as bearing, where posts go and which need a footing, what stands on each wall), findings and supports. only, except and levels narrow it. Nothing is sized and no span table is read: carry the loads with structural.gravityTransfer, then design the members.",
+    summary: "Propose wood framing for a whole house from the lumber you state; changes nothing. floors: joistSize, spacing, maxSpan (the longest joist to accept, your own number), plies at openings and a girder to use where walls are too far apart. roofs: rafterSize, spacing, ridge (a beam with postSize and maxPostSpacing, or a board with ties), hipSize, valleySize or valleyPlateSize where roofs cross. walls: studSize, studSpacing, plates, headers, and others: how to class the walls nothing is found to stand on. A wall under a floor or roof with no settled framing is \"manual\", with possibleLoads: frame that first, name the wall in bearing, or include it yourself. It finds the walls and beams whose tops meet the framing, tries the arrangements with the same readers that draw and check framing, and returns an item per floor, group of crossing roofs and wall: action (frame: complete and ready; keep: framed already, left alone; manual: the closest attempt and what it lacks; leave: not wood framing), because (joist direction and the ones not chosen, interior walls taken as bearing, where posts go and which need a footing, what stands on each wall), findings and supports. only, except and levels narrow it. Nothing is sized and no span table is read: carry the loads with structural.gravityTransfer, then design the members.",
     topics: ["structural", "wood", "house", "whole house", "setup", "automatic framing", "propose", "bearing wall", "joist direction", "girder", "ridge", "valley", "residential", "idempotent"],
     signature: "proposeHouseFraming(ctx: ScriptContext, spec: ProposeHouseFramingSpec): readonly HouseFramingItem[]",
     example: kitExampleSource("residential-house-setup"),
@@ -1667,6 +1667,14 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
     topics: ["thermal", "CFD playback", "velocity frames", "airflow animation"],
     searchPhrases: ["CFD playback", "velocity frames", "airflow animation", "time varying CFD", "play airflow", "velocity vectors", "scrub CFD", "openfoam time series", "vector playback", "airflow samples", "3D airflow", "orbit CFD", "3D velocity arrows"],
     signature: 'importVelocityFrames(ctx: ScriptContext, viewId: string, spec: { spaceId: string, solver: string, runId: string, ranAt: string, unit: "m/s", grid: { x0Mm: number, y0Mm: number, dxMm: number, dyMm: number, nx: number, ny: number, zMm: number[] }, frames: { seconds: number, vectors: ([number, number, number] | null)[] }[], printFrame: number, printLayer: number, watchedIds?: string[], replacesRunId?: string }): void',
+    example: kitExampleSource("sampled-airflow"),
+  },
+  {
+    name: "thermal.attachTemperatureCloud",
+    summary: "Show dynamic 3D temperature clouds and airflow arrows together in Thermal & loads → Airflow playback → Show in 3D. Attach external temperature samples once to a current thermal.importVelocityFrames plan with reads: { all: true }. Match its runId and every frame time in seconds. Give three increasing arrays of absolute cell boundaries (X,Y,Z in mm, 2–129 edges per axis) covering the arrows and within the floor and ceiling. Give 260–340 K or null per cell, X fastest, then Y then Z. Use one fixed air mask and at most 32768 samples across all frames. Read view.props.velocityPlayback.temperatureCloud for the saved samples. A new velocity run clears the volume. Printed arrows stay unchanged. This import does not run or certify CFD.",
+    topics: ["thermal", "temperature clouds", "airflow playback", "3D CFD"],
+    searchPhrases: ["temperature clouds", "combined airflow", "dynamic temperature cloud", "3D air temperatures", "temperature and airflow", "CFD temperature playback", "thermal volume"],
+    signature: 'attachTemperatureCloud(ctx: ScriptContext, viewId: string, spec: { runId: string, edgesMm: [number[], number[], number[]], frames: { seconds: number, temperaturesK: (number | null)[] }[] }): void',
     example: kitExampleSource("sampled-airflow"),
   },
   {
@@ -5482,6 +5490,10 @@ export interface FirePumpNfpa20Result {
   readonly overloadFlowGpm: number; readonly overloadPressurePsi: number; readonly overloadRatio: number; readonly overloadRatioOk: boolean;
   readonly curve: FirePumpNfpa20CurveCoefficients;
   readonly pumpBoostAtRatedPsi: number; readonly pumpBoostAtOverloadPsi: number; readonly curveAnchorsOk: boolean; readonly curveConflicts: readonly string[];
+  /** Total discharge at the rated flow, or null when direct suction only describes a different flow. */
+  readonly dischargePressureAtRatedPsi: number | null;
+  /** Total discharge at 150% rated flow, or null when direct suction only describes a different flow. */
+  readonly dischargePressureAtOverloadPsi: number | null;
   readonly pumpBoostAtDemandPsi: number; readonly dischargePressureAtDemandPsi: number; readonly demandPressureMarginPsi: number; readonly demandPressureOk: boolean;
   readonly maxSystemPressurePsi: number; readonly componentRatingPsi: number; readonly churnOverpressureOk: boolean; readonly pressureReliefOrHighRatingRequired: boolean;
   readonly driverType: FirePumpNfpa20DriverType; readonly pumpEfficiencyRated: number; readonly pumpEfficiencyOverload: number;
@@ -5890,7 +5902,7 @@ export interface ApplyHouseFramingOptions { readonly include?: readonly string[]
 export interface HouseFramingItem {
   readonly key: string; readonly kind: "floor" | "roof" | "wall"; readonly elementIds: readonly string[]; readonly action: "frame" | "keep" | "manual" | "leave"; readonly framingId: string | null;
   readonly because: readonly string[]; readonly findings: readonly { readonly severity: "error" | "warning" | "info"; readonly code: string; readonly message: string }[];
-  readonly supports: readonly string[]; readonly members: number; readonly values: Readonly<Record<string, string | number>> | null;
+  readonly supports: readonly string[]; readonly possibleLoads?: readonly string[]; readonly members: number; readonly values: Readonly<Record<string, string | number>> | null;
 }
 export interface SlopedMemberDesignInfo extends WoodMemberCheckInfo { readonly framing: string; readonly memberKey: string; readonly sloped: true; readonly missing: readonly string[]; readonly notes: readonly string[] }
 export interface PathMemberDesignInfo extends WoodMemberCheckInfo { readonly framing: string; readonly memberKey: string; readonly path: true; readonly missing: readonly string[]; readonly notes: readonly string[] }
@@ -12359,6 +12371,20 @@ export type RacewayProductSpec = {
   readonly radiusMm: number;
   readonly inletStraightMm: number;
   readonly outletStraightMm: number;
+} | {
+  readonly kind: "coupling";
+  readonly lengthMm: number;
+  readonly outerDiameterMm: number;
+  readonly insertionDepthMm: number;
+  readonly couplingStyle?: "set_screw" | "compression" | "threaded" | "solvent_weld";
+} | {
+  readonly kind: "connector";
+  readonly bodyLengthMm: number;
+  readonly bodyDiameterMm: number;
+  readonly threadLengthMm: number;
+  readonly threadDiameterMm: number;
+  readonly insertionDepthMm: number;
+  readonly connectorStyle?: "set_screw" | "compression" | "threaded" | "insulated_throat";
 });
 
 export interface LuminaireSourceEvidenceSpec {
@@ -16026,14 +16052,72 @@ export interface LoadHandoverInput {
 export type LoadedHandoverCheck =
   | { readonly accepted: true; readonly verdict: "met" | "short" | "not_proven"; readonly stop: string | null }
   | { readonly accepted: false; readonly reason: string | null };
+/** The lowest and the highest it can be. */
+export type MeasureRange = readonly [low: Measure, high: Measure];
+/** A place in the part's own frame, each way a range. z is above the part's own origin. */
+export interface PlaceRange { x: MeasureRange; y: MeasureRange; z: MeasureRange }
+export interface WheelLoadSpec {
+  /** A placed part with wheels that turn, or its id. */
+  part: string | { readonly id: string };
+  /** Every wheel that stands on the ground, by the id of its piece in the part's model. */
+  axles: readonly { id: string; wheels: readonly string[] }[];
+  /** All of it, load and driver included: a mass (kg, lb) or a force (kN, lbf). */
+  weight: MeasureRange;
+  /** Its center of mass, load included. */
+  center: PlaceRange;
+  /** Flat ground the wheels stand on. grade rises ahead and crossSlope rises to the left, both rise over run in plan. */
+  ground: "level" | { grade: Measure; crossSlope: Measure };
+  /**
+   * Wheels one linkage makes share alike: both on one side of a tandem, or both on an axle that pivots at its middle.
+   * Only on level ground with no pull. On a slope or under a pull the tires push along the ground below the pivot, and
+   * that loads one wheel more than the other, so this is refused. Leave it out there and the loads still hold. tips then
+   * covers the whole vehicle going over its outside wheels, not the body leaning over on a pivot.
+   */
+  balanced?: readonly (readonly string[])[];
+  /** A steady pull straight back along the ground at this place, and a push down square to it. A negative pull shoves from behind. */
+  drawbar?: { pull: MeasureRange; down: MeasureRange; at: PlaceRange };
+  /** Each wheel's load over how far it sinks, tire and spring together, and how far any contact may be off one flat plane. It takes the frame as stiff: one that twists shares differently. */
+  springs?: { rates: Readonly<Record<string, MeasureRange>>; offFlat: Measure };
+  /** The most, or the least, an axle or a wheel should carry. */
+  limits?: readonly ({ axle: string; max?: Measure; min?: Measure } | { wheel: string; max?: Measure; min?: Measure })[];
+}
+/** load is null when it tips in every case, or no case was found where it stands. When it only may tip, load covers the cases where it stands. */
+export interface WheelLoadInfo { id: string; load: MeasureRange | null; mayLift: boolean }
+export interface WheelLoadReport {
+  partId: string;
+  /** met: it never tips and every limit holds in every case. short: in every case it tips or breaks a limit. */
+  verdict: "met" | "short" | "not_proven";
+  /** What settled each wheel's share: balance alone, balance and spring rates, or nothing, so each wheel has a range. */
+  sharing: "statics" | "springs" | "range";
+  tips: "no" | "maybe" | "yes";
+  tipping: readonly { readonly over: readonly string[]; readonly lifts: readonly string[]; readonly sure: boolean }[];
+  limits: readonly { readonly on: "axle" | "wheel"; readonly id: string; readonly verdict: "met" | "short" | "not_proven" }[];
+  reasons: readonly string[];
+  /** Which way is ahead in the part's own frame, counterclockwise from +x. */
+  forwardDeg: number;
+  wheels: readonly (WheelLoadInfo & { axle: string; at: { x: Measure; y: Measure }; radius: Measure })[];
+  axles: readonly WheelLoadInfo[];
+  total: MeasureRange;
+}
+type TrailerHitchVerdict = "within_declared_limit" | "outside_declared_limit" | "not_proven";
 export interface TrailerHitchInput {
+  /** Hitch to axle, or to the front axle when there is a second joint. */
   readonly trailerAxleDistanceM: number;
+  /** Towing axle to hitch: positive behind the axle, negative ahead. Left out, the hitch is over the axle. */
+  readonly hitchSetBackM?: number | undefined;
   readonly initialAngleRad: readonly [number, number];
   readonly limitRad: number;
+  /** A front axle that steers with its tongue. axleDistanceM runs from its pivot to the rear axle. */
+  readonly secondJoint?: { readonly axleDistanceM: number; readonly initialAngleRad: readonly [number, number]; readonly limitRad: number } | undefined;
   readonly segments: readonly { readonly signedLengthM: number; readonly curvaturePerM: number }[];
 }
 export type TrailerHitchCheck =
-  | { readonly status: "accepted"; readonly verdict: "within_declared_limit" | "outside_declared_limit" | "not_proven"; readonly endRad: readonly [number, number]; readonly rangeRad: readonly [number, number] }
+  | {
+    readonly status: "accepted"; readonly verdict: TrailerHitchVerdict; readonly endRad: readonly [number, number]; readonly rangeRad: readonly [number, number];
+    readonly hitchVerdict?: TrailerHitchVerdict;
+    readonly secondJoint?: { readonly verdict: TrailerHitchVerdict; readonly endRad: readonly [number, number]; readonly rangeRad: readonly [number, number] };
+    readonly reason?: string;
+  }
   | { readonly status: "rejected"; readonly reason: string };
 type TierRange = readonly [number, number];
 type TierPoint = readonly [number, number, number];
@@ -21584,6 +21668,7 @@ export interface FireHydraulicsSegmentOutput {
   readonly basis: string;
 }
 export interface FireHydraulicsSupplyOutput {
+  readonly exponent: 1.85;
   readonly staticPsi: number;
   readonly residualPsi: number;
   readonly testFlowGpm: number;
@@ -21596,14 +21681,15 @@ export interface FireHydraulicsSupplyOutput {
   readonly marginPsi: number;
   readonly safetyMarginPsi: number;
   readonly utilization: number | null;
-  readonly status: "PASS" | "FAIL";
+  /** UNVERIFIED when the margin holds only by extrapolating past testFlowGpm. */
+  readonly status: "PASS" | "FAIL" | "UNVERIFIED";
   readonly extrapolated: boolean;
   readonly source: string;
 }
 export interface FireHydraulicsResult {
   readonly runKey: string;
   /** PASS only when the supply margin passes and every head, on the remote branch and on added equivalent branch lines, gets its design density and minimum pressure; supply.status is the supply margin alone. */
-  readonly status: "PASS" | "FAIL";
+  readonly status: FireHydraulicsSupplyOutput["status"];
   readonly remoteHeadPressurePsi: number;
   readonly remoteHeadFlowGpm: number;
   readonly branchFlowGpm: number;
@@ -23836,7 +23922,7 @@ export interface BoltAccess {
 
 /** One single-plate design. Every size is needed before a joint is ready. What is left out is listed, never assumed. */
 export interface SinglePlateSpecification {
-  /** Only \`single_plate\` is covered at a beam's end. Any other kind makes its joints \`unsupported\`. */
+  /** \`single_plate\`, or one of the other kinds below. Any kind that is not covered makes its joints \`unsupported\`. */
   readonly kind: "single_plate" | (string & {});
   readonly support?: "column_flange" | "column_web" | "girder_web";
   /** \`top\` cuts the beam's top corner away at a girder's web and needs the three sizes below. No other cope is covered. */
@@ -23880,6 +23966,65 @@ export interface SinglePlateSpecification {
   };
 }
 
+/** What every bolted connection beside a single plate states. No size is worked out from a load, and none has a default. */
+export interface BoltedConnectionDesign {
+  /** The document the sizes come from and its revision, never a person. */
+  readonly design?: { readonly basis: "external_design" | "synthetic_example"; readonly document: string; readonly revision: string };
+  readonly boltDiameter?: Measure; readonly holeDiameter?: Measure; readonly boltGrade?: string;
+  readonly fastening?: SinglePlateSpecification["fastening"];
+}
+/** A plate welded square across a beam's end in the shop and bolted to a column in the field, two bolts to a row. */
+export interface EndPlateSpecification extends BoltedConnectionDesign {
+  readonly kind: "end_plate"; readonly support?: "column_flange" | "column_web";
+  readonly plateThickness?: Measure; readonly plateWidth?: Measure; readonly plateHeight?: Measure; readonly plateGrade?: string;
+  /** How far the plate stands above the beam's top. It hangs below the bottom by whatever is left of its height. */
+  readonly plateAboveBeam?: Measure;
+  readonly boltLength?: Measure; readonly boltRows?: number; readonly boltPitch?: Measure; readonly boltGauge?: Measure;
+  /** Has to equal the space below the last row, the one arrangement covered. */
+  readonly firstRowBelowPlateTop?: Measure;
+  readonly weldType?: "fillet_all_around"; readonly weldSize?: Measure;
+}
+/** Two angles bolted to a beam's web in the shop, one on each side, and to a support in the field. */
+export interface ClipAngleSpecification extends BoltedConnectionDesign {
+  readonly kind: "clip_angles"; readonly support?: "column_flange" | "column_web" | "girder_web";
+  readonly angle?: { readonly name: string; readonly legOnBeam: Measure; readonly legOnSupport: Measure; readonly thickness: Measure; /** Of the curve between the legs. */ readonly rootRadius: Measure };
+  readonly angleGrade?: string;
+  /** Has to equal its rows, pitch and two vertical edges. */
+  readonly angleLength?: Measure;
+  readonly angleTopBelowBeamTop?: Measure; readonly boltRows?: number; readonly boltPitch?: Measure; readonly boltVerticalEdge?: Measure;
+  /** From the support's face to the bolts in the beam. */
+  readonly beamBoltsFromSupport?: Measure;
+  /** From the beam's web to the bolts in the support. */
+  readonly supportBoltsFromWeb?: Measure;
+  readonly beamBoltLength?: Measure; readonly supportBoltLength?: Measure; readonly beamEndGap?: Measure;
+}
+/** A plate on each flange with a single plate on the web, welded to a column's flange in the shop and bolted to the beam in the field. */
+export interface MomentPlateSpecification extends BoltedConnectionDesign {
+  readonly kind: "moment_plates"; readonly support?: "column_flange";
+  /** The \`single_plate\` in the same \`specifications\` that joins the web. */
+  readonly webSpecification?: string;
+  readonly plateThickness?: Measure; readonly plateWidth?: Measure;
+  /** Out from the column's flange. */
+  readonly plateLength?: Measure;
+  readonly plateGrade?: string; readonly boltLength?: Measure;
+  /** Along the beam, in two lines. */
+  readonly boltRows?: number;
+  readonly boltPitch?: Measure; readonly boltGauge?: Measure; readonly firstBoltFromBeamEnd?: Measure; readonly boltEndEdge?: Measure;
+  readonly weldType?: "fillet_both_sides"; readonly weldSize?: Measure;
+}
+/** Two pieces of one section end to end, with a plate on each flange and one on each side of the web, all bolted in the field. It goes in \`splices\`. */
+export interface SplicePlateSpecification extends BoltedConnectionDesign {
+  readonly kind: "splice_plates";
+  /** Between the two ends. Zero where they bear. */
+  readonly endGap?: Measure;
+  readonly plateGrade?: string;
+  /** Each length has to equal the gap, edges and pitches it is made of. Rows are on each side of the joint. */
+  readonly flangePlateThickness?: Measure; readonly flangePlateWidth?: Measure; readonly flangePlateLength?: Measure;
+  readonly flangeBoltRows?: number; readonly flangeBoltPitch?: Measure; readonly flangeBoltGauge?: Measure; readonly flangeBoltEdge?: Measure; readonly flangeBoltLength?: Measure;
+  readonly webPlateThickness?: Measure; readonly webPlateHeight?: Measure; readonly webPlateLength?: Measure;
+  readonly webBoltRows?: number; readonly webBoltColumns?: number; readonly webBoltPitch?: Measure; readonly webBoltColumnPitch?: Measure; readonly webBoltEdge?: Measure; readonly webBoltLength?: Measure;
+}
+
 /** A base plate under a column, with four rods set in concrete by others. */
 export interface BasePlateSpecification {
   readonly kind: "base_plate";
@@ -23919,9 +24064,11 @@ export interface SteelFrameJob {
   /** Beams and columns, 250 at most. Their place, section and grade come from the model. */
   readonly members: readonly string[];
   /** The designs somebody supplied, by name. */
-  readonly specifications?: Readonly<Record<string, SinglePlateSpecification | BasePlateSpecification>>;
+  readonly specifications?: Readonly<Record<string, SinglePlateSpecification | EndPlateSpecification | ClipAngleSpecification | MomentPlateSpecification | SplicePlateSpecification | BasePlateSpecification>>;
   /** Which design goes at which beam end. Leave it out and the report lists every joint and what it needs. */
   readonly joints?: readonly { readonly beam: string; readonly end: "start" | "end"; readonly specification: string }[];
+  /** Which two members a \`splice_plates\` design joins end to end. */
+  readonly splices?: readonly { readonly members: readonly [string, string]; readonly specification: string }[];
   /** The shop's own preferences and where they come from. They never override a design's size. */
   readonly fabricator?: {
     readonly source?: string;
@@ -24011,6 +24158,9 @@ export interface SteelFrameFabricationReport {
   readonly notCovered: readonly string[];
   readonly files: readonly string[];
 }
+
+/** A job the model keeps for its 3D fabrication view. */
+export interface SteelFrameKeptJob { readonly id: string; readonly name: string; readonly members: readonly string[]; readonly specifications: readonly string[] }
 
 /** The issues of a job that the model keeps, oldest first: what each gave out, and from which model revision. */
 export interface SteelFrameIssue {
@@ -33694,6 +33844,8 @@ export interface DesignValueDecisionInput {
   readonly to: "model" | ScenarioOverlay;
 }
 export interface WalkDeckOptions {
+  /** Preview the same report after changing a room's headcount on an isolated copy. */
+  readonly occupancy?: { readonly spaceId: string; readonly people: number };
   /** A captured view or selection. An empty selection must stay empty. */
   readonly ids?: readonly string[];
   readonly discipline?: string;

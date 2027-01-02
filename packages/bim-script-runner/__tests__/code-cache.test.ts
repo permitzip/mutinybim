@@ -7,7 +7,7 @@ import { runInNewContext } from "node:vm";
 import { transform } from "esbuild";
 import { DEFAULT_SETTINGS } from "@permitzip/bim-kernel";
 import { DISCOVERY_CAPS, KIT_ENTRIES, kitDeclarations, SLICE_FORMAT } from "@permitzip/bim-script";
-import { SCRIPT_CHILD_BUNDLE, asciiProgram, buildScriptRunner } from "../src/build";
+import { SCRIPT_CHILD_BUNDLE, asciiProgram, buildScriptRunner, nameOnlyWhereNeeded } from "../src/build";
 import { discover } from "../src/discovery";
 import { OPT_IN_INVENTORY_FILE } from "../src/opt-in";
 import { childEnv, childNodeArgs, SCRIPT_CHILD_FILE, SCRIPT_RUNNER_CAPS, SCRIPT_RUNNER_FILE } from "../src/protocol";
@@ -111,6 +111,30 @@ it("writes special characters as escapes that mean the same, whatever a template
   };
   expect(run(ascii)).toBe(run(source));
   expect(run(ascii)).toBe(JSON.stringify([true, true, true, "5″\\n", ["6″\t", "6″\\t"], "é″3"]));
+});
+
+it("keeps every name a script can read, and sets one only where it isn't right already", async () => {
+  // Shortened names stand for a name esbuild had to change because two files used it.
+  const source = `
+    class Entity {}
+    const Wall = class extends Entity {}, measure = () => 1, runChecks = () => 1;
+    function read() { return 2; }
+    function Old() {}
+    const key = "name";
+    class Own { static get [key]() { return this.#label; } static #label = "its own"; }
+    result = [Entity, Wall, Old].map((type) => new type().constructor.name).concat(Own.name, measure.name, runChecks.name, read.name, { find: () => 3 }.find.name, 'static{n(this,"Entity")}');
+  `;
+  const wanted = ["Entity", "Wall", "Old", "Own", "measure", "runChecks", "read", "find", 'static{n(this,"Entity")}'];
+  for (const minifyIdentifiers of [false, true]) {
+    const { code } = await transform(source, { ...SCRIPT_CHILD_BUNDLE, format: "cjs", loader: "js", target: "node22", minifyWhitespace: true, minifyIdentifiers });
+    const program = nameOnlyWhereNeeded(code);
+    expect(program).not.toBe(code);
+    const context: { result?: unknown; defined: number } = { defined: 0 };
+    runInNewContext(`const define = Object.defineProperty; Object.defineProperty = (...args) => { if (args[1] === "name") defined++; return define(...args); };${program}`, context);
+    expect(JSON.stringify(context.result)).toBe(JSON.stringify(wanted));
+    if (!minifyIdentifiers) expect(context.defined).toBeLessThan(wanted.length - 2);
+  }
+  expect(nameOnlyWhereNeeded("var a = 1;")).toBe("var a = 1;");
 });
 
 it("canonicalizes a symlinked outDir so Node --permission allows reading the child", async () => {

@@ -380,6 +380,7 @@ export * from "./placement/slab-edge-thickening";
 export * from "./hosting/wall-cuts";
 export { recessNotes, recessProblems, type RecessProblem } from "./hosting/recess-problems";
 export { flatSlabTopOffsetMm, footprintOverOpening, inSlabOpening, readableSlab, slabIsSloped, slabSlopeGradient, slabTop, slabTopAt, slabTopRange, type FootprintOverOpening, type SlabTop } from "./placement/slab-top";
+export { walkDeck } from "./walk-deck";
 export * from "./blocks";
 export * from "./questions";
 export * from "./submittals";

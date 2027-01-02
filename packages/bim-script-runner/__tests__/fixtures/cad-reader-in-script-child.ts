@@ -4,14 +4,14 @@
  * synthetic DXF with the bundled copy and with the source, and fails when they
  * disagree. Run by cad-reader-in-script-child.test.ts in plain Node.
  */
-import { mkdtemp, rm } from "node:fs/promises";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { createRequire } from "node:module";
 import os from "node:os";
 import path from "node:path";
 import { fileURLToPath } from "node:url";
 import { build } from "esbuild";
 import { parseCadFile } from "@permitzip/bim-cad";
-import { SCRIPT_CHILD_BUNDLE } from "../../src/build";
+import { SCRIPT_CHILD_BUNDLE, nameOnlyWhereNeeded } from "../../src/build";
 
 const HERE = fileURLToPath(import.meta.url);
 const ROOT = path.resolve(path.dirname(HERE), "../../../..");
@@ -60,6 +60,7 @@ async function main(): Promise<void> {
       outfile: out,
       ...SCRIPT_CHILD_BUNDLE,
     });
+    await writeFile(out, nameOnlyWhereNeeded(await readFile(out, "utf8")));
     const bundled = createRequire(HERE)(out) as { parseCadFile: typeof parseCadFile };
     const bytes = new TextEncoder().encode(syntheticDxf());
     const expected = summary(parseCadFile(bytes, { fileName: "room.dxf" }));

@@ -82,7 +82,7 @@ function connect(net: Net, hub: SyncHub, actor: Actor, id: string, interest?: In
   );
   hub.join(conn);
   client.opened();
-  const schedules = new SyncScheduleConnection(client, { id: actor.id, name: actor.name, color: actorColor(actor.id) }, { planner });
+  const schedules = new SyncScheduleConnection(client, { id: actor.id, name: actor.name, color: actorColor(actor.id) }, { planner, now: () => Date.now() });
   return { client, conn, received, sentTypes, schedules };
 }
 
@@ -425,7 +425,6 @@ describe("editing_cell holds", () => {
   });
 
   it("a hold its owner never releases lapses after the TTL (at most 8 s), and the held edit goes through", async () => {
-    jest.useFakeTimers({ doNotFake: ["setImmediate", "nextTick", "queueMicrotask"] });
     const { sequencer, hub, net } = await setup();
     const a = connect(net, hub, human("Priya"), "a");
     const b = connect(net, hub, human("Avery"), "b");
@@ -434,24 +433,35 @@ describe("editing_cell holds", () => {
     await net.settle();
     const row = terminalIds(await sequencer.head())[1] ?? "";
 
+    // Let both welcomes finish on real timers. A previous slow copy can
+    // still be yielding between joins, before a hold can even be announced.
+    jest.useFakeTimers({ doNotFake: ["setImmediate", "nextTick", "queueMicrotask"] });
     // Priya's laptop closes mid-edit: one announcement, no release, no refresh.
     a.client.sendSchedule({ type: "editing_cell", viewId: TERMINAL_VIEW, rowKey: row, columnId: "cfm", ttlMs: 8000 });
     await net.settle();
     let outcome: Awaited<ReturnType<typeof bSub.edit>> | null = null;
     const editing = bSub.edit({ source: "type", edits: [{ rowKey: row, columnId: "cfm", value: cfmToSi(616) }] }).then((o) => (outcome = o));
     await net.settle();
-    jest.advanceTimersByTime(7000);
+    await jest.advanceTimersByTimeAsync(7000);
     await net.settle();
     expect(outcome).toBeNull();
     expect(b.sentTypes.filter((t) => t === "command")).toHaveLength(0);
 
-    jest.advanceTimersByTime(1100);
+    await jest.advanceTimersByTimeAsync(1100);
     await net.settle();
     await editing;
     await net.settle();
     expect(outcome).toEqual({ ok: true, revision: 1, refusals: [] });
+    expect(b.sentTypes.filter((t) => t === "command")).toHaveLength(1);
+    const after = (await sequencer.head()).elements[row];
+    expect(after?.kind === "terminal" ? airflowOf(after) : null).toBeCloseTo(616, 6);
     a.schedules.dispose();
     b.schedules.dispose();
+    // Finish any remaining turns of the last welcome before removing the fake clock.
+    await jest.runAllTimersAsync();
+    jest.useRealTimers();
+    a.client.dispose();
+    b.client.dispose();
   });
 
   it("someone joining sees holds already in place; a person who leaves releases theirs", async () => {

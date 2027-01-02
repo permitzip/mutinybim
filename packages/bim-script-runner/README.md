@@ -12,8 +12,9 @@ memory, 30 s, 2 MB of output) and prints one result. Build and deploy the entire
   before any script runs. Keep it as trusted and read-only as the bundle.
   V8's `cachedDataVersionTag()` determines which CPU features and flags affect
   reuse. Changing the heap limit can change that tag on some Node versions.
-  If the tag, Node version, architecture or bundle differs, or V8 rejects
-  the cache, the child compiles the bundle itself.
+  Each of the bundle's two programs has its own cached code. If the tag, Node
+  version, architecture or that program's text differs, or V8 rejects the
+  cache, the child compiles the program itself.
   The bundle also carries the solid geometry engine, so a script's clash checks
   read modeled parts as the host's do. A script can't reach the engine itself.
 

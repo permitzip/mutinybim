@@ -56,6 +56,16 @@ afterEach(() => {
 })
 
 describe('stepping through an assistant proposal (#2267)', () => {
+  it('keeps pending proposals visible but removes both decisions when write access ends', () => {
+    const props = { queue: queueOf([proposal]), model, viewer: null, selectedIds: [], open: true, onOpenChange: jest.fn(), onShowInModel: jest.fn() }
+    const view = render(<AgentProposalQueueDrawer {...props} />)
+    expect(screen.getByRole('button', { name: /Approve & apply/i })).toBeInTheDocument()
+    view.rerender(<AgentProposalQueueDrawer {...props} readOnly="viewer" />)
+    expect(screen.getByText('Review queue · View only')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /Approve|Decline/i })).not.toBeInTheDocument()
+    expect(screen.queryByText('Published comparison')).not.toBeInTheDocument()
+  })
+
   it('groups the changes, steps with Previous / Next, frames each one and counts the kept changes', () => {
     const onShowInModel = jest.fn()
     render(<AgentProposalQueueDrawer queue={queueOf([proposal])} model={model} viewer={null} selectedIds={[]} open onOpenChange={jest.fn()} onShowInModel={onShowInModel} />)

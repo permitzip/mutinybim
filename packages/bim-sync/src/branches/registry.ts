@@ -122,6 +122,8 @@ export class InMemoryBranchRegistry implements BranchRegistry, LineageStore, Chi
   private readonly storedListeners = new Set<() => void>();
 
   private writes: Promise<void> = Promise.resolve();
+  /** The records the write under way will load once saved. A merge that lands meanwhile marks these too. */
+  private draft: InMemoryBranchRegistry | null = null;
 
   constructor(
     private readonly now: () => string = () => new Date().toISOString(),
@@ -149,18 +151,32 @@ export class InMemoryBranchRegistry implements BranchRegistry, LineageStore, Chi
     if (!persist) return change(this);
     const task = this.writes.then(async () => {
       const draft = new InMemoryBranchRegistry(this.now, this.snapshot());
-      const changed: BranchRef[] = [];
-      draft.onChange(ref => changed.push(ref));
-      const result = await change(draft);
-      const next = draft.snapshot();
-      await persist(next);
-      this.load(next);
-      for (const ref of changed) for (const listener of this.listeners) listener(ref);
-      this.stored();
-      return result;
+      const changed = new Set<string>();
+      draft.onChange(ref => changed.add(ref.modelId));
+      this.draft = draft;
+      try {
+        const result = await change(draft);
+        await persist(draft.snapshot());
+        // Read again: a merge may have marked the draft during the save.
+        this.load(draft.snapshot());
+        this.draft = null;
+        for (const id of changed) {
+          const ref = this.branches.get(id);
+          if (ref) for (const listener of this.listeners) listener(ref);
+        }
+        this.stored();
+        return result;
+      } finally {
+        this.draft = null;
+      }
     });
     this.writes = task.then(() => undefined, () => undefined);
     return task;
+  }
+
+  /** The records being saved now, with any merge that landed since the save began. Null when no write is under way. */
+  draftSnapshot(): InMemoryRegistrySnapshot | null {
+    return this.draft?.snapshot() ?? null;
   }
 
   /** Wait for queued metadata operations before closing the host. */
@@ -440,11 +456,13 @@ export class InMemoryBranchRegistry implements BranchRegistry, LineageStore, Chi
 
   /**
    * Marks a branch merged from inside a commit's `onCommit` callback, so the
-   * commit's own write carries the closure. A saved registry also queues its
-   * own write after any write already under way, which would otherwise load
-   * records read before the merge.
+   * commit's own write carries the closure. Records being saved at that moment
+   * are marked too, so their save neither loses its own change nor reopens the
+   * branch. A saved registry also queues its own write.
    */
   markMergedWithCommit(id: string): BranchRef {
+    // The draft first: marking the live record tells the host to read the draft again.
+    if (this.branches.has(id)) this.draft?.applyMerged(id, false);
     const merged = this.applyMerged(id);
     if (this.persist) {
       this.write(draft => draft.markMerged(id)).catch((err: unknown) => {
@@ -454,13 +472,14 @@ export class InMemoryBranchRegistry implements BranchRegistry, LineageStore, Chi
     return merged;
   }
 
-  private applyMerged(id: string): BranchRef {
+  /** `tell`: false for the records being saved, because the live ones tell the listeners. */
+  private applyMerged(id: string, tell = true): BranchRef {
     const ref = this.branches.get(id);
     if (!ref) throw new BranchRefusal(NO_SUCH_BRANCH);
     const merged: BranchRef = { ...ref, state: "merged" };
     this.branches.set(id, merged);
     this.pins.get(this.pinnedOn.get(id) ?? ref.baseModelId)?.delete(`branch:${id}`);
-    this.emit(merged);
+    if (tell) this.emit(merged);
     return merged;
   }
 
