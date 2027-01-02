@@ -175,15 +175,43 @@ function clipTo(piece: readonly Vec2[], other: readonly Vec2[]): readonly Vec2[]
   }, piece);
 }
 
-/** What the pieces of two areas share. In a detailed outline most pairs lie apart, and the boxes round them show it. */
-function sharedPieces(a: Pieces, b: Pieces): Pieces {
-  const boxed = (pieces: Pieces) => pieces.flatMap((ring) => { const box = polygonBounds(ring); return box ? [{ ring, ...box }] : []; });
-  const others = boxed(b);
-  return boxed(a).flatMap((p) => others.flatMap((q) => {
-    if (p.min.x > q.max.x || p.max.x < q.min.x || p.min.y > q.max.y || p.max.y < q.min.y) return [];
-    const ring = clipTo(p.ring, q.ring);
-    return ring.length > 2 ? [ring] : [];
-  }));
+interface BoxedPiece {
+  readonly ring: readonly Vec2[];
+  readonly min: Vec2;
+  readonly max: Vec2;
+  /** Its place in the list. */
+  readonly at: number;
+}
+/** The boxes round some pieces, from south to north, with the furthest north any of them reaches so far. Worked out once for each list. */
+const boxesOf = oncePerThing((pieces: Pieces): { readonly boxed: readonly BoxedPiece[]; readonly reach: readonly number[]; readonly isOrdered: boolean } => {
+  const boxed = pieces.flatMap((ring, at) => { const box = polygonBounds(ring); return box ? [{ ring, at, ...box }] : []; }).sort((a, b) => a.min.y - b.min.y);
+  let furthest = -Infinity;
+  return { boxed, reach: boxed.map((q) => (furthest = Math.max(furthest, q.max.y))), isOrdered: boxed.every((q) => Number.isFinite(q.max.y - q.min.y)) };
+});
+/** The first place in a list where this holds, when it holds for all after it. */
+function firstWhere(length: number, holds: (i: number) => boolean): number {
+  let from = 0, to = length;
+  while (from < to) {
+    const middle = (from + to) >> 1;
+    if (holds(middle)) to = middle; else from = middle + 1;
+  }
+  return from;
+}
+/** The pieces of an area whose boxes meet the box round this one. In a detailed outline most don't. */
+function piecesNear(piece: readonly Vec2[], pieces: Pieces): readonly BoxedPiece[] {
+  const { boxed, reach, isOrdered } = boxesOf(pieces), p = polygonBounds(piece);
+  if (!p) return [];
+  const near = isOrdered && Number.isFinite(p.max.y - p.min.y) ? boxed.slice(firstWhere(boxed.length, (i) => (reach[i] ?? 0) >= p.min.y), firstWhere(boxed.length, (i) => (boxed[i]?.min.y ?? 0) > p.max.y)) : boxed;
+  return near.filter((q) => !(p.min.x > q.max.x || p.max.x < q.min.x || p.min.y > q.max.y || p.max.y < q.min.y)).sort((q, r) => q.at - r.at);
+}
+/** What the pieces of two areas share. */
+const sharedPieces = (a: Pieces, b: Pieces): Pieces => a.length > b.length ? sharedPieces(b, a) : a.flatMap((piece) => piecesNear(piece, b).map(({ ring }) => clipTo(piece, ring)).filter((ring) => ring.length > 2));
+/** As `overlaps`, but quick for detailed outlines. Only for what a repair could give: the sums can differ in their last digits. */
+function couldOverlap(a: Shape, b: Shape): boolean {
+  if (gapOf(a.box, b.box) > 0) return false;
+  const [few, many] = a.pieces.length > b.pieces.length ? [b.pieces, a.pieces] : [a.pieces, b.pieces];
+  let shared = 0;
+  return few.some((piece) => piecesNear(piece, many).some(({ ring }) => (shared += convexIntersectionArea(piece, ring)) > MIN_OVERLAP_MM2));
 }
 
 /** True when an outline that lost the corner between two others crosses or touches itself without it. It can then cover a recess the whole outline went round. */
@@ -216,6 +244,16 @@ function withSquareCorner(corners: readonly unknown[], at: number): readonly Vec
 
 /** True when all of what is left is on one side of the line between the lost corner's neighbours, so a corner far out on that side would go round it. */
 const isBite = (sound: readonly Vec2[], deep: (p: Vec2) => number): boolean => sound.every((p) => deep(p) > -1);
+
+/** What `read` gives for something that isn't changed, worked out once. */
+function oncePerThing<K extends object, T>(read: (list: K) => T): (list: K) => T {
+  const known = new WeakMap<K, { readonly value: T }>();
+  return (list) => {
+    const held = known.get(list) ?? { value: read(list) };
+    known.set(list, held);
+    return held.value;
+  };
+}
 
 /** What `work` gives for each record or outline, worked out once: with a damaged record it is asked again for every repair. */
 export function oncePer<K extends object, T>(work: (key: K) => T): (key: K) => T {
@@ -295,23 +333,20 @@ export function oncePerRevision<T>(id: string, work: (model: Held) => T): (model
 
 /** What `read` gives for a stored outline, worked out once: every slab near a damaged outline asks the same of it. Anything but a list is read as an empty one. */
 function oncePerOutline<T>(read: (stored: readonly Vec2[]) => T): (stored: unknown) => T {
-  const known = new WeakMap<readonly Vec2[], { readonly value: T }>();
-  return (stored) => {
-    const list: readonly Vec2[] = Array.isArray(stored) ? stored : [], held = known.get(list) ?? { value: read(list) };
-    known.set(list, held);
-    return held.value;
-  };
+  const known = oncePerThing(read);
+  return (stored) => known(Array.isArray(stored) ? stored : []);
 }
 
 /**
- * Whether an outline crosses itself with its lost corner at a point. Only the two sides there are new, so when the others don't cross
- * each other, those two are all there is to look at. Many points are tried, and the kernel compares all sides at the same x.
+ * Whether an outline crosses itself with its lost corner at a point. Only the two sides there are new, so the others are compared with
+ * each other once. Many points are tried, and the kernel compares all sides at the same x.
  */
 const crossesWith = oncePerOutline((stored): ((corner: Vec2) => boolean) => {
   const corners = Array.from<unknown>(stored), at = corners.findIndex((c) => !hasCoordinates(c)), sound = corners.filter(hasCoordinates);
-  if (selfIntersects(sound)) return (corner) => selfIntersects(sound.toSpliced(at, 0, corner));
   // From the corner after the lost one round to the corner before it.
   const path = [...sound.slice(at), ...sound.slice(0, at)], last = path.length - 2;
+  // There and back again, which has no side between its ends. Then it crosses itself wherever the lost corner was.
+  if (selfIntersects(sound) && selfIntersects([...path, ...path.slice(1, -1).reverse()])) return () => true;
   return (corner) => path.some((c, i) => {
     const d = path[i + 1];
     return d !== undefined && ((i !== last && cross(path[last + 1] ?? c, corner, c, d)) || (i !== 0 && cross(corner, path[0] ?? c, c, d)));
@@ -368,7 +403,7 @@ function missesOf(stored: readonly Vec2[]): (s: Shape) => boolean {
   const lost = lostCorner(stored);
   if (typeof lost === "string") return () => lost === "anything";
   const round: Shape[] = [], rings = lost.round();
-  return (s) => rings.some((ring, i) => !overlaps(s, (round[i] ??= shapeOf(ring)))) || mayCutOff(s, lost);
+  return (s) => rings.some((ring, i) => !couldOverlap(s, (round[i] ??= shapeOf(ring)))) || mayCutOff(s, lost);
 }
 
 /** True when an inside corner could have kept a room off `s`. */
@@ -396,7 +431,7 @@ function mayCutOff(s: Shape, { left, length, along, deep, whole }: LostCorner): 
     if (a + b >= Math.PI) return false;
     const reach = (length * Math.sin(b)) / Math.sin(a + b);
     const ring = whole(reach * Math.cos(a), reach * Math.sin(a));
-    return ring !== undefined && !overlaps(s, shapeOf(ring));
+    return ring !== undefined && !couldOverlap(s, shapeOf(ring));
   });
 }
 
@@ -474,7 +509,7 @@ function stillCovers(elements: Elements, slab: Slab, s: Floor): boolean {
   };
   // A slope rises from its low edge. The lost corner can only have put that edge further back, and the slope over the point higher.
   const isOver = (): boolean => (elementLevel(elements, slab)?.elevationMm ?? NaN) + slabTopAt(withSoundCorners(slab), p) > s.topMm + REST_MM;
-  return readOr(() => holdsAt(elements, slab, p) === true && isOver() && isIn(), false);
+  return readOr(() => isOver() && holdsAt(elements, slab, p) === true && isIn(), false);
 }
 
 /** Where an outline that lost one corner can have been: in what is left of it, or where every line is zero or more, in mm. */
@@ -531,11 +566,10 @@ function coverable(pieces: Pieces, stored: unknown): Pieces {
   const limits = limitsOf(stored);
   if (!limits) return pieces;
   const [beyond = () => 0] = limits.lines;
+  const ahead = pieces.map((piece) => limits.lines.reduce<readonly Vec2[]>((ring, line) => clipConvexHalfPlane(ring, line), piece));
   // What is left can also run past the line between the lost corner's neighbours. Count that part once.
-  return pieces.flatMap((piece) => {
-    const behind = clipConvexHalfPlane(piece, (p) => -beyond(p));
-    return [limits.lines.reduce<readonly Vec2[]>((ring, line) => clipConvexHalfPlane(ring, line), piece), ...sharedPieces([behind], limits.left.pieces)].filter((ring) => ring.length > 2);
-  });
+  const behind = sharedPieces(pieces, limits.left.pieces).map((ring) => clipConvexHalfPlane(ring, (p) => -beyond(p)));
+  return [...ahead, ...behind].filter((ring) => ring.length > 2);
 }
 
 /** Everything a site can reach from a corner of it. Measured from there, since a site can lie far from the origin. */
@@ -655,7 +689,7 @@ function walledIn(elements: Elements, p: Vec2, walls: readonly StoreyWall[]): bo
 const meanOf = (ring: readonly Vec2[]): Vec2 => ({ x: ring.reduce((s, q) => s + q.x, 0) / ring.length, y: ring.reduce((s, q) => s + q.y, 0) / ring.length });
 
 /** The middle of a shape's largest convex piece, so always inside it. */
-function middleOf(shape: Shape): Vec2 {
+const middleOf = oncePerThing((shape: Shape): Vec2 => {
   let best: readonly Vec2[] = shape.outline;
   let area = -1;
   for (const piece of shape.pieces) {
@@ -663,7 +697,7 @@ function middleOf(shape: Shape): Vec2 {
     if (a > area) [best, area] = [piece, a];
   }
   return meanOf(best);
-}
+});
 
 /** How far from the middle of the gap a lost corner is tried, in sizes of what is left. */
 const LOST_STEPS = [0.05, 0.1, 0.15, 0.2, 0.3, 0.4, 0.5, 0.6, 0.8, 1, 1.5, 2, 3, 5, 9];
@@ -989,24 +1023,36 @@ type Spend = (walls: number) => void;
 /** A line over so many of the kernel's 5 m squares that it reads it with every trace on the level: over a kilometre long, or a long diagonal. */
 const isWide = ({ a, b }: Line): boolean => (Math.abs(b.x - a.x) / 5_000 + 1) * (Math.abs(b.y - a.y) / 5_000 + 1) > 256;
 
-/** What finding all rooms between these walls takes, counted like that. It rises steeply with the walls that run through each other. */
-function tracingOf(walls: readonly Line[]): number {
+/** A wall's line and half its thickness. */
+type Strip = Line & { readonly half: number };
+/** True when one wall reaches into the thickness of another that it doesn't share an end with. */
+function isTangled(v: Strip, w: Strip): boolean {
+  const reach = v.half + w.half;
+  if (Math.min(v.a.x, v.b.x) > Math.max(w.a.x, w.b.x) + reach || Math.min(w.a.x, w.b.x) > Math.max(v.a.x, v.b.x) + reach || Math.min(v.a.y, v.b.y) > Math.max(w.a.y, w.b.y) + reach || Math.min(w.a.y, w.b.y) > Math.max(v.a.y, v.b.y) + reach) return false;
+  const [ends, others] = [[v.a, v.b], [w.a, w.b]];
+  return !ends.some((p) => others.some((q) => Math.hypot(p.x - q.x, p.y - q.y) < 1)) && (ends.some((p) => distanceToOutline(p, others) < reach) || others.some((p) => distanceToOutline(p, ends) < reach));
+}
+
+/** What finding all rooms between these walls takes, counted like that. It rises steeply with the walls that run through each other, or lie in each other's thickness. */
+function tracingOf(walls: readonly Strip[]): number {
   const least = walls.length + walls.length ** 2 / 30;
   if (walls.length === 0 || least > MAX_TRACING) return least;
-  let crossings = 0;
+  let crossings = 0, tangled = 0;
   walls.forEach((v, i) => {
     for (let j = 0; j < i; j++) {
       const w = walls[j];
       if (w && sideOf(v.a, w) * sideOf(v.b, w) < 0 && sideOf(w.a, v) * sideOf(w.b, v) < 0) crossings++;
+      else if (w && isTangled(v, w)) tangled++;
     }
   });
-  return (least + 8 * crossings ** 1.6) * (1 + (6 * walls.filter(isWide).length) / walls.length);
+  // A partition does that at either end.
+  return (least + 8 * crossings ** 1.6 + 8 * walls.length * Math.max(0, tangled - 2 * walls.length)) * (1 + (6 * walls.filter(isWide).length) / walls.length);
 }
 
 /** What the kernel reads to trace rooms on one level. */
 interface LevelLines {
   /** Everything it looks for rooms between: the line of each wall, parapets too, and each edge of a column or a separation line. */
-  readonly lines: readonly (Line & { readonly id: string })[];
+  readonly lines: readonly (Strip & { readonly id: string })[];
   /** The rooms between all of it. */
   readonly rooms: () => readonly Found[];
   /** The rooms between only these walls. */
@@ -1020,7 +1066,7 @@ function linesOn(elements: Elements, open: Elements, levelId: ElementId, spend: 
     if (!el) return [];
     // One that can't be read is still there.
     const edges = readOr(() => boundingElementRow(el.kind)?.segments(el, elements, levelId) ?? [], [{ elementId: el.id, start: { x: 0, y: 0 }, end: { x: 0, y: 0 } }]);
-    return el.kind === "wall" && edges.length > 0 ? [{ id: el.id, a: el.start, b: el.end }] : edges.map(({ start, end }) => ({ id: el.id, a: start, b: end }));
+    return el.kind === "wall" && edges.length > 0 ? [{ id: el.id, a: el.start, b: el.end, half: el.thickness / 2 }] : edges.map(({ start, end }) => ({ id: el.id, a: start, b: end, half: 0 }));
   });
   const squaresIn = ({ west, east, south, north }: Box): number => Math.min(10_000, ((east - west) / 5_000 + 3) * ((north - south) / 5_000 + 3));
   const squares = squaresIn(boxOf(lines.flatMap(({ a, b }) => [a, b]).filter(hasCoordinates)));
@@ -1029,7 +1075,7 @@ function linesOn(elements: Elements, open: Elements, levelId: ElementId, spend: 
   return {
     lines,
     roomsOf: (group) => {
-      spend(tracingOf(group) + Object.keys(open).length / 300);
+      spend(tracingOf(group.map((w) => ({ a: w.a, b: w.b, half: halfThickness(elements, w) }))) + Object.keys(open).length / 300);
       const grouped = new Set<string>(group.map((w) => w.id));
       return detectRoomsFromWalls(Object.assign({ ...open }, Object.fromEntries(walls.filter(([, el]) => el && grouped.has(el.id)))), levelId);
     },
@@ -1047,7 +1093,8 @@ function enclosuresOf(elements: Elements, levelId: ElementId, walls: readonly St
   const loopFrom = (p: Vec2): readonly Vec2[] | undefined => {
     spend(walls.length);
     const traced = previewRoomFromWalls(elements, levelId, p, (id) => ids.has(id)), loop = traced.ok ? traced.outline : undefined;
-    spend(level.costOf(loop));
+    // It compares every two sides of a loop, or looks for the gap in the walls.
+    spend(level.costOf(loop) + (loop ?? walls).length ** 2 / 90);
     return loop;
   };
   const noted = (rooms: readonly Found[]): readonly Found[] => {
@@ -1371,9 +1418,13 @@ function sortSlabs(elements: Elements, slabs: readonly Floor[], shapeless: reado
   let copy: Elements | undefined;
   const own = (): Elements => (copy ??= setApart(elements));
   const coveredBy = (s: Floor, accept: (el: BimElement) => boolean): boolean => structureAboveAt({ elements: own() }, middleOf(s), s.topMm, accept) !== null;
+  /** The slabs under each slab. */
+  const known = new Map<Floor, readonly Floor[]>();
+  const lowerThan = (s: Floor): readonly Floor[] => known.get(s) ?? slabs.filter((o) => o.topMm < s.topMm - FLOOR_STEP_MM && couldOverlap(s, o));
   /** A roof deck, if nothing shows that `s` itself is in use. */
   const isRoof = (s: Floor, isUsed = (o: Floor): boolean => used.has(o)): boolean => {
-    const under = slabs.filter((o) => o.topMm < s.topMm - FLOOR_STEP_MM && overlaps(s, o));
+    const under = known.get(s) ?? slabs.filter((o) => o.topMm < s.topMm - FLOOR_STEP_MM && overlaps(s, o));
+    known.set(s, under);
     return under.length > 0 && (s.raisedMm > FLOOR_STEP_MM || (under.some(isUsed) && !coveredBy(s, isLiveElement)));
   };
   /** True when `s` is a pad of `o` if `o` is in use. */
@@ -1440,6 +1491,8 @@ function sortSlabs(elements: Elements, slabs: readonly Floor[], shapeless: reado
         return !used || standsAt(reach, used);
       });
     });
+    /** False when a damaged slab's top can't be from `fromMm` to where `fits` ends, whatever it reaches: that only takes it higher. */
+    const canBeAt = ({ top }: Lost, fromMm: number, fits: (topMm: number) => boolean): boolean => { const lowestMm = top.lowestMm(); return fits(lowestMm) && (top.mayRise || lowestMm >= fromMm); };
     const onSlab = new Map<Use, Map<Floor, Region | undefined>>();
     /** The part of `o` that a damaged room or space can use. Undefined when that is too small. */
     const usable = (use: Use, o: Floor): Region | undefined => {
@@ -1476,6 +1529,7 @@ function sortSlabs(elements: Elements, slabs: readonly Floor[], shapeless: reado
       if (areaOf(s.pieces) <= MIN_OVERLAP_MM2) return [];
       const below = (topMm: number): boolean => topMm < s.topMm - FLOOR_STEP_MM;
       return lost.filter((o) => {
+        if (!canBeAt(o, -Infinity, below)) return false;
         const deck = toOverlap(coverable(s.pieces, o.slab.outline));
         return deck && (s.raisedMm > FLOOR_STEP_MM ? below(o.top.lowestMm(deck)) : canStand(o, s, deck, -Infinity, below));
       }).map((o) => o.slab);
@@ -1494,17 +1548,16 @@ function sortSlabs(elements: Elements, slabs: readonly Floor[], shapeless: reado
     const mayRoof = (s: Floor, lostUnder: readonly Slab[]): (Slab | Room | Space)[] => {
       if (areaOf(s.pieces) <= MIN_OVERLAP_MM2) return [];
       const raised = s.raisedMm > FLOOR_STEP_MM;
-      const below = (topMm: number): boolean => topMm < s.topMm - FLOOR_STEP_MM;
       const because = [
         ...lostUnder,
-        ...slabs.filter((o) => below(o.topMm) && overlaps(s, o)).flatMap((o) => mayUse(o, s)),
+        ...lowerThan(s).flatMap((o) => mayUse(o, s)),
       ];
       if (raised) return because;
       if (isSurelyCovered(s)) return [];
       if (!readOr(() => coveredBy(s, isLiveElement), false)) return because;
       // A damaged slab above it may not have covered it.
       const over = overhead.filter((slab) => !stillCovers(own(), slab, s));
-      if (because.length === 0 && !slabs.some((o) => isUsedWithout(o, s) && below(o.topMm) && overlaps(s, o))) return [];
+      if (because.length === 0 && !lowerThan(s).some((o) => isUsedWithout(o, s))) return [];
       return [...because, ...over.filter((slab) => readOr(() => coveredBy(s, (el) => el === slab), true))];
     };
     const useBoxes = new Map<Use, Box>();
@@ -1515,12 +1568,13 @@ function sortSlabs(elements: Elements, slabs: readonly Floor[], shapeless: reado
     };
     /** The damaged records that hide whether `s` is a pad. Only beside what is left of a damaged slab or what shows its use: a slab on its own is a building. */
     const mayPad = (s: Floor): { readonly of: readonly Slab[]; readonly shownBy: readonly (Room | Space)[] } => {
-      const highest = s.topMm + FLOOR_STEP_MM + SAME_HEIGHT_MM, noise = areaNoise(s.outline);
+      const lowest = s.topMm - FLOOR_STEP_MM - SAME_HEIGHT_MM, highest = s.topMm + FLOOR_STEP_MM + SAME_HEIGHT_MM, noise = areaNoise(s.outline);
       return {
         of: lost.filter((o) => {
+          if (!canBeAt(o, lowest, (topMm) => topMm <= highest)) return false;
           const edge = toNeighbour(adjoinable(s.outline, o.slab.outline)), isBy = mayBeBeside(s.box, o.box);
           // The slab is no higher than what shows its use allows, and so no larger than its slope lets it be there.
-          return edge && canStand(o, s, edge, s.topMm - FLOOR_STEP_MM - SAME_HEIGHT_MM, (topMm) => topMm <= highest, (use) => (isBy || mayBeBeside(s.box, useBox(use)))
+          return edge && canStand(o, s, edge, lowest, (topMm) => topMm <= highest, (use) => (isBy || mayBeBeside(s.box, useBox(use)))
             && s.areaMm2 - noise <= (o.top.largestMm2(Math.min(highest, use.toMm)) + noise) * PAD_SHARE);
         }).map((o) => o.slab),
         shownBy: slabs.filter((o) => canServe(o, s)).flatMap((o) => mayUse(o, s)),
@@ -1537,7 +1591,7 @@ function sortSlabs(elements: Elements, slabs: readonly Floor[], shapeless: reado
     const isSureRoof = ({ slab, top, to }: Lost): boolean => readOr(() => {
       const s = slabs.find((o) => o.slab === slab), lowestMm = top.lowestMm();
       return !!s && s.raisedMm > FLOOR_STEP_MM
-        && slabs.some((o) => !o.damaged && o.topMm < lowestMm - FLOOR_STEP_MM - SAME_HEIGHT_MM && overlaps(o, s) && !mayMiss(o, slab.outline))
+        && slabs.some((o) => !o.damaged && o.topMm < lowestMm - FLOOR_STEP_MM - SAME_HEIGHT_MM && couldOverlap(o, s) && !mayMiss(o, slab.outline))
         && uses.every((use) => use.toMm < lowestMm || (!top.mayRise && use.fromMm > lowestMm) || to(use) === false);
     }, false);
     const perSlab = <T>(of: (s: Floor) => T): ((s: Floor) => T) => {
@@ -1553,12 +1607,12 @@ function sortSlabs(elements: Elements, slabs: readonly Floor[], shapeless: reado
     /** The least area of a damaged room or space that was on `s`. If what is left of it isn't on `s`, the lost corner only added to that. */
     const leastOn = ({ stored }: Use, s: Floor): number => {
       const limits = limitsOf(stored);
-      return Math.max(MIN_OVERLAP_MM2, limits && !overlaps(s, limits.left) ? areaOf(limits.left.pieces) - areaNoise(limits.left.outline) : 0, leastAreaOf(stored ?? []));
+      return Math.max(MIN_OVERLAP_MM2, limits && !couldOverlap(s, limits.left) ? areaOf(limits.left.pieces) - areaNoise(limits.left.outline) : 0, leastAreaOf(stored ?? []));
     };
     /** The least area of a damaged slab that was under `s`, and of one that `s` was a pad of. */
     const leastUnder = (slab: Slab, s: Floor): number => readOr(() => {
       const left = limitsOf(slab.outline)?.left;
-      return !left || overlaps(s, left) ? 0 : leastAreaTo(slab.outline, coverable(s.pieces, slab.outline).filter((piece) => areaOf([piece]) > 1).flat());
+      return !left || couldOverlap(s, left) ? 0 : leastAreaTo(slab.outline, coverable(s.pieces, slab.outline).filter((piece) => areaOf([piece]) > 1).flat());
     }, 0);
     const leastBeside = (slab: Slab, s: Floor): number => readOr(() => {
       const left = limitsOf(slab.outline)?.left;
@@ -1567,7 +1621,7 @@ function sortSlabs(elements: Elements, slabs: readonly Floor[], shapeless: reado
     const linkOf = (s: Floor): SlabLink => {
       const isDamagedFloor = (o: Floor): boolean => o.damaged && used.has(o) && !(isSurelyUsed(o) && readOr(() => keepsWhatIsLeft(o), false));
       const canBeUsed = (o: Floor): boolean => (o.damaged ? used.has(o) && !isDamagedFloor(o) : isUsedWithout(o, s) || mayUse(o, s).length > 0);
-      const under = slabs.filter((o) => o.topMm < s.topMm - FLOOR_STEP_MM && overlaps(s, o)), raised = s.raisedMm > FLOOR_STEP_MM;
+      const under = lowerThan(s), raised = s.raisedMm > FLOOR_STEP_MM;
       const isCovered = !raised && isSurelyCovered(s);
       // What is left of a slab may reach this one already. Then it is no larger for it.
       const over = isCovered ? [] : [...under.filter((o) => o.damaged).map((o) => ({ slab: o.slab, leastMm2: 0 })), ...lostUnder(s).filter((slab) => !under.some((o) => o.slab === slab)).map((slab) => ({ slab, leastMm2: leastUnder(slab, s) }))];

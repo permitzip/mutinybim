@@ -2615,6 +2615,35 @@ it.each([["one very detailed slab", 1, 12_500], ["a detailed slab on each of 60 
   expect(performance.now() - start).toBeLessThan(15_000);
 }, 60_000);
 
+it("takes no long time over a tower of detailed floors with one that lost a corner", () => {
+  const n = 1_000, curve = Array.from({ length: n - 1 }, (_, i) => ({ x: -4_000 * Math.sin((Math.PI * (i + 1)) / n), y: (40_000 * (n - i - 1)) / n }));
+  const ring = [...[[0, 0], [20_000, 0], [20_000, 40_000], [12_000, 40_000], [12_000, 35_000], [8_000, 35_000], [8_000, 40_000], [0, 40_000]].map(([x = 0, y = 0]) => ({ x, y })), ...curve];
+  const plan = build(slab("deck", [0, 0], [10_000, 10_000]), room("rm", [1_000, 1_000], [7_000, 7_000])), { deck, L1, ...rest } = plan.elements, els: Record<string, unknown> = { ...rest, L1 };
+  for (let i = 0; i < 40; i++) {
+    const levelId = i ? `F${i}` : "L1", outline = i ? ring : ring.with(4, {} as Vec2);
+    els[levelId] = { ...L1, id: levelId, name: levelId, elevationMm: 4_000 * i };
+    els[`deck${i}`] = Object.assign({ ...deck }, { id: `deck${i}`, outline, partition: { ...deck?.partition, level: levelId }, placement: { ...(deck as Slab).placement, levelId, outline } });
+  }
+  const start = performance.now(), total = withPackSet(SET, () => evaluateSiteStatistics({ ...plan, elements: els as ModelState["elements"] }).totalGfaSqFt);
+  expect(performance.now() - start).toBeLessThan(5_000);
+  expect(total).toBe(360_705.6);
+}, 60_000);
+
+it("takes no long time over a damaged slab with walls along a deep zigzag and the same slab above", () => {
+  const n = 416, ring = [...box([0, 0], [10_000, 10_000]), ...Array.from({ length: n - 1 }, (_, i) => ({ x: (i % 2) * 2_500, y: (10_000 * (n - i - 1)) / n }))];
+  const plan = build(slab("low", [0, 0], [5_000, 5_000]), slab("high", [0, 0], [5_000, 5_000], { offsetMm: 3_500 }), wall("w", { x: 0, y: 0 }, { x: 5_000, y: 0 }, 3_500)), { low, high, w, ...rest } = plan.elements, els: Record<string, unknown> = { ...rest };
+  for (const [el, outline] of [[low, ring.with(5, {} as Vec2)], [high, ring]] as const) els[`${el?.id}`] = Object.assign({ ...el }, { outline, placement: { ...(el as Slab).placement, outline } });
+  // Each wall skips a few corners of the edge, so they lie in each other's thickness. One crosses the building.
+  const posts = Array.from({ length: 154 }, (_, i) => ring[Math.floor((i * ring.length) / 154)] as Vec2);
+  posts.forEach((start, i) => {
+    const end = posts[(i + 1) % posts.length] as Vec2;
+    els[`w${i}`] = Object.assign({ ...w }, { id: `w${i}`, start, end, placement: { ...(w as unknown as Slab).placement, start, end } });
+  });
+  const start = performance.now();
+  expect(withPackSet(SET, () => evaluateSiteStatistics({ ...plan, elements: els as ModelState["elements"] }).totalGfaSqFt)).toBe(0);
+  expect(performance.now() - start).toBeLessThan(5_000);
+}, 60_000);
+
 it("takes no longer than it has to over many detailed buildings without damage", () => {
   const n = 400, curve = (x: number, wide: number) => [...box([x, 0], [x + wide, 5_000]), ...Array.from({ length: n - 1 }, (_, i) => ({ x: x - 500 * Math.sin((Math.PI * (n - i - 1)) / n), y: (5_000 * (n - i - 1)) / n }))];
   const plan = build(slab("a", [0, 0], [5_000, 5_000]), room("r", [0, 0], [5_000, 5_000])), { a, r, ...rest } = plan.elements, els: Record<string, unknown> = { ...rest };
