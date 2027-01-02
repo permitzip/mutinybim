@@ -46,6 +46,7 @@ import { renderLegendBlockPrimitives } from "./legend-block";
 import type { Primitive } from "./sheet";
 import { buildSheetSceneFor, buildViewScene, frameForViewport, modelToPaper, sheetViewports, visiblePlanParts, type ViewFrame } from "./views";
 import { storedField, storedFields } from "../stored-record";
+import { finishSteps, type Steps } from "../steps";
 
 export interface SheetPaperRect {
   readonly min: Vec2;
@@ -1158,11 +1159,6 @@ export interface FindImpactedSheetsOptions {
   readonly verifyWithSceneDiff?: boolean;
 }
 
-/**
- * Finds all drawing sheets impacted by the difference between `beforeModel` and
- * `afterModel`, along with exact paper-space highlight boxes (mm) for changed
- * elements, schedule rows, diagrams, legends, keynotes, plan notes, details, and annotations.
- */
 function sheetImpactMeta(sheet: Sheet): { readonly name: string; readonly discipline: string; readonly sortOrder: number | null } {
   const legacy = sheet as { name?: string; discipline?: string; sortOrder?: number };
   const discipline =
@@ -1182,12 +1178,27 @@ function sheetImpactMeta(sheet: Sheet): { readonly name: string; readonly discip
   };
 }
 
+/**
+ * Finds all drawing sheets impacted by the difference between `beforeModel` and
+ * `afterModel`, along with exact paper-space highlight boxes (mm) for changed
+ * elements, schedule rows, diagrams, legends, keynotes, plan notes, details, and annotations.
+ */
 export function findImpactedSheets(
   beforeModel: ModelState,
   afterModel: ModelState,
   precomputedDiff?: ModelDiffSummary,
   options?: FindImpactedSheetsOptions,
 ): readonly ImpactedSheet[] {
+  return finishSteps(impactedSheetsSteps(beforeModel, afterModel, precomputedDiff, options));
+}
+
+/** `findImpactedSheets`, pausing at each sheet and viewport, for a page that must answer clicks in between. */
+export function* impactedSheetsSteps(
+  beforeModel: ModelState,
+  afterModel: ModelState,
+  precomputedDiff?: ModelDiffSummary,
+  options?: FindImpactedSheetsOptions,
+): Steps<readonly ImpactedSheet[]> {
   const diff = precomputedDiff ?? compareModels(beforeModel, afterModel);
   const settingsChanged = diff.settingsChanged ?? JSON.stringify(beforeModel.settings) !== JSON.stringify(afterModel.settings);
   const connectionsChanged = diff.connectionsChanged ?? false;
@@ -1231,6 +1242,7 @@ export function findImpactedSheets(
   const figureSheetIds = new Set<string>();
 
   for (const sheetId of sheetIds) {
+    yield;
     const afterSheet =
       isLive(afterModel.elements[sheetId]) && afterModel.elements[sheetId]?.kind === "sheet"
         ? (afterModel.elements[sheetId] as Sheet)
@@ -1335,8 +1347,11 @@ export function findImpactedSheets(
       const vpKey = `${viewport.id}:${view.id}`;
       if (seenVp.has(vpKey)) continue;
       seenVp.add(vpKey);
+      yield;
 
       const frame = frameForViewport(model, viewport, view);
+      // Sizing a schedule's frame works the whole schedule out on this model. Comparing it, next, does so on the other.
+      yield;
       const vpBox: SheetPaperRect = {
         min: { x: frame.center.x - frame.size.x / 2, y: frame.center.y - frame.size.y / 2 },
         max: { x: frame.center.x + frame.size.x / 2, y: frame.center.y + frame.size.y / 2 },
@@ -1459,6 +1474,7 @@ export function findImpactedSheets(
   if (shouldRunSceneFallback || figuresToCheck.size > 0) {
     for (const sheetId of shouldRunSceneFallback ? sheetIds : figuresToCheck) {
       if (matchedSheetIds.has(sheetId)) continue;
+      yield;
       const afterSheet =
         isLive(afterModel.elements[sheetId]) && afterModel.elements[sheetId]?.kind === "sheet"
           ? (afterModel.elements[sheetId] as Sheet)
