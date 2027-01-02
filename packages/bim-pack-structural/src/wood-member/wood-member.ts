@@ -9,7 +9,7 @@ import { ndsBasisSchema } from "../wood-design/nds-edition";
 import { bearingAreaFactor } from "../wood-design/stud-design";
 import { analyseBeam, BeamAnalysisError, largestBetween, type BeamLoad, type BeamResponse } from "./beam-analysis";
 import { ASCE7_EDITIONS, LOAD_CASES, loadCombinations, type LoadCase, type LoadCombination } from "./load-combinations";
-import { adjustedValues, memberSourceLine, memberValueSetSchema, sectionOf, serviceProblems, serviceShape, type AdjustedValues, type MemberSection } from "./member-material";
+import { adjustedValues, memberSourceLine, memberValueSetSchema, sectionOf, serviceProblems, serviceShape, TIMBER_MIN_IN, timberAsSawn, timberProblems, timberValueSetSchema, type AdjustedValues, type MemberSection } from "./member-material";
 
 /**
  * `struct.wood_member`: a horizontal wood bending member on any number of
@@ -30,7 +30,7 @@ import { adjustedValues, memberSourceLine, memberValueSetSchema, sectionOf, serv
  */
 
 export const WOOD_MEMBER_CALC_ID = "struct.wood_member";
-export const WOOD_MEMBER_VERSION = "1.3.0";
+export const WOOD_MEMBER_VERSION = "1.4.0";
 
 type Citation = CalcOutput<unknown>["values"][number]["cite"][number];
 
@@ -86,7 +86,7 @@ export const woodMemberInputSchema = z.strictObject({
   asce7: z.strictObject({ edition: z.enum(ASCE7_EDITIONS, needed("the ASCE 7 edition the loads are worked out to: 2016 or 2022")), source_reference: z.string(needed("where the project's ASCE 7 edition comes from")).trim().min(3).max(300) }, needed("asce7: { edition, source_reference }")),
   length_ft: z.number(needed("the member's whole length, in feet, overhangs included")).finite().positive().max(200),
   supports: z.array(supportSchema).min(2, "A member needs at least two supports").max(12),
-  values: memberValueSetSchema,
+  values: z.discriminatedUnion("family", [...memberValueSetSchema.options, timberValueSetSchema], { error: "State the family: sawn_lumber, timber, lvl, psl, lsl, glulam or i_joist" }),
   nominal: z.string().trim().max(20).optional(),
   thickness_in: z.number().finite().min(0.75).max(24).optional(),
   depth_in: z.number().finite().min(1.5).max(60).optional(),
@@ -112,6 +112,8 @@ export const woodMemberInputSchema = z.strictObject({
   notch_at_end_in: z.number().finite().positive().max(24).optional(),
   live_deflection_limit: z.number(needed("the deflection limit for live, roof live or snow load alone: 360 for L/360")).finite().min(60).max(2000),
   total_deflection_limit: z.number(needed("the total deflection limit: 240 for L/240")).finite().min(60).max(2000),
+  /** Deflection under wind alone: the limit L over, and the share of the wind it is checked at. */
+  wind_deflection: z.strictObject({ limit: z.number().finite().min(60).max(2000), wind_share: z.number().finite().min(0.3).max(1), source: z.string().trim().min(3).max(300) }).optional(),
   /** For an overhang, the length the limit divides: its own, or twice it. */
   overhang_length_counts: z.enum(["once", "twice"]).optional(),
   creep_factor: z.number().finite().min(1).max(4).optional(),
@@ -136,8 +138,10 @@ export const woodMemberInputSchema = z.strictObject({
   });
   const overhangs = (at[0] ?? 0) > 1e-9 || (at[at.length - 1] ?? 0) < v.length_ft - 1e-9;
   if (overhangs && v.overhang_length_counts === undefined) bad(["overhang_length_counts"], "State whether an overhang's deflection limit divides its length once or twice (the building code's table says)");
-  for (const p of serviceProblems(v, v.values.family, ["cm_fb", "cm_fv", "cm_fc_perp", "cm_e"])) bad([p.path], p.message);
+  for (const p of serviceProblems(v, v.values.family === "timber" ? "sawn_lumber" : v.values.family, ["cm_fb", "cm_fv", "cm_fc_perp", "cm_e"])) bad([p.path], p.message);
   if (v.sustained_live_fraction && !v.loads.some((l) => l.case === "L")) bad(["sustained_live_fraction"], "There is no live load L for a share of it to be sustained");
+  if (v.values.family === "timber") for (const p of timberProblems(v)) bad([p.path], p.message);
+  if (v.wind_deflection && !v.loads.some((l) => l.case === "W" || l.case === "Wu")) bad(["wind_deflection"], "There is no wind load W or Wu to check it under");
   if (v.plies === 1 && v.plies_buckle_as_one) bad(["plies_buckle_as_one"], "This applies only to two or more plies");
   if (v.plies > 1 && v.values.family === "glulam") bad(["plies"], "Glulam is one piece: state one ply");
   if (v.values.family === "i_joist") {
@@ -179,6 +183,8 @@ export interface MemberSpanResult {
   readonly shear: MemberExtreme;
   readonly liveDeflection: MemberExtreme;
   readonly totalDeflection: MemberExtreme;
+  /** Null with no wind load, or no stated limit. */
+  readonly windDeflection: MemberExtreme | null;
 }
 
 export interface MemberSupportResult {
@@ -237,12 +243,14 @@ export function woodMember(i: WoodMemberParsed, edition: NdsEdition): { readonly
   const joist = i.values.family === "i_joist" ? i.values : null;
   let section: MemberSection | null = null;
   let adj: AdjustedValues | null = null;
-  if (i.values.family !== "i_joist") {
-    const s = sectionOf(i.values, i);
+  const timber = i.values.family === "timber" ? timberAsSawn(i.values, i) : null;
+  const values = timber?.set ?? (i.values as Exclude<typeof i.values, { family: "timber" }>);
+  if (values.family !== "i_joist") {
+    const s = timber?.section ?? sectionOf(values, i);
     if (typeof s === "string") return { ok: false, missing: [`values: ${s}`] };
     if (s.depthIn < s.thicknessIn) return { ok: false, missing: ["depth_in: this design is for loads on the narrow face. A member laid flat needs the flat use factor"] };
-    if (i.values.family === "sawn_lumber" && s.thicknessIn >= 4.5) return { ok: false, missing: ["values: timbers 5 in. nominal and thicker use struct.wood_beam"] };
-    const a = adjustedValues(i.values, s, i, i.method);
+    if (i.values.family === "sawn_lumber" && s.thicknessIn >= TIMBER_MIN_IN) return { ok: false, missing: ["values: 5 in. nominal and thicker is a timber with its own design values (Table 4D): state family \"timber\""] };
+    const a = adjustedValues(values, s, i, i.method);
     if (typeof a === "string") return { ok: false, missing: [`values: ${a}`] };
     section = s;
     adj = a;
@@ -435,6 +443,9 @@ export function woodMember(i: WoodMemberParsed, edition: NdsEdition): { readonly
     return { ...c, factors, name: Object.entries(factors).map(([k, f]) => `${f === 1 ? "" : Math.round(f * 1000) / 1000}${k}`).join(" + ") };
   });
 
+  const wind = i.wind_deflection;
+  const windCombos: LoadCombination[] = wind ? (["W", "Wu"] as const).filter((c) => present.includes(c)).map((c) => ({ name: `${wind.wind_share}${c}`, clause: wind.source, factors: { [c]: wind.wind_share }, cd: 1.6, lambda: 1 })) : [];
+
   spans.forEach((s, k) => {
     const length = s.to - s.from;
     const moment = (u: Unit, x: number, side: -1 | 1) => u.response.at(x, side).m;
@@ -467,6 +478,7 @@ export function woodMember(i: WoodMemberParsed, edition: NdsEdition): { readonly
       name: s.name, overhang: s.overhang, fromFt: s.from / 12, toFt: s.to / 12, positive: pos, negative: neg, shear,
       liveDeflection: liveCombos.length > 0 ? search(s, liveCombos, chord, [1, -1], () => reach / i.live_deflection_limit) : none,
       totalDeflection: totalCombos.length > 0 ? search(s, totalCombos, chord, [1, -1], () => reach / i.total_deflection_limit, creep * sustained) : { ...none, limit: reach / i.total_deflection_limit },
+      windDeflection: wind ? search(s, windCombos, chord, [1, -1], () => reach / wind.limit) : null,
     });
   });
   const worstSpan = (pick: (s: MemberSpanResult) => MemberExtreme | null) => spanResults.reduce<{ s: MemberSpanResult; e: MemberExtreme } | null>((a, s) => { const e = pick(s); return e && (!a || e.utilisation > a.e.utilisation) ? { s, e } : a; }, null);
@@ -506,8 +518,8 @@ export function woodMember(i: WoodMemberParsed, edition: NdsEdition): { readonly
     const word = end === 0 ? "start" : "end";
     const k = end === 0 ? 0 : supports.length - 1;
     if (Math.abs((supports[k]?.x ?? -1) - end) > (supports[k]?.bearing_length_in ?? 0)) { open.push(`The notch at the ${word} is not over a support: a tension-face notch is allowed only at an end that bears.`); continue; }
-    const most = i.values.family === "sawn_lumber" ? depth / 4 : i.values.family === "glulam" ? Math.min(depth / 10, 3) : depth / 10;
-    const clause = i.values.family === "sawn_lumber" ? "4.4.3" : i.values.family === "glulam" ? "5.4.5" : "8.4.1";
+    const most = values.family === "sawn_lumber" ? depth / 4 : i.values.family === "glulam" ? Math.min(depth / 10, 3) : depth / 10;
+    const clause = values.family === "sawn_lumber" ? "4.4.3" : i.values.family === "glulam" ? "5.4.5" : "8.4.1";
     checks.push({ key: `notch_depth_${word}`, label: `Notch depth at the ${word}`, utilisation: notch / most, cite: [cite(clause, "how deep an end notch on the tension face may be")], ...say((t) => t`${inch(notch)} in. vs ${inch(most)} in.`) });
     const dn = depth - notch;
     if (dn <= 0) continue;
@@ -560,7 +572,7 @@ export function woodMember(i: WoodMemberParsed, edition: NdsEdition): { readonly
   });
 
   /* Deflection. */
-  const deflection = (key: string, name: string, pick: (s: MemberSpanResult) => MemberExtreme, limit: number, clause: string, detail: string) => {
+  const deflection = (key: string, name: string, pick: (s: MemberSpanResult) => MemberExtreme | null, limit: number, clause: string, detail: string) => {
     const w = worstSpan(pick);
     if (!w || w.e.combination === "none") return;
     const p = at(w);
@@ -574,6 +586,8 @@ export function woodMember(i: WoodMemberParsed, edition: NdsEdition): { readonly
   };
   deflection("live_deflection", "Deflection under one live, roof live or snow load", (s) => s.liveDeflection, i.live_deflection_limit, joist ? "7.4.5" : "3.5.1", joist ? "bending and shear deflection of an I-joist" : "deflection by engineering mechanics");
   deflection("total_deflection", "Total deflection with creep", (s) => s.totalDeflection, i.total_deflection_limit, "3.5.2", `long-term deflection times the creep factor, plus short-term deflection${present.includes("L") ? `; ${sustained ? `${Math.round(sustained * 1000) / 10}% of` : "none of"} the live load is taken as long-term` : ""}`);
+  if (wind) deflection("wind_deflection", "Deflection under wind alone", (s) => s.windDeflection, wind.limit, joist ? "7.4.5" : "3.5.1", joist ? "bending and shear deflection of an I-joist" : "deflection by engineering mechanics");
+  else if (i.loads.some((l) => (l.case === "W" || l.case === "Wu") && (l.kind === "point" ? l.lb : Math.abs(l.plf) + Math.abs(l.end_plf ?? 0)) !== 0)) open.push("The deflection under wind isn't checked: state wind_deflection with its limit and the share of the wind it is checked at.");
   if (i.storage_live_load && present.includes("L") && i.sustained_live_fraction === undefined) open.push("The live load is storage, and how much of it stays on for years isn't stated. State sustained_live_fraction (0 to 1): that share creeps with the dead load. The total deflection here counts none of it.");
 
   const totalOf = (l: BeamLoad) => (l.kind === "point" ? l.lb : l.kind === "line" ? ((l.startPli + l.endPli) / 2) * (l.toIn - l.fromIn) : 0);
@@ -596,7 +610,7 @@ export function woodMember(i: WoodMemberParsed, edition: NdsEdition): { readonly
     ok: true,
     result: {
       mark: i.mark ?? "Wood member", edition, method: i.method, section, sizeLabel: section?.label ?? `${joist?.product ?? ""} ${depth} in. I-joist`, selfWeightPlf, combinations,
-      spans: spanResults, supports: supportResults, checks, open, residualLb, factors: { ...(adj?.factors ?? {}), kcr: creep }, source: memberSourceLine(i.values), envelope,
+      spans: spanResults, supports: supportResults, checks, open, residualLb, factors: { ...(adj?.factors ?? {}), kcr: creep }, source: memberSourceLine(values), envelope,
     },
   };
 }

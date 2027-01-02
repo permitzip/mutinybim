@@ -231,6 +231,47 @@ describe("overhangs, uplift and signed loads", () => {
   });
 });
 
+describe("a solid timber beam", () => {
+  /** Sample values, not a real species: 5.5 x 15.5, A 85.25, S 220.23, I 1706.78. */
+  const values = { id: "sample-beam", family: "timber", species: "SAMPLE", grade: "No. 1, beams and stringers", fb_psi: 1200, fv_psi: 170, fc_psi: 900, fc_perp_psi: 600, e_psi: 1_600_000, emin_psi: 580_000, source: { document: "SAMPLE", edition: "2018", table: "SAMPLE" } } as const;
+  const beam: WoodMemberInput = { ...simple, values, nominal: undefined, plies: 1, thickness_in: 5.5, depth_in: 15.5, loads: [{ kind: "line", case: "D", plf: 300 }, { kind: "line", case: "L", plf: 700 }] };
+
+  test("past 12 in. deep Fb takes (12/d)^(1/9), and the rest is a rectangle's", () => {
+    const { d, check } = design(beam);
+    const fb = 1200 * (12 / 15.5) ** (1 / 9);
+    expect(check("bending_positive").utilisation).toBeCloseTo((1000 * 100 * 12) / 8 / ((5.5 * 15.5 ** 2) / 6) / fb, 6);
+    expect(check("shear").utilisation).toBeCloseTo(5000 / ((2 * 170 * 5.5 * 15.5) / 3), 6);
+    expect(d.sizeLabel).toBe("5.5x15.5 timber");
+  });
+
+  test("an end notch is held to d/4, and one ply, its own size and no dimension lumber factors", () => {
+    expect(design({ ...beam, notch_at_start_in: 3.5 }).check("notch_depth_start").utilisation).toBeCloseTo(3.5 / (15.5 / 4), 9);
+    expect(messages(runWoodMember({ ...beam, plies: 2 }))).toContain("one piece");
+    expect(messages(runWoodMember({ ...beam, repetitive_member: true }))).toContain("repetitive");
+    expect(messages(runWoodMember({ ...beam, incised: true }))).toContain("incising");
+    expect(messages(runWoodMember({ ...beam, thickness_in: 3.5 }))).toContain("at least 4.5 in.");
+    expect(messages(runWoodMember({ ...beam, thickness_in: 15.5, depth_in: 5.5 }))).toContain("flat use factor");
+    expect(messages(runWoodMember({ ...simple, plies: 1, nominal: "6x12" }))).not.toContain("struct.wood_beam");
+  });
+});
+
+describe("deflection under wind", () => {
+  const windy: WoodMemberInput = { ...simple, loads: [...simple.loads, { kind: "line", case: "W", plf: 100 }] };
+
+  test("5wL^4/384EI at the stated share of the wind", () => {
+    const y = (5 * ((0.42 * 100) / 12) * 120 ** 4) / (384 * EI);
+    const { check, d } = design({ ...windy, wind_deflection: { limit: 180, wind_share: 0.42, source: "SAMPLE" } });
+    expect(check("wind_deflection").utilisation).toBeCloseTo(y / (120 / 180), 5);
+    expect(d.open).toEqual([]);
+  });
+
+  test("a wind load with no limit leaves the member open, and a limit with no wind is refused", () => {
+    expect(status(runWoodMember(windy))).toBe("incomplete");
+    expect(messages(runWoodMember(windy))).toContain("deflection under wind");
+    expect(messages(runWoodMember({ ...simple, wind_deflection: { limit: 180, wind_share: 1, source: "SAMPLE" } }))).toContain("no wind load");
+  });
+});
+
 describe("shear near a support and notches", () => {
   test("a point load inside d counts by its distance over d, and one at d counts in full", () => {
     const near = (at_ft: number, shear_near_supports: "counted" | "left_out") => design({ ...simple, loads: [{ kind: "point", case: "D", at_ft, lb: 3000 }], shear_near_supports }).d.spans[0]?.shear.value ?? 0;

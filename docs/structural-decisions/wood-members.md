@@ -12,12 +12,16 @@ The choices behind the NDS member calculations that go past reading a clause as 
 | WM-6, 2026-12-31 | The shear at an end notch is read beside the support, on its span side | A support drawn at its bearing's center left only the stub past it, so the check read zero and passed. Rejected: refusing a support set in from the end, which is how a bearing is drawn | A notched member with its supports set in can now fail | Proposed | - |
 | WM-7, 2026-12-31 | A stated share of the live load creeps with the dead load, in every combination | 3.5.2 puts the creep factor on long-term load, and storage is long-term. Rejected: assuming a share. A storage load asks for one, and any other live load is taken as short-term and says so | A storage design without `sustained_live_fraction` is incomplete | Proposed | - |
 | WM-8, 2026-12-31 | A top notch over a support beside an overhang takes the tension-face equation | The top is in tension there. A bottom notch at an end stays on the tension-face equation too, the lower of the two | A notched cantilever seat shows more in use | Proposed | - |
+| WM-9, 2027-01-01 | A solid timber in bending is its own family, as it already is in a column | Table 4D's values are by classification and take no dimension lumber size factors. Past 12 in. deep Fb takes (12/d)^(1/9) (4.3.6.2), worked out here. Rejected: a sawn set with a factor typed in | `struct.wood_member` takes `family: "timber"`, with actual dressed sizes | Proposed | - |
+| WM-10, 2027-01-01 | Wind deflection is checked only against a limit the engineer states, at a share of the wind they state | Codes let some limits be checked at less than the full wind, and which ones depends on the edition and the finish. Rejected: assuming a share | A member with wind and no `wind_deflection` is incomplete, where before it only said so in a footnote | Proposed | - |
 
 ## Sources
 
 Checked [AWC NDS 2018](https://awc.org/resources/2018-nds/) Table 2.3.3, §3.6.3 and §3.9.1 against the published chapters. The biaxial extension is an engineering assumption. Verify §5.3.6 and the applicable edition, including 2024, against the project standard. No design value table is included.
 
 Checked end notches under NDS 2018 §3.4.3.2 and [NDS 2024](https://awc.org/resources/2024-nds/) §3.4.3.1, and long-term deflection under §3.5.2 in both editions. The designer supplies the share of live load that stays. For a single span carrying 100 plf dead and 200 plf live, 50% sustained live and a creep factor of 1.5 give 1.5 × (100 + 100) + 100 = 400 plf for long-term deflection.
+
+Clause 4.3.6.2 and the timber size factor were written from the coding agent's knowledge, not from a licensed copy. Compare them.
 
 ## What was compared
 
@@ -30,6 +34,8 @@ Checked end notches under NDS 2018 §3.4.3.2 and [NDS 2024](https://awc.org/reso
 | Notch shear with the support set in | `wood-member`, "an end notch" | w x half the length between supports | 1e-3 | Supports that sink |
 | Sustained live load | `wood-member`, "creep from live load that stays" | Ratio of factored loads | 1e-9 | - |
 | Top notch beside an overhang | `wood-cut-section` | Statics by hand | 1e-3 | Several spans |
+| Solid timber 5.5 x 15.5 in bending, shear and notch | `wood-member`, "a solid timber beam" | Hand arithmetic | 1e-6 | LRFD, wet service |
+| Wind deflection | Same, "deflection under wind" | 5wL⁴/384EI | 1e-5 | Several spans |
 
 An independent arithmetic check of the glulam tie gave 312.20 psi in tension and 1,311.22 psi in bending. With CV 0.94753 and CL 0.65284, the two utilization ratios are 0.53776 and 0.39851. This uses sample material data. No published worked example was used.
 

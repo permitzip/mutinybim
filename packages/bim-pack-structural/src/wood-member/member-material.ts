@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import { z } from "zod";
+import { timberBendingFactor } from "./column-interaction";
 import { lumberOf, nominalOf } from "../wood-framing/wall-framing-members";
 import { temperatureFactors } from "../wood-beam";
 import { glulamValueSetSchema, sawnValueSetSchema, sclValueSetSchema, woodValueSourceSchema } from "../wood-design/wood-materials";
@@ -147,6 +148,36 @@ export interface AdjustedValues {
   readonly emin: number;
   /** What the factors were, for the steps. */
   readonly factors: Readonly<Record<string, number>>;
+}
+
+/**
+ * Solid sawn timbers, 5 in. nominal and thicker (NDS Table 4D). Their values
+ * are by classification, posts and timbers or beams and stringers, and they
+ * take no dimension lumber size factors, so they are a family of their own.
+ */
+export const timberValueSetSchema = sawnValueSetSchema.omit({ family: true, size_factors: true }).extend({ family: z.literal("timber") });
+export type TimberValueSet = z.output<typeof timberValueSetSchema>;
+export const TIMBER_MIN_IN = 4.5;
+
+interface TimberInput extends SizeInput { readonly incised: boolean; readonly repetitive_member: boolean }
+/** What a timber's size and service can't be. */
+export function timberProblems(v: TimberInput): { readonly path: string; readonly message: string }[] {
+  const out: { path: string; message: string }[] = [];
+  if (v.plies > 1) out.push({ path: "plies", message: "A solid timber is one piece: state one ply" });
+  if (v.incised) out.push({ path: "incised", message: "The incising factors this calc carries are for dimension lumber (Table 4.3.8)" });
+  if (v.repetitive_member) out.push({ path: "repetitive_member", message: "The repetitive member factor is for dimension lumber, not timbers" });
+  if (v.nominal !== undefined) out.push({ path: "nominal", message: "State a timber's actual dressed thickness_in and depth_in" });
+  if (v.thickness_in === undefined || v.depth_in === undefined || Math.min(v.thickness_in, v.depth_in) < TIMBER_MIN_IN) out.push({ path: "thickness_in", message: `A timber is at least ${TIMBER_MIN_IN} in. each way, dressed: state thickness_in and depth_in` });
+  return out;
+}
+/** A timber takes CF = (12/d)^(1/9) on Fb past 12 in. deep (4.3.6.2) and none on Fc, so it is carried as one sawn size with those factors. */
+export function timberAsSawn(set: TimberValueSet, i: SizeInput): { readonly set: SolidValueSet; readonly section: MemberSection } {
+  const t = i.thickness_in ?? 0;
+  const d = i.depth_in ?? 0;
+  return {
+    set: { ...set, family: "sawn_lumber", size_factors: { timber: { fb: timberBendingFactor(d), fc: 1 } } },
+    section: { nominal: "timber", label: `${t}x${d} timber`, plies: 1, thicknessIn: t, breadthIn: t, depthIn: d, areaIn2: t * d, sxIn3: (t * d ** 2) / 6, ixIn4: (t * d ** 3) / 12, syIn3: (d * t ** 2) / 6 },
+  };
 }
 
 /** NDS Tables 4.3.1, 5.3.1 and 8.3.1 for a solid rectangular member, either method. CF and CV come from the stated set. */

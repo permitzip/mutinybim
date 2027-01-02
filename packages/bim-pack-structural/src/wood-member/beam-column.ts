@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
-import { columnEulerPsi, compressionInteraction, timberBendingFactor } from "./column-interaction";
+import { columnEulerPsi, compressionInteraction } from "./column-interaction";
 import { z } from "zod";
 import type { Check } from "../aci-concrete";
 import { measure, say } from "../calc-words";
@@ -9,7 +9,7 @@ import { ndsBasisSchema } from "../wood-design/nds-edition";
 import { bearingAreaFactor, columnStabilityFactor } from "../wood-design/stud-design";
 import { sawnValueSetSchema, sclValueSetSchema } from "../wood-design/wood-materials";
 import { ASCE7_EDITIONS, combine, LOAD_CASES, loadCombinations, type LoadCase, type LoadCombination } from "./load-combinations";
-import { adjustedValues, memberGlulamSchema, memberSourceLine, sectionOf, serviceProblems, serviceShape, tensionServiceProblems, wetTensionFactor, type MemberSection } from "./member-material";
+import { adjustedValues, memberGlulamSchema, memberSourceLine, sectionOf, serviceProblems, serviceShape, tensionServiceProblems, TIMBER_MIN_IN, timberAsSawn, timberProblems, timberValueSetSchema, wetTensionFactor, type MemberSection } from "./member-material";
 
 /**
  * `struct.wood_beam_column`: a wood stud, post, or built-up pack of studs that
@@ -78,14 +78,6 @@ const endBearing = z.union([
 
 const axialLoads = z.array(z.strictObject({ case: caseSchema, lb: z.number(needed("the axial load in pounds")).finite().min(-1_000_000).max(1_000_000), label: z.string().trim().max(120).optional() })).min(1, "Give the member some axial load").max(60);
 
-/**
- * Solid sawn timbers, 5 in. nominal and thicker (NDS Table 4D). Their values
- * are by classification, posts and timbers or beams and stringers, and they
- * take no dimension lumber size factors, so they are a family of their own.
- */
-const timberValueSetSchema = sawnValueSetSchema.omit({ family: true, size_factors: true }).extend({ family: z.literal("timber") });
-const TIMBER_MIN_IN = 4.5;
-
 /** NDS 3.6.3. Unknown cut locations use net area for stability too. */
 export const netSectionShape = {
   /** The wood left at the worst section, where holes or notches take some of it. */
@@ -151,11 +143,7 @@ export const woodBeamColumnInputSchema = z.strictObject({
   }
   if (v.values.family === "timber") {
     if ((v.thickness_in ?? 0) > (v.depth_in ?? 0)) bad("depth_in", "Orient the greater dimension along the strong-axis depth. Exchange the loads and bracing with the axes.");
-    if (v.plies > 1) bad("plies", "A solid timber is one piece: state one ply");
-    if (v.incised) bad("incised", "The incising factors this calc carries are for dimension lumber (Table 4.3.8)");
-    if (v.repetitive_member) bad("repetitive_member", "The repetitive member factor is for dimension lumber, not timbers");
-    if (v.nominal !== undefined) bad("nominal", "State a timber's actual dressed thickness_in and depth_in");
-    if (v.thickness_in === undefined || v.depth_in === undefined || Math.min(v.thickness_in, v.depth_in) < TIMBER_MIN_IN) bad("thickness_in", `A timber is at least ${TIMBER_MIN_IN} in. each way, dressed: state thickness_in and depth_in`);
+    for (const p of timberProblems(v)) bad(p.path, p.message);
   }
   if (v.values.family === "glulam") {
     if (v.plies > 1) bad("plies", "Glulam is one piece: state one ply");
@@ -229,19 +217,13 @@ export function packFasteningProblems(f: z.output<typeof fasteningSchema>, plies
 
 export function woodBeamColumn(i: WoodBeamColumnParsed, edition: NdsEdition): { readonly ok: true; readonly result: WoodBeamColumnResult } | { readonly ok: false; readonly missing: readonly string[] } {
   const cite = ndsCiter(edition);
-  // A timber takes CF = (12/d)^(1/9) on Fb past 12 in. deep (4.3.6.2) and none on Fc,
-  // so it is carried as one sawn size with those factors.
-  const timber = i.values.family === "timber" ? { ...i.values, t: i.thickness_in ?? 0, d: i.depth_in ?? 0 } : null;
-  const values = i.values.family === "timber"
-    ? { ...i.values, family: "sawn_lumber" as const, size_factors: { timber: { fb: timberBendingFactor(i.depth_in ?? 0), fc: 1 } } }
-    : i.values;
-  const section: MemberSection | string = timber
-    ? { nominal: "timber", label: `${timber.t}x${timber.d} timber`, plies: 1, thicknessIn: timber.t, breadthIn: timber.t, depthIn: timber.d, areaIn2: timber.t * timber.d, sxIn3: (timber.t * timber.d ** 2) / 6, ixIn4: (timber.t * timber.d ** 3) / 12, syIn3: (timber.d * timber.t ** 2) / 6 }
-    : sectionOf(values as Exclude<typeof i.values, { family: "timber" }>, i);
+  const timber = i.values.family === "timber" ? timberAsSawn(i.values, i) : null;
+  const values = timber?.set ?? (i.values as Exclude<typeof i.values, { family: "timber" }>);
+  const section = timber?.section ?? sectionOf(values, i);
   if (typeof section === "string") return { ok: false, missing: [`values: ${section}`] };
   if (section.depthIn < section.thicknessIn) return { ok: false, missing: ["depth_in: give the larger dimension as depth_in"] };
   if (i.values.family === "sawn_lumber" && section.thicknessIn >= TIMBER_MIN_IN) return { ok: false, missing: ["values: 5 in. nominal and thicker is a timber with its own design values (Table 4D): state family \"timber\""] };
-  const adj = adjustedValues(values as Exclude<typeof i.values, { family: "timber" }>, section, i, i.method);
+  const adj = adjustedValues(values, section, i, i.method);
   if (typeof adj === "string") return { ok: false, missing: [`values: ${adj}`] };
   const fcStarOf = adj.fcStar;
   if (!fcStarOf) return { ok: false, missing: [`values: set ${i.values.id} gives no ${i.values.family === "glulam" ? "Fc" : `size factor CF on Fc for ${section.nominal ?? "this size"}`}: state it, 1.0 where the table already includes it`] };
@@ -414,5 +396,5 @@ export function woodBeamColumn(i: WoodBeamColumnParsed, edition: NdsEdition): { 
     checks.push({ key: "side_deflection", label: "Bow under the side load", utilisation: y / (L / sd.limit), cite: [cite("3.5.1", "deflection by engineering mechanics")], ...say((q) => q`${measure(y, "in", 3)} in. vs stated L/${sd.limit} = ${measure(L / sd.limit, "in", 3)} in.`) });
   } else if (i.side_load.some((l) => l.plf !== 0)) open.push("The bow under the side load isn't checked: state side_deflection with the limit the wall finish needs.");
 
-  return { ok: true, result: { mark: i.mark ?? "Column", edition, method: i.method, section, slenderness: { strong, weak }, kf, combinations, cases, checks, open, axialByCase, factors: { ...adj.factors, c }, source: memberSourceLine(values as Exclude<typeof i.values, { family: "timber" }>) } };
+  return { ok: true, result: { mark: i.mark ?? "Column", edition, method: i.method, section, slenderness: { strong, weak }, kf, combinations, cases, checks, open, axialByCase, factors: { ...adj.factors, c }, source: memberSourceLine(values) } };
 }
