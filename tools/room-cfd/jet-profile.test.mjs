@@ -151,3 +151,21 @@ test("one connector may split over distinct ports with opposite transverse momen
   study.outlets[1].portId = "left";
   assert.throws(() => compileJets([study],ports,widths,292),/every supply/);
 });
+
+test("reject incomplete corrections even after both turbulence fields were solved",()=>{
+  const row = "Solving for k, Initial residual = 0.1, Final residual = 1e-12, No Iterations 2";
+  const log = "Selecting RAS turbulence model realizableKE\nTime = 1s\n"+row+"\n"+row.replace("for k","for epsilon")+"\n";
+  verifyRans(log+row);
+  for (const bad of [row.split(" No Iterations")[0],row+"x",row.replace("0.1","0x10"),"Solving for epsilon"]) {
+    assert.throws(()=>verifyRans(log+bad),/turbulence|k-epsilon/);
+  }
+});
+
+test("require the requested number of complete jet steps",()=>{
+  const row = "Solving for k, Initial residual = 0, Final residual = 0, No Iterations 0\n";
+  const step = time=>"Time = "+time+"s\n"+row+row.replace("for k","for epsilon");
+  const log = "Selecting RAS turbulence model realizableKE\n"+step(1)+step(3);
+  verifyRans(log,{steps:2});
+  assert.throws(()=>verifyRans(log,{steps:3}),/history/);
+  assert.throws(()=>verifyRans(log,{steps:1}),/history/);
+});

@@ -154,3 +154,13 @@ test("turbulent rectangular pressure solves retain the reviewed wall refinements
     }
     assert.ok(first[1]<first[0]);
   });
+
+test("read wall measurements only from the final verified turbulence step",()=>{
+  const row = field=>"DILUPBiCGStab:  Solving for "+field+", Initial residual = 0.1, Final residual = 1e-12, No Iterations 2\r";
+  const step = row("k")+row("epsilon");
+  const first = "Selecting RAS turbulence model realizableKE\nTime = 1s\r"+step;
+  const wall = "    patch face0 y+ : min = 2, max = 88, average = 41\r";
+  assert.throws(()=>roomRansEvidence(first+wall+"Time = 2s\r"+step,2,["face0"]),/wall/);
+  assert.deepEqual(roomRansEvidence(first+"Time=2s\r"+step+wall,2,["face0"]),{min:2,max:88});
+  assert.throws(()=>roomRansEvidence(first+row("k").replace("Iterations 2","Iterations ")+wall,1,["face0"]));
+});
