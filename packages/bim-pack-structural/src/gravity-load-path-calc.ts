@@ -1,7 +1,7 @@
 import { defineCalc, type CalcOutput } from "@permitzip/bim-pack/runtime";
 import { to } from "@permitzip/bim-units";
 import { z } from "zod";
-import { LOAD_PATH_BASIS, LOAD_PATH_READ_KINDS, structuralLoadPath, type LoadPathResult } from "./load-path";
+import { LOAD_PATH_BASIS, structuralLoadPath, type LoadPathResult } from "./load-path";
 
 /** A script-facing read of the Structural pack's existing gravity network. */
 export const GRAVITY_LOAD_PATH_CALC_ID = "struct.gravity_load_path";
@@ -23,7 +23,7 @@ export const GRAVITY_LOAD_PATH_CALC = defineCalc({
   summary: "Reads the Structural pack's existing gravity load path from one-way decks and member loads through beams, girders, columns and footings. It does not apply load combinations or run a separate solver.",
   codeFamily: null,
   needsModel: true,
-  modelKinds: [...LOAD_PATH_READ_KINDS],
+  // No modelKinds: an add-on can cut openings in floors, so the kinds this reads depend on the add-ons in use.
   input,
   example: {},
   run(_i, ctx): Output {

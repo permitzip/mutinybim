@@ -11,6 +11,10 @@
  * zero nobody calculated. One service-level case (dead + live + equipment,
  * unfactored): check it before relying on it.
  *
+ * Set `bareCompositeDeck` to true to enter the floor as composite steel deck
+ * with only the sheet's weight. "Load path notes" then says that any concrete
+ * on it isn't in the loads, and how to enter a floor that counts it.
+ *
  * Set `showcase` to true to read the Showcase frame instead (sheet S-301's
  * Beam Schedule shows the same deflections). To fit the 16 KB report limit,
  * the overview omits `end` when a beam's two rounded end reactions match (or
@@ -46,11 +50,12 @@ export default defineScript({
   reads: { levels: true, kinds: ["level", "beam", "column", "slab", "component", "part", "part_type", "element_type", "organization", "service_catalog"] },
   parameters: {
     showcase: { type: "boolean", label: "Read the Showcase frame (S-301) instead of building a bay", default: false },
+    bareCompositeDeck: { type: "boolean", label: "Enter the floor as composite deck with only the sheet's weight", default: false },
     footingDetails: { type: "boolean", label: "Showcase footing marks and loads without beam rows", default: false },
   },
-  run(ctx, { showcase, footingDetails }) {
+  run(ctx, { showcase, bareCompositeDeck, footingDetails }) {
     ctx.note({ publicNote: showcase ? "Read the gravity load path of the existing frame. Nothing changes." : "Build a sample office bay to trace the floor load through its beams and columns to the footings." });
-    if (!showcase) buildBay(ctx);
+    if (!showcase) buildBay(ctx, bareCompositeDeck);
 
     // The gravity load path of the working model: the Showcase as saved, or the bay the script just built.
     const lp = ctx.read<LoadPath>("struct.load_path");
@@ -91,7 +96,7 @@ export default defineScript({
 });
 
 /** Two beams on four columns and pad footings, under an office floor deck. */
-function buildBay(ctx: ScriptContext): void {
+function buildBay(ctx: ScriptContext, bareCompositeDeck: boolean): void {
   const ground = building.level(ctx, { name: "Level 1", elevation: ft(0) });
   const floor = building.level(ctx, { name: "Level 2", elevation: ft(12) });
 
@@ -104,5 +109,11 @@ function buildBay(ctx: ScriptContext): void {
   const stiffness = units.of("stress", 29000, "ksi");
   building.beam(ctx, { level: floor, from: at(0, 0), to: at(20, 0), section: "W16x26", elasticModulus: stiffness, mark: "B-1" });
   building.beam(ctx, { level: floor, from: at(0, 14), to: at(20, 14), section: "W16x26", elasticModulus: stiffness, mark: "B-2" });
-  building.floor(ctx, { level: floor, points: [at(0, 0), at(20, 0), at(20, 14), at(0, 14)], thickness: units.in(6), classId: "struct.floor_deck", spanDirectionDeg: 90, occupancy: "office_space" });
+  const points = [at(0, 0), at(20, 0), at(20, 14), at(0, 14)];
+  if (bareCompositeDeck) {
+    // The composite deck check wants the bare sheet's weight here, and the load path counts only what is stated.
+    building.metalDeck(ctx, { level: floor, points, spanDirectionDeg: 90, depth: units.in(3), occupancy: "office_space", profile: "3VL", gauge: "20", selfWeightPsf: 2.2, superimposedDeadPsf: 15 });
+    return;
+  }
+  building.floor(ctx, { level: floor, points, thickness: units.in(6), classId: "struct.floor_deck", spanDirectionDeg: 90, occupancy: "office_space" });
 }

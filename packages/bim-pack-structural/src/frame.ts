@@ -1,4 +1,4 @@
-import { FLOOR_WEIGHT_KEY, isOneWayFloor } from "./one-way-floor";
+import { FLOOR_WEIGHT_KEY, isOneWayFloor, isSlabOnDeck, saysYes, SLAB_ON_GRADE_KEY } from "./one-way-floor";
 import { isSteelJoist } from "./steel-joist";
 import { readFootingOutline } from "./footing-outline";
 import { beamVerticalDepthMm, beamSizeComponents, elementsOfKind, kindsWrittenSince, memberSectionOutline, paramValue } from "@permitzip/bim-kernel";
@@ -172,12 +172,26 @@ export interface FrameDeck {
   readonly outline: readonly Vec2[];
   readonly spanDirectionDeg: number;
   readonly useId: string | null;
+  readonly classId?: string;
+  /** The deck profile as entered, its own or its type's. */
+  readonly profile: string | null;
+  /** Stated to be a concrete slab cast on metal deck, one element for both. */
+  readonly slabOnDeck: boolean;
   /** As entered, pounds per square foot; null where unstated. */
   readonly selfWeightPsf: number | null;
   readonly superimposedDeadPsf: number | null;
   readonly allowablePsf: number | null;
   readonly maxSpanMm: number | null;
   readonly capacitySource: string | null;
+}
+
+/** A slab that states its weight but no span direction, so the load path can't hand that weight to a beam. */
+export interface UnspannedFloor {
+  readonly id: string;
+  readonly label: string;
+  readonly levelId: ElementId;
+  readonly outline: readonly Vec2[];
+  readonly selfWeightPsf: number;
 }
 
 /** What a piece of equipment stands on: a beam at a station from its start, a slab or deck, or nothing the pack reads. */
@@ -202,6 +216,7 @@ export interface Frame {
   readonly beamsByLevel: ReadonlyMap<ElementId, readonly FrameBeam[]>;
   readonly decksByLevel: ReadonlyMap<ElementId, readonly FrameDeck[]>;
   readonly byId: ReadonlyMap<string, FrameBeam | FrameColumn | FrameFooting | FrameDeck | FrameEquipment>;
+  readonly unspannedFloors: readonly UnspannedFloor[];
   /** Structural elements left out because they have no placement with a level. */
   readonly unplaced: readonly string[];
 }
@@ -226,10 +241,12 @@ function levelAbove(levels: readonly LevelRow[], elevationMm: number): LevelRow 
 }
 
 /** What a deck or its type states about its weight and capacity. */
-function deckValues(elements: Elements, el: BimElement): Pick<FrameDeck, "selfWeightPsf" | "superimposedDeadPsf" | "allowablePsf" | "maxSpanMm" | "capacitySource"> {
+function deckValues(elements: Elements, el: BimElement): Pick<FrameDeck, "profile" | "slabOnDeck" | "selfWeightPsf" | "superimposedDeadPsf" | "allowablePsf" | "maxSpanMm" | "capacitySource"> {
   const number = (key: string): number | null => { const v = elementTypeValue(elements, el, key); return typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null; };
   const source = elementTypeValue(elements, el, "struct.deck_capacity_source");
+  const profile = elementTypeValue(elements, el, "struct.deck_profile");
   return {
+    profile: typeof profile === "string" && profile.trim() ? profile.trim() : null, slabOnDeck: isSlabOnDeck(el),
     selfWeightPsf: number(FLOOR_WEIGHT_KEY), superimposedDeadPsf: number("struct.deck_superimposed_dead"), allowablePsf: number("struct.deck_allowable_load"),
     maxSpanMm: number("struct.deck_max_span"), capacitySource: typeof source === "string" && source.trim() ? source.trim() : null,
   };
@@ -461,6 +478,15 @@ function readBearing(elements: Elements, placementOf: PlacementOf, k: ComponentE
   return isFooting(k) ? readFooting(placementOf, k) : isPedestal(k) ? readPedestal(elements, placementOf, k) : null;
 }
 
+/** A slab with a stated weight and no span direction. Null for one stated to be on grade: the ground carries it. */
+function readUnspanned(elements: Elements, placementOf: PlacementOf, el: BimElement): UnspannedFloor | null {
+  const weight = elementTypeValue(elements, el, FLOOR_WEIGHT_KEY);
+  if (typeof weight !== "number" || !Number.isFinite(weight) || weight <= 0) return null;
+  if (saysYes(elementTypeValue(elements, el, SLAB_ON_GRADE_KEY))) return null;
+  const p = placementOf(el)?.p;
+  return p?.kind === "area" ? { id: el.id, label: nameOf(el, el.id), levelId: p.levelId, outline: p.outline, selfWeightPsf: weight } : null;
+}
+
 function read(elements: Elements): Frame {
   const levels = levelRows(elements);
   const unplaced: string[] = [];
@@ -468,6 +494,7 @@ function read(elements: Elements): Frame {
   const columns: FrameColumn[] = [];
   const footings: FrameFooting[] = [];
   const decks: FrameDeck[] = [];
+  const unspannedFloors: UnspannedFloor[] = [];
   const equipment: FrameEquipment[] = [];
 
   const placementOf = placementReader(elements);
@@ -518,15 +545,19 @@ function read(elements: Elements): Frame {
   }
 
   for (const sl of elementsOfKind(elements, "slab")) {
-    // Only a one-way deck (a span direction) is structure; other slabs are not read.
-    if (!isOneWayFloor(sl)) continue;
+    // Only a one-way deck (a span direction) is structure. Any other slab is kept only to say its stated weight goes nowhere.
+    if (!isOneWayFloor(sl)) {
+      const floor = readUnspanned(elements, placementOf, sl);
+      if (floor) unspannedFloors.push(floor);
+      continue;
+    }
     const at = placementOf(sl);
     const p = at?.p;
     if (!at || p?.kind !== "area" || p.spanDirectionDeg === undefined) {
       unplaced.push(sl.id);
       continue;
     }
-    decks.push({ id: sl.id, label: nameOf(sl, sl.id), levelId: p.levelId, outline: sl.outline, spanDirectionDeg: p.spanDirectionDeg, useId: textValue(sl, STRUCT_KEYS.occupancy), ...deckValues(elements, sl) });
+    decks.push({ id: sl.id, label: nameOf(sl, sl.id), levelId: p.levelId, outline: sl.outline, spanDirectionDeg: p.spanDirectionDeg, useId: textValue(sl, STRUCT_KEYS.occupancy), ...(sl.classId === undefined ? {} : { classId: sl.classId }), ...deckValues(elements, sl) });
   }
 
   for (const part of elementsOfKind(elements, "part")) {
@@ -545,7 +576,7 @@ function read(elements: Elements): Frame {
   for (const d of decks) push(decksByLevel, d.levelId, d);
   const byId = new Map<string, FrameBeam | FrameColumn | FrameFooting | FrameDeck | FrameEquipment>();
   for (const list of [beams, columns, footings, decks, equipment]) for (const x of list) byId.set(x.id, x);
-  return { beams, columns, footings, decks, equipment, beamsByLevel, decksByLevel, byId, unplaced };
+  return { beams, columns, footings, decks, equipment, beamsByLevel, decksByLevel, byId, unspannedFloors, unplaced };
 }
 
 const frames = new WeakMap<Elements, Frame>();

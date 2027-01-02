@@ -232,7 +232,7 @@ export interface MetalDeckCheck extends DeckSpans {
   readonly source: string | null;
 }
 
-const psf = (v: number): string => `${Math.round(v * 10) / 10} psf`;
+export const psfText = (v: number): string => `${Math.round(v * 10) / 10} psf`;
 
 function checkOne(deck: FrameDeck, spans: DeckSpans, units: UnitSystem): MetalDeckCheck {
   const live = deck.useId ? liveLoadRate(deck.useId) : null;
@@ -240,7 +240,7 @@ function checkOne(deck: FrameDeck, spans: DeckSpans, units: UnitSystem): MetalDe
   const { selfWeightPsf, superimposedDeadPsf, allowablePsf, maxSpanMm, capacitySource: source } = deck;
   const totalPsf = selfWeightPsf === null || superimposedDeadPsf === null || liveLoadPsf === null ? null : selfWeightPsf + superimposedDeadPsf + liveLoadPsf;
   const over = [
-    ...(totalPsf !== null && allowablePsf !== null && totalPsf > allowablePsf + 1e-9 ? [`${psf(totalPsf)} is more than the allowable ${psf(allowablePsf)}`] : []),
+    ...(totalPsf !== null && allowablePsf !== null && totalPsf > allowablePsf + 1e-9 ? [`${psfText(totalPsf)} is more than the allowable ${psfText(allowablePsf)}`] : []),
     ...(spans.spanMm !== null && maxSpanMm !== null && spans.spanMm > maxSpanMm + 1 ? [`it spans ${lengthText(spans.spanMm, units)}, more than ${lengthText(maxSpanMm, units)}`] : []),
   ];
   const missing = [

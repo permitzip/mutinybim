@@ -1327,7 +1327,7 @@ export default defineScript({
 
 ## structural.steelDeckSdiFromModel
 
-Check a composite struct.metal_deck against its current beam spacing, struct.deck_profile, struct.deck_gauge and loads. Reads the full model. Confirm sheet continuity where multiple bays exist. A project pass requires complete custom_deck values and deck_source.
+Check a composite struct.metal_deck against its current beam spacing, struct.deck_profile, struct.deck_gauge and loads. Reads the full model. Confirm sheet continuity where multiple bays exist. It works out the concrete for this check only and wants the bare sheet's weight on the deck, so the gravity load path still leaves the concrete out. Its `problems` says so only when self-weight plus superimposed dead load is below 20.6 psf (`1.5VL`), 22.5 psf (`2VL`) or 26.3 psf (`3VL`), and no other floor over the deck states that much; otherwise it says nothing. This check doesn't read an arch.slab marked On metal deck: give `structural.steelDeckSdiCheck` its values. A project pass requires complete custom_deck values and deck_source.
 
 ```ts
 steelDeckSdiFromModel(ctx: ScriptContext, deckId: string, spec: ModeledSteelDeckSpec): SteelDeckSdiCheckResult

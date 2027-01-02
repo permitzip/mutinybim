@@ -1,5 +1,6 @@
 import { drawingCaps, constructionMaterialId, elementsOfKind, elevationText, layerSetOf, paperLengthText, readableSlab, slabTop, type BimElement, type Command, type ElementId, type FieldProvider, type ScheduleDefinitionV2, type Slab, type UnitSystem } from "@permitzip/bim-kernel";
 import { METAL_DECK_CLASS } from "./catalog";
+import { isSlabOnDeck, SLAB_ON_DECK_KEY, SLAB_ON_GRADE_KEY } from "./one-way-floor";
 import { bareDeckNote, compositeDeckNote, wrapPlanNote } from "./plan-symbols";
 import { elementTypeValue, type FieldResolverDef } from "@permitzip/bim-pack/runtime";
 
@@ -40,9 +41,9 @@ export const SLAB_TYPE_KEYS = {
   /** The sheet the general notes are on (`S0.00`), named in the full note. */
   reference: "struct.slab_reference",
   /** `yes` or `no`, for a slab the model can't tell is on grade. */
-  onGrade: "struct.slab_on_grade",
+  onGrade: SLAB_ON_GRADE_KEY,
   /** `yes` on a concrete slab that somebody says is cast on metal deck: one element for both. It stays a slab, and its note names the deck. */
-  onDeck: "struct.slab_on_deck",
+  onDeck: SLAB_ON_DECK_KEY,
   /** How a plan tag names the slab: `note` (the full note, the default), `short` (thickness and reinforcement alone) or `mark` (type key and legend). On the type, or on one slab to override its type. */
   annotation: "struct.slab_annotation",
 } as const;
@@ -206,8 +207,7 @@ const isAreaSlab = (slab: Slab): slab is AreaSlab => slab.placement?.kind === "a
 /** Whether a class is a structural deck: a metal deck, or a roof or floor deck. */
 const isDeckClass = (classId: string | undefined): boolean => classId === METAL_DECK_CLASS || classId === "struct.roof_deck" || classId === "struct.floor_deck";
 
-/** Whether somebody said this concrete slab is cast on metal deck. Read from the slab itself: a type can't say it for every slab. */
-export const isSlabOnDeck = (el: BimElement | undefined): boolean => el?.kind === "slab" && text(el.values?.[SLAB_TYPE_KEYS.onDeck])?.toLowerCase() === "yes";
+export { isSlabOnDeck };
 
 /** The structural deck a record is, or null: a deck, or a slab stated to be on one, placed as an area. */
 export function deckOf(el: BimElement | undefined): AreaSlab | null {

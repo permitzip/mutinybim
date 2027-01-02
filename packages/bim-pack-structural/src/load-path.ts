@@ -4,11 +4,12 @@ import { plateShares, type ColumnShare, type PlateShares } from "./plate-shares"
 import { containsPoint, toLocal } from "./footing-outline";
 import { activePackSet, elementPlacementOf, serviceNetworkTotals, type NetworkAdapter, type NetworkAdapterItem, type NetworkAggregation, type NetworkQuantities } from "@permitzip/bim-pack/runtime";
 import { derivedZoneRule, derivedZonesOfHost } from "@permitzip/bim-kernel/spaces";
-import { beamPlanOutline, clipPolygonToConvex, convexHullCcw, elementsOfKind, len3, lengthText, signedPolygonArea, unitSystemOf, type UnitSystem } from "@permitzip/bim-kernel";
+import { beamPlanOutline, clipPolygonToConvex, convexHullCcw, elementsOfKind, len3, lengthText, recordsOfKinds, signedPolygonArea, slabCutKinds, unitSystemOf, type UnitSystem } from "@permitzip/bim-kernel";
 import type { BimElement, ModelState, Vec2 } from "@permitzip/bim-kernel/types";
 import { fromCanonical, qty, to, type Quantity } from "@permitzip/bim-units";
 import { GRAVITY_LOAD_SERVICE_ID, LOAD_KEYS, LOAD_PATH_ADAPTER_ID, METAL_DECK_CLASS } from "./catalog";
 import { deckOverhangs } from "./deck-check";
+import { floorWeightGaps } from "./floor-weight-gaps";
 import { frameElementsOf, frameOf, frameSupportElementsOf, frameSupportsOf, linkedBeamOf, type BeamBody, type Frame, type FrameBeam, type FrameColumn, type FrameDeck, type FrameFooting, type FrameSupportColumn, type FrameSupports, type LinkedBeam } from "./frame";
 import { liveLoadRate } from "./live-loads";
 import { referencesProjectMaterial } from "./member-material";
@@ -26,14 +27,12 @@ export const LOAD_PATH_READ_KINDS = ["level", "beam", "column", "slab", "compone
 const PHASABLE_FRAME_KINDS = ["beam", "column", "component", "slab", "part"] as const;
 
 /** Whether `elements` contains demolitions or multiple creation phases across `kinds`, requiring `organization` for phase ordering. */
-export function needsPhaseOrganization(elements: ModelState["elements"], kinds: readonly (typeof PHASABLE_FRAME_KINDS)[number][]): boolean {
+export function needsPhaseOrganization(elements: ModelState["elements"], kinds: readonly string[]): boolean {
   const created = new Set<string>();
-  for (const k of kinds) {
-    for (const el of elementsOfKind(elements, k)) {
-      if (el.phaseDemolished !== undefined) return true;
-      created.add(el.phaseCreated ?? "");
-      if (created.size > 1) return true;
-    }
+  for (const el of recordsOfKinds(elements, kinds)) {
+    if (el.phaseDemolished !== undefined) return true;
+    created.add(el.phaseCreated ?? "");
+    if (created.size > 1) return true;
   }
   return false;
 }
@@ -48,11 +47,16 @@ export function missingLoadPathReadKinds(
   scope: { readonly holdsAll: (kind: string) => boolean },
   requiredKinds: readonly string[] = LOAD_PATH_READ_KINDS,
 ): string[] {
-  const needsOrg = needsPhaseOrganization(elements, PHASABLE_FRAME_KINDS);
+  const needsOrg = needsPhaseOrganization(elements, [...PHASABLE_FRAME_KINDS, ...slabCutKinds()]);
   const hasProjectMat = elementsOfKind(elements, "beam").some((el) => referencesProjectMaterial(elements, el));
-  return requiredKinds.filter(
+  // Coverage uses planHostHoles. A missing cutter would turn an opening into concrete.
+  const missing = requiredKinds.filter(
     (kind) => !scope.holdsAll(kind) && (kind !== "organization" || needsOrg) && (kind !== "service_catalog" || hasProjectMat),
   );
+  for (const kind of slabCutKinds()) {
+    if (!scope.holdsAll(kind) && !missing.includes(kind)) missing.push(kind);
+  }
+  return missing;
 }
 
 /**
@@ -1457,6 +1461,7 @@ function readBeams(model: ModelState, frame: Frame, problems: string[], units: U
     if (deck.selfWeightPsf === null) problems.push(`${deck.label} has no stated self-weight, so its own weight isn't counted`);
   }
   if (tributaryOn) {
+    for (const warning of floorWeightGaps(model, frame)) problems.push(warning);
     const carriedDecks = new Set<string>();
     const conflictedDecks = new Set<string>();
     for (const deck of frame.decks) {

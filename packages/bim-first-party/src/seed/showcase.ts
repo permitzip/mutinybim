@@ -9914,7 +9914,7 @@ function buildShowcase(modelId: string): ModelState {
   // S-634 to S-638, S-640 and S-656: floors and roofs framed in cold-formed steel, checked under S-631's AISI records.
   m = runCmds(m, showcaseSteelDecks());
   m = runCmds(m, showcaseSteelDeckSheets());
-  // S-552 (#475): a slab as drawn, one stated to be on metal deck, and one stated to be bare deck.
+  // S-552 (#475): a slab as drawn, one on metal deck, one bare deck, and what the load path says of their weights.
   m = runCmds(m, showcaseSlabOnDeck());
   // S-661: a two-story steel building whose roof, floor and walls are chosen together, its loads carried to the footings.
   m = runCmds(m, showcaseSteelBuilding());

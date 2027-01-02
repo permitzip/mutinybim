@@ -93,8 +93,14 @@ const A1120_WEIGHT_WARNINGS = [2, 3, 4].map((n) => `a1120-column-b${n}'s section
 /** S-605's B3 sits under a deck with no use, to show "Live incomplete" in the beam schedule. */
 const S605_LIVE_WARNINGS = ["D-2 has no use, so it carries no live load"];
 
-/** These floors and decks state no self-weight. S-552 B and C describe the deck, but supply no dead load. */
-const FLOOR_WEIGHT_WARNINGS = ["slab-l2-main", "slab-l2-terrace", "deck-roof-east", "deck-roof-west", "D-1", "D-2", "S552 B", "S552 C"].map((name) => `${name} has no stated self-weight, so its own weight isn't counted`);
+/** These floors and decks state no self-weight. S-552 C describes the deck, but supplies no dead load. */
+const FLOOR_WEIGHT_WARNINGS = ["slab-l2-main", "slab-l2-terrace", "deck-roof-east", "deck-roof-west", "D-1", "D-2", "S552 C"].map((name) => `${name} has no stated self-weight, so its own weight isn't counted`);
+
+/** S-552 A states a weight and no span. D is a composite deck with the bare sheet's weight. */
+export const S552_WEIGHT_WARNINGS: readonly string[] = [
+  "S552 A states a self-weight of 60 psf but has no span direction, so no beam, column or footing gets it. Set its span direction if beams carry it, or state that it is on grade.",
+  "S552 D is on 1.5VL composite deck and counts 1.9 psf self-weight and 15 psf superimposed dead load, too little to include concrete. Any concrete on it isn't in the beam, column or footing loads. To count it, replace this deck with one arch.slab: On metal deck set to yes, the same span direction and use, and the deck, concrete and other dead load together as its self-weight.",
+];
 
 /** G-962's plain 8 x 18 in. beam B-1 (showcase-finding-trace.ts): a hard clash with the duct, no catalogue section. */
 export const G962_WEIGHT_WARNINGS: readonly string[] = ["B-1's section \"Beam\" isn't in the catalogue, so its own weight isn't counted"];
@@ -111,8 +117,8 @@ const S605_EDGE_WARNINGS = [["D-1", "10'-0\"", "B1"], ["D-1", "10'-0\"", "B2"], 
   `${deck} runs ${past} past ${beam} with no beam under that edge, so ${beam} is given all of that part's load. If a wall or another support holds the edge, ${beam}'s real load is less.`);
 
 export const SHOWCASE_LOAD_PATH_WARNINGS: readonly string[] = [
-  ...S605_EDGE_WARNINGS, // S-552's slabs are there to be labeled. None says what it is used for.
-  "S552 B has no use, so it carries no live load", "S552 C has no use, so it carries no live load",
+  ...S605_EDGE_WARNINGS, ...S552_WEIGHT_WARNINGS, // S-552 C is there to be labeled. It doesn't say what it is used for.
+  "S552 C has no use, so it carries no live load",
   ...S602_WEIGHT_WARNINGS, ...S601_WEIGHT_WARNINGS, ...S506_WEIGHT_WARNINGS, ...S510_WEIGHT_WARNINGS, ...S508_WEIGHT_WARNINGS, ...S535_WEIGHT_WARNINGS,
   ...S520_WEIGHT_WARNINGS, ...S522_WEIGHT_WARNINGS, ...S522_SUPPORT_WARNINGS, ...S529_WEIGHT_WARNINGS, ...S532_WEIGHT_WARNINGS,
   ...A203_WEIGHT_WARNINGS, ...A204_WEIGHT_WARNINGS, ...A1120_WEIGHT_WARNINGS, ...S605_LIVE_WARNINGS, ...S629_WEIGHT_WARNINGS, ...G962_WEIGHT_WARNINGS,

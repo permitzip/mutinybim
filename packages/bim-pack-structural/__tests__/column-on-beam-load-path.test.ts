@@ -558,7 +558,7 @@ describe("a counted post needs a unique beam top in the same structure", () => {
 
   it("scopes seat and field caches to the active pack set and versions struct.gravity_load_path", () => {
     expect(GRAVITY_LOAD_PATH_CALC_VERSION).toBe("1.1.0");
-    expect(GRAVITY_LOAD_PATH_CALC.info.modelKinds).toEqual([...LOAD_PATH_READ_KINDS]);
+    expect(GRAVITY_LOAD_PATH_CALC.info.modelKinds).toBeUndefined();
 
     const customBeam: Beam = {
       ...base("CB-1"), kind: "beam", start: west, end: east, classId: "custom.hollow_carrier", sectionName: "Custom", widthMm: 300, depthMm: 400,
@@ -1005,7 +1005,6 @@ describe("a counted post needs a unique beam top in the same structure", () => {
 
     // 11) Project material `service_catalog` dependencies, `part_type` separation-group inheritance, sloped mitre vertical reach, and cut/nearby plate geometry.
     expect(LOAD_PATH_READ_KINDS).toContain("service_catalog");
-    expect(GRAVITY_LOAD_PATH_CALC.info.modelKinds).toContain("service_catalog");
     type CatalogEl = Extract<BimElement, { kind: "service_catalog" }>;
     const matRecId = "etype:material:PROJECT.PLATE_MAT";
     const catalogMatWood: CatalogEl = {
