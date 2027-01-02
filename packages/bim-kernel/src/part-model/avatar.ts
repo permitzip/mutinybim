@@ -19,13 +19,14 @@ import { behaviorReader, type PartBehaviorRow, type PartBehaviorSubject } from "
  */
 
 /**
- * When a motion plays. `still`: always, under the others. `walk`, `crouch`,
+ * When a motion plays. `still`: always, under the others. `walk`, `run` and
+ * `sprint` carry a wearer along, whichever is nearest their speed. `crouch`,
  * `air` (a jump or a flight) and `climb` take over as their wearer does that,
  * `sit` while they drive something with a seat, and `use` over them all while
  * they reach for a door or a switch, so it names only the arm that reaches.
  * Open: a reader keeps a word it doesn't know and never plays it.
  */
-export const AVATAR_MOTIONS = ["still", "walk", "crouch", "air", "climb", "sit", "use"] as const;
+export const AVATAR_MOTIONS = ["still", "walk", "run", "sprint", "crouch", "air", "climb", "sit", "use"] as const;
 export type AvatarMotionKind = (typeof AVATAR_MOTIONS)[number] | (string & {});
 
 export const DEFAULT_AVATAR_EYE_HEIGHT_MM = DEFAULT_WALKER_BODY.eyeHeightMm;
@@ -83,12 +84,12 @@ const avatarHoldSchema = z.looseObject({
 export type AvatarHold = z.infer<typeof avatarHoldSchema>;
 
 const avatarMotionSchema = z.looseObject({
-  when: z.string().refine(isRegistryIdShape, "when it plays: still, walk, crouch, air, climb, sit or use, or an add-on's (<pack>.<name>)"),
+  when: z.string().refine(isRegistryIdShape, "when it plays: still, walk, run, sprint, crouch, air, climb, sit or use, or an add-on's (<pack>.<name>)"),
   /** Gone through in order and round again, smoothly. One pose is held. */
   poses: z.array(avatarPoseSchema).min(1).max(16),
-  /** One time round, by the clock. */
+  /** One time round, by the clock. With `strideMm`: how long it took at its own pace, which says how fast someone is who goes by it. */
   seconds: z.number().min(0.1).max(60).optional(),
-  /** One time round, by the ground covered, or for `climb` by the height gained, so limbs keep up with any speed. Used instead of `seconds`. */
+  /** One time round, by the ground covered, or for `climb` by the height gained, so limbs keep up with any speed. The clock then doesn't turn it. */
   strideMm: z.number().min(50).max(50_000).optional(),
   /** Points that stay where they are on the ground for part of the way round. Needs `strideMm`. */
   plants: z.array(avatarPlantSchema).max(32).optional(),
@@ -114,10 +115,12 @@ export const partAvatarSchema = z.looseObject({
   look: z.string().regex(PARAM_NAME).optional(),
   /** The parameter that follows how far to the left (+) or right (-) of its body the wearer looks, degrees. The body then turns after the look, not with it. */
   turn: z.string().regex(PARAM_NAME).optional(),
+  /** How much it leans into a start, back into a stop and into a turn, 0 to 1. It needs a `run` or a `sprint`. Absent: it stays upright. */
+  lean: z.number().min(0).max(1).optional(),
   /** The hands its wearer sees in front of them. Absent: plain gloves. */
   hands: avatarHandsSchema.optional(),
   /** Absent: it glides. */
-  motions: z.array(avatarMotionSchema).max(8).optional(),
+  motions: z.array(avatarMotionSchema).max(16).optional(),
   /** Over the motions, each adding to what they do. */
   layers: z.array(avatarLayerSchema).max(16).optional(),
   /** One for each hand. Absent: its hands stay in its motions' poses. */
@@ -143,11 +146,14 @@ function avatarIssues(avatar: PartAvatar, { definition, moves, redraws, standsAt
   const seen = new Set<string>();
   const bodies = new Set(isPartModel3(model) ? model.bodies.map((b) => b.id) : []);
   const cantMove = (params: readonly string[]) => params.find((name) => !instanceParams.some((p) => p.name === name && (p.kind === "angle" || p.kind === "length") && p.formula === undefined) || redraws(name));
-  for (const { when, poses, plants = [], strideMm } of motions) {
+  const runs = motions.some((m) => m.when === "run" || m.when === "sprint");
+  if (avatar.lean !== undefined && !runs) issues.push({ field: "lean", message: "The avatar leans as it speeds up and slows down, which takes a run or a sprint; give it one, or leave out lean" });
+  for (const { when, poses, plants = [], strideMm, seconds } of motions) {
     const field = `motions.${when}`;
     if (seen.has(when)) issues.push({ field, message: `The avatar has two motions for ${when}` });
     seen.add(when);
     for (const [i, p] of poses.entries()) issues.push(...standsAt(p.values, field, `Avatar ${when}, ${p.name ?? `pose ${i + 1}`}`));
+    if ((when === "run" || when === "sprint" || (when === "walk" && runs)) && (strideMm === undefined || seconds === undefined)) issues.push({ field, message: `The avatar's ${when} is chosen by its pace, so it needs both its stride and the seconds one time round takes` });
     if (plants.length > 0 && strideMm === undefined) issues.push({ field, message: `The avatar's ${when} holds points to the ground, so it goes by the ground covered; give it a stride` });
     for (const { body, from, to, with: params } of plants) {
       const free = cantMove(params);

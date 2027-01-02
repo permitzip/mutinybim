@@ -1,3 +1,4 @@
+import { unlessFormulaFails } from "../part-model/formula";
 import { livePartType, paramValue, resolveConnectors, resolveDim, type ConnectorRole, type PartConnector } from "../parts";
 import { sectionFlowConnectedConnectors } from "../part-model/sections";
 import type { BimElement, ElementId, ModelState, PartInstance } from "../types";
@@ -21,7 +22,7 @@ type Elements = Record<string, BimElement>;
 
 export interface ConnectorLoad {
   readonly value: number;
-  /** False when a "load" connector has no declared flow, connection-type load, or fallback parameter. */
+  /** False when a "load" connector has no declared flow, connection-type load, or fallback parameter, or the one it has can't be worked out. */
   readonly known: boolean;
   readonly role: ConnectorRole;
 }
@@ -121,12 +122,12 @@ export function connectorRoleOf(elements: Readonly<Elements>, part: PartInstance
           c.flow !== undefined ||
           partConnectionTypeLoad(elements, part, c.id) !== null ||
           FALLBACK_LOAD_PARAMS.some((k) => {
-            const v = paramValue(def, part.values, k);
+            const v = unlessFormulaFails(() => paramValue(def, part.values, k));
             return typeof v === "number" && Number.isFinite(v) && v > 0;
           }) ||
           [...def.typeParams, ...def.instanceParams].some((p) => {
             if (!INPUT_LOAD_PARAM_RE.test(p.name)) return false;
-            const v = paramValue(def, part.values, p.name);
+            const v = unlessFormulaFails(() => paramValue(def, part.values, p.name));
             return typeof v === "number" && Number.isFinite(v) && v > 0;
           });
         const looksLikeInput =
@@ -189,11 +190,11 @@ export function isSource(elements: Readonly<Elements>, part: PartInstance): bool
 export function connectorLoadOf(elements: Readonly<Elements>, part: PartInstance, connectorId: string): ConnectorLoad {
   const role = connectorRoleOf(elements, part, connectorId);
   if (role !== "load") return { value: 0, known: true, role };
-  const demand = declaredConnectorDemand(elements, part, connectorId);
+  const demand = unlessFormulaFails(() => declaredConnectorDemand(elements, part, connectorId));
   return { value: demand ?? 0, known: demand !== null, role };
 }
 
-/** Look up the demand declared for a connector without inferring its network role. */
+/** Look up the demand declared for a connector without inferring its network role. Throws a `FormulaError` when its formula has no answer: that is neither no demand nor another parameter's. */
 export function declaredConnectorDemand(elements: Readonly<Elements>, part: PartInstance, connectorId: string): number | null {
   const type = livePartType(elements, part);
   if (!type) return null;
@@ -856,8 +857,8 @@ export function parallelSupplyBalance(elements: Readonly<Elements>, tree: Return
     // resolveDim falls back to zero on an absent parameter. Only an explicit
     // numeric design flow can establish that an outlet is idle.
     const spec = port.flow;
-    const value = spec === undefined || (typeof spec === "object" && "param" in spec && typeof paramValue(type.definition, part.values, spec.param) !== "number")
-      ? null : resolveDim(type.definition, part.values, spec);
+    const value = unlessFormulaFails(() => spec === undefined || (typeof spec === "object" && "param" in spec && typeof paramValue(type.definition, part.values, spec.param) !== "number")
+      ? null : resolveDim(type.definition, part.values, spec));
     const valid = value !== null && Number.isFinite(value) && value >= 0;
     if (role === "source") {
       if (!valid || port.flowDirection === "in" || !part.links?.[id]) declared = false;
@@ -865,7 +866,7 @@ export function parallelSupplyBalance(elements: Readonly<Elements>, tree: Return
     } else {
       // For supply balance, never compare a fallback such as a unit count
       // with an explicitly scheduled volume rate.
-      const load = spec === undefined ? declaredConnectorDemand(elements, part, id) : value;
+      const load = spec === undefined ? unlessFormulaFails(() => declaredConnectorDemand(elements, part, id)) : value;
       if (load === null || !Number.isFinite(load) || load < 0) complete = false;
       else { demand += load; net.set(n, load); }
       if (!valid) declared = false;

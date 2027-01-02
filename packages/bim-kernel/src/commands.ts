@@ -11,7 +11,7 @@ import { translatedFlatLine } from "./placement/line-face";
 import { isKernelElementKind } from "./registry/element-kinds";
 import { connectorEndsTable } from "./kinds/ends";
 import { hostedAt } from "./kinds/hosted";
-import { asElementId, branchApprovalsOf, coordinationPolicyEquals, coordinationPolicyOf, coordinationPolicyWords, type BranchApprovals, type ModelState } from "./types";
+import { asElementId, BRANCH_APPROVALS, branchApprovalsOf, coordinationPolicyEquals, coordinationPolicyOf, coordinationPolicyWords, type BranchApprovals, type ModelState } from "./types";
 import { COORDINATION_POLICY_ON_MAIN_ONLY, coordinationPolicySchema } from "./branches/coordination";
 import { parseBranchModelId } from "./branches/types";
 import {
@@ -27,9 +27,14 @@ import {
 /** Why `set_branch_approvals` is refused on a branch: the rule belongs to Main and its owner. */
 export const BRANCH_APPROVALS_ON_MAIN_ONLY = "The branch approval rule is set on Main by the model's owner, not on a branch. Switch to Main to change it.";
 
-/** The rule in words: "allow unattended agent edits, deletes, merges and rebases on eligible development branches" or "ask a person at each step". */
+/** Describe the full scope of a change to the owner before it lands. */
 export function branchApprovalsWords(rule: BranchApprovals): string {
-  return rule === "none" ? "allow unattended agent edits, deletes, merges and rebases on eligible development branches" : "ask a person to approve each agent step";
+  const branchWork = "allow unattended agent edits, deletes, merges and rebases on eligible development branches";
+  switch (rule) {
+    case "none_including_merges": return `${branchWork}, including proposing and approving merges into Main subject to branch protections`;
+    case "none": return branchWork;
+    case "each_step": return "ask a person to approve each agent step";
+  }
 }
 import { directEdits, finish, guard, registerCommandParser, withReportingSettings, type AuthoredWrite, type ExecuteResult, type SlideLimit } from "./command-core";
 import { executePartCommand, partCommandSchemas, type CommandContext, type PartCommand } from "./part-commands";
@@ -108,7 +113,7 @@ const profileSchema = z.discriminatedUnion("shape", [
   z.object({ shape: z.literal("round"), diameter: z.number().positive() }),
 ]);
 const unitSystemSchema = z.enum(["imperial", "metric"]);
-const branchApprovalsSchema = z.enum(["each_step", "none"]);
+const branchApprovalsSchema = z.enum(BRANCH_APPROVALS);
 
 /** Every intent command that is one edit on its own (no batches): what a `batch_edits` step may be. */
 const editStepOptions = strictCommands([
@@ -123,11 +128,13 @@ const editStepOptions = strictCommands([
   }),
   z.object({
     type: z.literal("set_branch_approvals"),
-    approvals: branchApprovalsSchema.describe("each_step: every agent result on a branch asks a person; none: allow unattended work on verified development branches"),
+    approvals: branchApprovalsSchema.describe("each_step asks for approval. none allows unattended development branch work. none_including_merges also covers proposals and approvals into Main subject to merge protections."),
     expected: branchApprovalsSchema.describe("The rule in force now (each_step on a model that never set it)"),
   }),
   z.object({
     type: z.literal("set_branch_review_rules"),
+    autoCreateBranches: z.array(z.string().trim().min(1).max(MAX_BRANCH_REVIEW_PATTERN_LENGTH)).max(MAX_BRANCH_REVIEW_PATTERNS).nullable().optional(),
+    expectedCreateBranches: z.array(z.string().trim().min(1).max(MAX_BRANCH_REVIEW_PATTERN_LENGTH)).max(MAX_BRANCH_REVIEW_PATTERNS).nullable().optional(),
     autoSubmitBranches: z
       .array(z.string().trim().min(1).max(MAX_BRANCH_REVIEW_PATTERN_LENGTH))
       .max(MAX_BRANCH_REVIEW_PATTERNS)
@@ -783,8 +790,20 @@ function executeCommandInScope(model: ModelState, command: KernelCommand, contex
       return { ok: false, error: { code: "invalid_value", message: expectedChecked.message, elementIds: [] } };
     }
     const current = branchReviewRulesOf(model.settings);
-    const expectedRules = { autoSubmitBranches: expectedChecked.patterns };
-    const nextRules = { autoSubmitBranches: nextChecked.patterns };
+    // Legacy submission-only commands preserve the current creation override.
+    if ((command.autoCreateBranches === undefined) !== (command.expectedCreateBranches === undefined)) {
+      return { ok: false, error: { code: "invalid_value", message: "Supply both current and proposed creation patterns.", elementIds: [] } };
+    }
+    const creation = (value: string[] | null | undefined) => value === undefined
+      ? { ok: true as const, patterns: current.autoCreateBranches }
+      : value === null ? { ok: true as const, patterns: undefined } : normalizeBranchReviewPatterns(value);
+    const before = creation(command.expectedCreateBranches);
+    const after = creation(command.autoCreateBranches);
+    if (!before.ok || !after.ok) {
+      return { ok: false, error: { code: "invalid_value", message: "Invalid branch creation patterns.", elementIds: [] } };
+    }
+    const expectedRules = { autoSubmitBranches: expectedChecked.patterns, ...(before.patterns && { autoCreateBranches: before.patterns }) };
+    const nextRules = { autoSubmitBranches: nextChecked.patterns, ...(after.patterns && { autoCreateBranches: after.patterns }) };
     if (!sameBranchReviewRules(current, expectedRules)) {
       return {
         ok: false,
@@ -845,6 +864,10 @@ function executeCommandInScope(model: ModelState, command: KernelCommand, contex
   if (command.type === "import_elements") {
     const landing = context.importLanding;
     if (!landing) return { ok: false, error: { code: "forbidden", message: IMPORT_SERVER_ONLY_REFUSAL, elementIds: [] } };
+    if ("reconciliation" in landing) {
+      if (model.revision !== landing.revision || !parseBranchModelId(model.modelId)) return { ok: false, error: { code: "forbidden", message: "Reopen the reconciliation on a fresh destination branch.", elementIds: [] } };
+      return guard(() => landMergePart(model, landing.reconciliation.writes, { add: landing.reconciliation.add, remove: [] }));
+    }
     return guard(() => landImportChunk(model, landing.records));
   }
   if (isEditBatchCommand(command)) return warned(executeEditBatch(model, command, context));

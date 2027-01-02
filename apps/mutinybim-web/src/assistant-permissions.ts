@@ -12,7 +12,7 @@ export const groups = {
   "Models and company access": ["create", "view", "edit", "unshare", "removeEdit"],
   "Bookings": ["meetingLink", "meetingPreview", "revokeMeetingLink"],
 } as const;
-type Permission = (typeof groups)[keyof typeof groups][number];
+export type Permission = (typeof groups)[keyof typeof groups][number];
 const permission = z.enum(Object.values(groups).flat());
 export const labels: Record<Permission, string> = {
   cover: "Change covers, including uploaded images. Public covers go live immediately.",
@@ -36,7 +36,34 @@ export const labels: Record<Permission, string> = {
 // release. A combined action needs all of them on the same connection.
 export function requiredPermissions(request: ShowcaseRequest | ModelAccessRequest, release?: Record<string, unknown>): Permission[] {
   switch (request.action) {
-    case "status": return [];
+    // Company and creation rules never authorize a personal invitation or
+    // a permanent copy. An empty list grants no standing approval.
+    case "status":
+    case "inbox":
+    case "outgoing":
+    case "linkedProjects":
+    case "ownerSettings":
+    case "recoverCompany":
+    case "recoveryStatus":
+    case "requestRecovery":
+    case "decideRecovery":
+    case "companyStatus":
+    case "adoptCompany":
+    case "personalShare":
+    case "offerCompany":
+    case "companyShare":
+    case "forkRequests":
+    case "forkStatus":
+    case "invite":
+    case "cancelInvite":
+    case "answerInvite":
+    case "requestFork":
+    case "cancelForkRequest":
+    case "approveForkRequest":
+    case "declineForkRequest":
+    case "allowFork":
+    case "stopFork":
+    case "fork": return [];
     case "publish": {
       const required: Permission[] = ["publish"];
       if (release?.file !== "" || release.fileName) required.push("drawings");
@@ -44,7 +71,10 @@ export function requiredPermissions(request: ShowcaseRequest | ModelAccessReques
       if (request.portfolio) required.push("portfolio");
       return required;
     }
-    case "create": return request.grant ? ["create", request.grant] : ["create"];
+    case "create":
+      // Standing private creation never confers a company ownership transfer.
+      if (request.ownership === "company" || (!request.ownership && !request.organization)) return [];
+      return request.grant ? ["create", request.grant] : ["create"];
     case "share":
       if (request.grant === "none") return [request.previous === "edit" ? "removeEdit" : "unshare"];
       return request.previous === "edit" && request.grant === "view" ? ["removeEdit", "view"] : [request.grant];
@@ -55,7 +85,8 @@ export function requiredPermissions(request: ShowcaseRequest | ModelAccessReques
     case "withdraw": return [request.action];
   }
 }
-const selection = z.array(permission).max(permission.options.length);
+export const selection = z.array(permission).max(permission.options.length);
+export type PdfChoice = { version: string; enabled: boolean };
 export type Choices = { version: string; allowed: Permission[] };
 export type StandingPermission = (user: string, grant: string, actions: Permission[]) => string | undefined;
 
@@ -72,7 +103,12 @@ export function permissionReference(args: unknown, origin: string, user: string,
     action: key, description: labels[key], allowedWithoutAsking: Boolean(standing(user, grant, [key])),
   }));
   return { content: [{ type: "text", text: JSON.stringify({
-    settingsUrl: origin + "/connect#" + assistantAnchor(grant),
+    settingsUrl: origin + "/connect?assistant=" + assistantAnchor(grant) + "#" + assistantAnchor(grant),
+    proposal: {
+      tool: "bim_run_script", args: { model_id: "account", script: { key: "host.assistant-permissions", version: "1" },
+        values: { actions: "cover", mode: "add", scope: "current" } },
+      instructions: "Pass comma-separated action keys or use template instead of actions. Templates are covers (cover), showcase (save, cover), cleanup (withdraw, unshare). Choose add or remove and current, choose or all for existing connections. Return reviewUrl to the person. No apply tool can change permissions.",
+    },
     instructions: "Only the signed-in person can change these choices. Each combined request needs every relevant permission. Model and company rights still apply.",
     actions,
   }) }] };
@@ -95,6 +131,13 @@ export class AssistantPermissions {
       user TEXT NOT NULL, grant_id TEXT NOT NULL, version TEXT NOT NULL,
       allowed TEXT NOT NULL, PRIMARY KEY(user, grant_id)
     )`);
+    // PDF files are shared across branches. An account-wide selection or
+    // permission proposal must never authorize uploads to another model.
+    db.exec(`CREATE TABLE IF NOT EXISTS pdf_choices(
+      user TEXT NOT NULL, grant_id TEXT NOT NULL, model_id TEXT NOT NULL,
+      version TEXT NOT NULL, enabled INTEGER NOT NULL CHECK(enabled IN (0,1)),
+      PRIMARY KEY(user, grant_id, model_id)
+    )`);
     this.opened = db;
     return db;
   }
@@ -113,18 +156,75 @@ export class AssistantPermissions {
   };
 
   save(user: string, grant: string, form: URLSearchParams) {
-    const previous = form.get("previous");
-    const parsed = selection.safeParse(form.getAll("allow"));
-    if (!parsed.success || new Set(parsed.data).size !== parsed.data.length || !previous) return false;
-    // A stale tab must never silently restore a permission that was revoked.
-    const version = randomUUID(), values = JSON.stringify(parsed.data);
-    const result = previous === "initial"
-      ? this.db.prepare("INSERT OR IGNORE INTO choices VALUES (?,?,?,?)").run(user, grant, version, values)
-      : this.db.prepare("UPDATE choices SET version=?, allowed=? WHERE user=? AND grant_id=? AND version=?")
-        .run(version, values, user, grant, previous);
-    return result.changes === 1;
+    return this.saveBatch(user, [{ grant, previous: form.get("previous"), allowed: form.getAll("allow") }]);
   }
+
+  // A stale tab must never silently restore revoked permissions. Check every
+  // version and commit the selected connections together, including removals.
+  saveBatch(user: string, changes: { grant: string; previous: string | null; allowed: string[] }[]) {
+    if (!changes.length || new Set(changes.map(c => c.grant)).size !== changes.length) return false;
+    const db = this.db;
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      for (const { grant, previous, allowed } of changes) {
+        const parsed = selection.safeParse(allowed);
+        const current = this.read(user, grant);
+        if (!parsed.success || new Set(allowed).size !== allowed.length || previous !== current.version) {
+          db.exec("ROLLBACK");
+          return false;
+        }
+        if (current.allowed.length === allowed.length && current.allowed.every(key => allowed.includes(key))) continue;
+        db.prepare(`INSERT INTO choices(user, grant_id, version, allowed) VALUES (?,?,?,?)
+          ON CONFLICT(user,grant_id) DO UPDATE SET version=excluded.version, allowed=excluded.allowed`)
+          .run(user, grant, randomUUID(), JSON.stringify(parsed.data));
+      }
+      db.exec("COMMIT");
+      return true;
+    } catch (error) {
+      db.exec("ROLLBACK");
+      throw error;
+    }
+  }
+
+  saveForm(user: string, grants: readonly AssistantGrantRow[], form: URLSearchParams) {
+    const active = new Set(grants.filter(g => g.user_id === user && eligibleAssistant(g)).map(g => g.id));
+    const ids = new Set<string>();
+    for (const key of form.keys()) {
+      if (key === "focus") continue;
+      const parts = /^(previous|allow)\.(.+)$/.exec(key);
+      if (!parts?.[2] || !active.has(parts[2])) return false;
+      ids.add(parts[2]);
+    }
+    if (form.has("focus") && !ids.has(form.get("focus") ?? "")) return false;
+    return this.saveBatch(user, [...ids].map(grant => {
+      const versions = form.getAll("previous." + grant);
+      return { grant, previous: versions.length === 1 ? versions[0] ?? null : null, allowed: form.getAll("allow." + grant) };
+    }));
+  }
+
+  pdfChoices(user: string, grant: string): ReadonlyMap<string, PdfChoice> {
+    const rows = this.db.prepare("SELECT model_id, version, enabled FROM pdf_choices WHERE user=? AND grant_id=?").all(user, grant);
+    return new Map(rows.map(row => [z.string().parse(row.model_id), { version: z.uuid().parse(row.version), enabled: row.enabled === 1 }]));
+  }
+
+  readonly standingPdf = (user: string, grant: string, model: string): string | undefined => {
+    const row = this.db.prepare("SELECT version FROM pdf_choices WHERE user=? AND grant_id=? AND model_id=? AND enabled=1").get(user, grant, model);
+    return row ? z.uuid().parse(row.version) : undefined;
+  };
+
+  // Keep a version even when disabled. A stale tab cannot restore a revoked
+  // grant and a subsequent opt-in cannot resurrect an older preview.
+  savePdfChoice(user: string, grant: string, model: string, previous: string, enabled: boolean): boolean {
+    if (previous === "initial") return enabled && this.db.prepare(
+      "INSERT OR IGNORE INTO pdf_choices(user, grant_id, model_id, version, enabled) VALUES (?,?,?,?,1)",
+    ).run(user, grant, model, randomUUID()).changes === 1;
+    return this.db.prepare(
+      "UPDATE pdf_choices SET version=?, enabled=? WHERE user=? AND grant_id=? AND model_id=? AND version=? AND enabled<>?",
+    ).run(randomUUID(), Number(enabled), user, grant, model, previous, Number(enabled)).changes === 1;
+  }
+
   forget(user: string, grant: string) {
+    this.db.prepare("DELETE FROM pdf_choices WHERE user=? AND grant_id=?").run(user, grant);
     this.db.prepare("DELETE FROM choices WHERE user=? AND grant_id=?").run(user, grant);
   }
 }

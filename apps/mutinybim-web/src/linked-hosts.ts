@@ -109,6 +109,7 @@ export type LinkedState = "not_linked" | "reconnect" | "down" | "ok";
 export interface LinkedView {
   readonly provider: LinkedProvider;
   readonly state: LinkedState;
+  readonly reconnectReason?: "refresh_refused" | "access_refused" | "account_mismatch" | "stored_pass_unavailable" | "unknown";
   readonly rows: readonly LinkedModelRow[];
 }
 
@@ -389,13 +390,28 @@ export function createLinkedHosts(options: { readonly config: WebConfig; readonl
     cache.delete(cacheKey(user.id, provider.id));
   }
 
+  // Never return arbitrary stored error text, host responses or credentials.
+  function reconnectView(provider: LinkedProvider, reason?: string | null): LinkedView {
+    const state = { provider, state: "reconnect", rows: [] } as const;
+    if (reason === differentAccountWords(provider)) return { ...state, reconnectReason: "account_mismatch" };
+    switch (reason) {
+      case "refresh 400":
+      case "refresh 401": return { ...state, reconnectReason: "refresh_refused" };
+      case "the host refused the refreshed pass":
+      case "the host refused the pass":
+      case "the host refused the pass on a tool call": return { ...state, reconnectReason: "access_refused" };
+      case "the stored pass couldn't be opened with this server's key": return { ...state, reconnectReason: "stored_pass_unavailable" };
+      default: return { ...state, reconnectReason: "unknown" };
+    }
+  }
+
   async function view(user: UserRow, provider: LinkedProvider, viewOptions: { readonly fresh?: boolean } = {}): Promise<LinkedView> {
     const key = cacheKey(user.id, provider.id);
     const cached = cache.get(key);
     if (!viewOptions.fresh && cached && Date.now() - cached.at < LIST_CACHE_MS) return cached.view;
     const grant = await db.linkedGrant(user.id, provider.id);
     if (!grant) return { provider, state: "not_linked", rows: [] };
-    if (grant.state === "reconnect") return { provider, state: "reconnect", rows: [] };
+    if (grant.state === "reconnect") return reconnectView(provider, grant.last_error);
     try {
       let rows = await fetchList(user, provider, await accessFor(user, provider));
       if (rows === "unauthorized") rows = await fetchList(user, provider, await accessFor(user, provider, true));
@@ -407,6 +423,7 @@ export function createLinkedHosts(options: { readonly config: WebConfig; readonl
       if (!(err instanceof HostAnswer)) throw err;
       // A failed refresh supersedes the old list, but not a newer successful refresh.
       if (cache.get(key) === cached) cache.delete(key);
+      if (err.state === "reconnect") return reconnectView(provider, (await db.linkedGrant(user.id, provider.id))?.last_error);
       return { provider, state: err.state, rows: [] };
     }
   }
@@ -496,7 +513,7 @@ export function createLinkedHosts(options: { readonly config: WebConfig; readonl
         if (!(await db.linkedGrant(user.id, provider.id))) continue;
         const seen = await view(user, provider, { fresh: page !== undefined });
         if (seen.state !== "ok") {
-          parts.push(`${provider.models.label}: ${seen.state === "reconnect" ? `${user.display_name} needs to reconnect ${hostName(provider)} on ${config.origin}/models first` : `${hostName(provider)} can't be reached right now`}.`);
+          parts.push(`${provider.models.label}: ${seen.state === "reconnect" ? `${user.display_name} needs to reconnect ${hostName(provider)} on ${config.origin}/models first (linked project access: ${seen.reconnectReason ?? "unknown"}. The assistant is connected)` : `${hostName(provider)} can't be reached right now`}.`);
           continue;
         }
         if (seen.rows.length <= start) continue;

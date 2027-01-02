@@ -1172,13 +1172,13 @@ export function foundationCandidates(footings: readonly FrameFooting[], column: 
  * column rule, for a post or a wall's station): a pad or strip footing, or, through a pedestal, the pad under it.
  * Equal matches are all returned, never one picked by element order.
  */
-export function foundationsUnder(footings: readonly FrameFooting[], point: Vec2, z: number): readonly FrameFooting[] {
+export function foundationsUnder(footings: readonly FrameFooting[], point: Vec2, z: number, accepts?: (id: string) => boolean): readonly FrameFooting[] {
   const matches: FrameFooting[] = [];
   const index = footingBuckets(footings);
-  const only = bearingAt(index.near(point), point, z, matches);
+  const only = bearingAt(index.near(point).filter(f => !accepts || accepts(f.id)), point, z, matches);
   if (!only?.pedestal) return matches.filter((f) => !f.pedestal);
   const pads: FrameFooting[] = [];
-  bearingAt(index.near(only.position).filter((f) => !f.pedestal), only.position, only.pedestal.baseZMm, pads);
+  bearingAt(index.near(only.position).filter((f) => !f.pedestal && (!accepts || accepts(f.id))), only.position, only.pedestal.baseZMm, pads);
   return pads;
 }
 
@@ -1452,8 +1452,8 @@ function readBeams(model: ModelState, frame: Frame, problems: string[], units: U
   for (const deck of frame.decks) {
     if (!deck.useId) problems.push(`${deck.label} has no use, so it carries no live load`);
     else if (!liveLoadRate(deck.useId)) problems.push(`${deck.label}'s use "${deck.useId}" has no live load in the Structural pack, so it carries none`);
-    if (!metalDecks.has(deck.id)) continue;
-    if (deck.superimposedDeadPsf === null) problems.push(`${deck.label} has no stated superimposed dead load, so none is counted. Enter zero if there is none.`);
+    if (metalDecks.has(deck.id) && deck.superimposedDeadPsf === null) problems.push(`${deck.label} has no stated superimposed dead load, so none is counted. Enter zero if there is none.`);
+    // Every kind of floor: the weight is never worked out from the thickness, so a missing one is a load left out.
     if (deck.selfWeightPsf === null) problems.push(`${deck.label} has no stated self-weight, so its own weight isn't counted`);
   }
   if (tributaryOn) {

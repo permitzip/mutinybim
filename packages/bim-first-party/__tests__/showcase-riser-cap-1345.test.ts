@@ -7,7 +7,7 @@
  * None of them is an open end, the model is valid, and M-206 shows them.
  */
 import { createShowcaseDemoModel } from "@permitzip/bim-first-party/seed";
-import { asElementId, openEndsOf, validateModel, type RunFitting, type RunSegment } from "@permitzip/bim-kernel";
+import { asElementId, buildSheetSceneFor, openEndsOf, validateModel, type RunFitting, type RunSegment } from "@permitzip/bim-kernel";
 import {
   RISER_CAP_AT_CLEARANCE,
   RISER_CAP_AT_HEIGHT,
@@ -48,6 +48,16 @@ describe("Showcase M-206: open duct riser feet capped (#1345)", () => {
     });
     expect(open).toEqual([]);
     expect(validateModel(m).filter((i) => i.elementIds.some((id) => String(id).startsWith("m206-")))).toEqual([]);
+  });
+
+  it("prints each riser through the plan range with its cap below the bottom", () => {
+    const sheet = buildSheetSceneFor(m, RISER_CAP_SHEET, { projectName: "Showcase", traceSources: true });
+    const onPlan = new Set(sheet.primitives.filter(p => p.source?.viewportId === "vp-m206-riser-cap" && p.kind === "line").map(p => p.source?.elementId));
+    for (const prefix of [RISER_CAP_IN_PLACE, RISER_CAP_AT_CLEARANCE, RISER_CAP_AT_HEIGHT]) {
+      const r = riser(prefix);
+      expect(onPlan.has(r.links[foot(r)]!.elementId)).toBe(false);
+      expect(onPlan.has(r.id)).toBe(true);
+    }
   });
 
   it("M-206 shows the elevation and the plan", () => {

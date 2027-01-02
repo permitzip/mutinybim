@@ -1,6 +1,7 @@
 export { BUILTIN_PLANES, DETAIL_LEVELS, PLANE_AXES, featureSchema, partModelSchema, partTypeRowSchema, referencePlaneSchema, sketchConstraintSchema, sketchEntitySchema, sketchPointSchema, sketchSchema, type PartFeature, type PartModel, type PartTypeRow, type PlaneAxis, type ReferencePlane, type Sketch, type SketchConstraint, type SketchEntity } from "./schema";
-export { FormulaError, PARTS_FORMULA_INVERSE_TRIG_FEATURE, evaluateFormula, formulaNames, parseFormula, usesInverseTrig, type FormulaNode } from "./formula";
+export { FormulaError, PARTS_FORMULA_INVERSE_TRIG_FEATURE, evaluateFormula, formulaNames, parseFormula, unlessFormulaFails, usesInverseTrig, type FormulaNode } from "./formula";
 export { solveSketch, sketchProfile, expandedEntities, type SketchInputs, type SketchSolution, type SolveStatus, type Uv } from "./sketch";
+export { liesInRound, simpleProfileBoundary } from "./resolve-common";
 export { DEFAULT_CIRCULAR_SEGMENTS, allPlanes, featureShows, modelDims, planeFrame, planeLineIn, resolvePartModel, resolveSketchSet, type ModelIssue, type ResolvedBody, type ResolvedClosure, type ResolvedJoint, type ResolvedPartModel, type ResolvedSketch } from "./resolve";
 export { PartGeometryUnavailableError, PartModelError, partBodyMeshes, partBodyPieces, partBodyPoses, partConvexPieces, partPoser, partSkinSteps, partClashCells, partClashGeometry, partClashPrisms, partHollowPrisms, partJoinedPrisms, partThroughRings, type HollowPrism, type JoinedPrisms, partGeometryReady, partModelReady, partDrawnMeshes, partDrawnSkins, partFeatureMeshes, partMaterialMeshes, partMesh, partMeshKey, partPieces, setPartMeshProvider, type DrawnSurface, type PartBodyMesh, type PartBodyPieces, type PartDrawnMesh, type PartDrawnSkin, type PartFeatureMesh, type PartMaterialMesh, type PartMeshProvider, type PartPiece } from "./engine";
 export { partShapeSources } from "./mesh-provider";
@@ -17,7 +18,7 @@ export * from "./commands";
 export { previewPartReloadImpact, type PartReloadImpact } from "./reload-impact";
 export { previewTypeChangeImpact, type TypeChangeImpact, type TypeChangeImpactSpec, type TypeChangeInstance, type TypeChangeValue } from "./type-change-impact";
 export * from "./types-table";
-export { connectorPlacementWarnings, partConnectorWarnings, type PlacedConnectorFrame, type PlacementBox } from "./connector-placement";
+export { connectorOffBodyReason, connectorPlacementWarnings, partConnectorWarnings, placedConnectorProblems, type PlacedConnectorFrame, type PlacedConnectorProblem, type PlacementBox } from "./connector-placement";
 export { exampleFloorDrain, exampleFoldingLeaves, exampleRooftopUnit, rectangleOnPlanes } from "./examples";
 export { PART_VIEWS, partViewEdges, partViewLinework, partViewProjector, partViewSvg, type PartView, type PartViewLinework, type Seg } from "./preview";
 export { partSymbolLines } from "./symbols";

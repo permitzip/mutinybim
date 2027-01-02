@@ -22,8 +22,17 @@ test("preferences survive restart but never follow a client across accounts, sig
     const optIn = new URLSearchParams("previous=initial&allow=cover&allow=save");
     expect(rules.standing("user", "grant", ["cover"])).toBeUndefined();
     expect(rules.save("user", "grant", optIn)).toBe(true);
+    expect(rules.standingPdf("user", "grant", "demo")).toBeUndefined();
+    expect(rules.savePdfChoice("user", "grant", "demo", "initial", true)).toBe(true);
+    const pdfVersion = rules.standingPdf("user", "grant", "demo");
+    expect(pdfVersion).toBeTruthy();
     rules.close();
     rules = new AssistantPermissions(file);
+    expect(rules.standingPdf("user", "grant", "demo")).toBe(pdfVersion);
+    expect(rules.standingPdf("user", "grant", "other")).toBeUndefined();
+    expect(rules.standingPdf("other", "grant", "demo")).toBeUndefined();
+    expect(rules.standingPdf("user", "other", "demo")).toBeUndefined();
+    expect(rules.savePdfChoice("user", "grant", "demo", "initial", true)).toBe(false);
     const version = rules.standing("user", "grant", ["cover", "save"]);
     expect(version).toBeTruthy();
     expect(rules.standing("other", "grant", ["cover"])).toBeUndefined();
@@ -32,10 +41,26 @@ test("preferences survive restart but never follow a client across accounts, sig
     expect(rules.save("user", "grant", new URLSearchParams("previous=" + version))).toBe(true);
     expect(rules.save("user", "grant", optIn)).toBe(false);
     expect(rules.standing("user", "grant", ["cover"])).toBeUndefined();
+    expect(rules.standingPdf("user", "grant", "demo")).toBe(pdfVersion);
     rules.forget("user", "grant");
+    expect(rules.standingPdf("user", "grant", "demo")).toBeUndefined();
     expect(rules.read("user", "grant")).toEqual({ version: "initial", allowed: [] });
   } finally {
     rules.close();
     rmSync(dir, { recursive: true, force: true });
   }
+});
+
+test("saving several cards rolls back the entire update on a stale card and allows clearing all boxes", () => {
+  const rules = new AssistantPermissions(":memory:");
+  try {
+    const change = { grant: "one", previous: "initial", allowed: ["cover", "save"] };
+    expect(rules.saveBatch("user", [change, { ...change, grant: "two", previous: "stale" }])).toBe(false);
+    expect(rules.read("user", "one").allowed).toEqual([]);
+    expect(rules.saveBatch("user", [change, { ...change, grant: "two" }])).toBe(true);
+    const previous = rules.read("user", "one").version;
+    expect(rules.saveBatch("user", [{ ...change, previous, allowed: [] }])).toBe(true);
+    expect(rules.read("user", "one").allowed).toEqual([]);
+    expect(rules.read("user", "two").allowed).toEqual(["cover", "save"]);
+  } finally { rules.close(); }
 });

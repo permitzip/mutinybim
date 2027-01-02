@@ -44,6 +44,7 @@ import {
   sampleTiltFactor,
   tryParseIesFile,
 } from "@permitzip/bim-pack-electrical";
+import { occlusionIndexOf } from "../src/photometrics/occlusion";
 
 const FT = 304.8;
 
@@ -536,6 +537,31 @@ describe("NFPA 101 §7.9.2.1 / IBC §1008.3.5 emergency egress pass/fail, calcs,
     expect(reflective.overallAvgFc).toBeGreaterThan(black.overallAvgFc);
   });
 
+  it("keeps each room's own workplane, a chosen 30 inches and zones-only results apart in either order", () => {
+    const asks = [{}, { workplaneHeightIn: 30 }, { zonesOnly: true }];
+    for (const order of [asks, [...asks].reverse()]) {
+      const m = buildCorridorModel({ emergencyMode: "none", fixtureCount: 2 });
+      const heights = new Map(order.map((ask) => [JSON.stringify(ask), evaluateNormalPhotometrics(m, ask).spaces.map((space) => space.workplaneHeightIn)]));
+      expect(asks.map((ask) => heights.get(JSON.stringify(ask)))).toEqual([[0], [30], []]);
+      expect(evaluateNormalPhotometrics(m)).toBe(evaluateNormalPhotometrics(m, { zonesOnly: false }));
+    }
+  });
+
+  it("says the workplane each normal calculation used, also when spaces used different ones", () => {
+    const m = buildCorridorModel({ emergencyMode: "none", fixtureCount: 2 });
+    const outline = [{ x: 0, y: 0 }, { x: 3 * FT, y: 0 }, { x: 3 * FT, y: 3 * FT }, { x: 0, y: 3 * FT }];
+    const desk = { id: "desk", name: "Desk", outline, workplaneHeightIn: 28 };
+    const setup = (inputs: Record<string, unknown>) => {
+      const result = builtinCalcRegistry().run({ calc: "electrical.photometrics_normal", model: m, inputs });
+      if (!result.ok) throw new Error(result.reason);
+      return result.run.steps.find((step) => step.label === "Calculation setup")?.detail;
+    };
+    expect(setup({})).toContain('workplane 0" AFF,');
+    expect(setup({ workplaneHeightIn: 30 })).toContain('workplane 30" AFF,');
+    expect(setup({ zones: [desk] })).toContain('workplane 0" or 28" AFF by space,');
+    expect(setup({ zonesOnly: true })).toContain("no workplane,");
+  });
+
   it("passes NFPA 101 initial and 90-min checks with 2 battery-backed corridor fixtures and populates calcs + schedules", () => {
     const m = buildCorridorModel({ emergencyMode: "battery_pack", emergencyLumens: 1400, fixtureCount: 2 });
     const reg = builtinCalcRegistry();
@@ -880,16 +906,21 @@ describe("Photometrics materials, glazing, furniture, surfaces, 3D stairs & 3D s
     expect(glassFc).toBeLessThan(openFc * 0.92);
   });
 
-  it("invalidates warm photometrics occlusion cache on wall element_type material edits (concrete -> glazing) with warm/cold parity", () => {
+  it.each(["wall type", "project material"])("matches a fresh lighting calculation after editing only the %s", (edit) => {
     const troffer = builtinPartType("builtin:troffer-2x4-led@1")!;
+    const screen = (opacity: number): Command => ({
+      type: "save_catalog_entry",
+      entry: { type: "material", id: "project.screen", name: "Screen", category: "finish", color: "#909090", opacity },
+    });
     const m1 = runCmds(emptyModel("glazing-type-edit-test"), [
+      screen(1),
       { type: "save_part_types", types: [{ typeId: troffer.id, definition: troffer.definition }] },
       {
         type: "create_element_type",
         typeId: "wt-mid",
         name: "Mid Partition",
         forKinds: ["wall"],
-        values: { "material.id": "architecture.cmu_concrete" },
+        values: { "material.id": edit === "wall type" ? "architecture.cmu_concrete" : "project.screen" },
       },
       {
         type: "add_architecture",
@@ -915,13 +946,16 @@ describe("Photometrics materials, glazing, furniture, surfaces, 3D stairs & 3D s
       { type: "place_part", partId: "f1", typeId: troffer.id, levelId: "L1", position: { x: 6 * FT, y: 6 * FT }, offsetMm: 9 * FT, mark: "F1" },
     ]);
 
-    // Warm caches on concrete wall type
+    // Warm caches with the wall opaque.
     const beforeFc = evaluateNormalPhotometrics(m1, { interReflectance: false }).spaces[0]!.avgFc;
     expect(beforeFc).toBe(0);
 
-    // Edit ONLY the element_type material (wall instance untouched)
-    const m2 = runCmds(m1, [
-      { type: "set_element_values", elementIds: ["wt-mid"], values: { "material.id": "architecture.clear_glazing" } },
+    const unrelated = runCmds(m1, [{ type: "save_catalog_entry", entry: { type: "lint_settings", name: "Project", rules: {} } }]);
+    expect(occlusionIndexOf(unrelated)).toBe(occlusionIndexOf(m1));
+
+    // The wall instance is untouched in both cases.
+    const m2 = runCmds(unrelated, [
+      edit === "wall type" ? { type: "set_element_values", elementIds: ["wt-mid"], values: { "material.id": "architecture.clear_glazing" } } : screen(0.2),
     ]);
     const warmAfter = evaluateNormalPhotometrics(m2, { interReflectance: false }).spaces[0]!;
     const coldModel: ModelState = { ...m2, elements: { ...m2.elements } };

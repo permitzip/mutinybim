@@ -172,7 +172,9 @@ export interface RailSectionProps {
   /** A view's Properties opened this tool. Repeated requests can refocus just that control. */
   readonly viewRequest?: { readonly viewId: string; readonly nonce: number }
   /** Rails can present directional samples in the open model without changing its documents. */
-  readonly vectorViewer?: Pick<ModelViewer3D, 'setVectorField' | 'frameVectorField'>
+  readonly vectorViewer?: Pick<ModelViewer3D, 'setVectorField' | 'frameVectorField'> & Partial<Pick<ModelViewer3D, 'setTemperatureCloud'>>
+  /** Exact connected copy, absent when disconnected or editing locally. */
+  readonly fieldModelId?: string
   readonly scalarViewer?: Pick<ModelViewer3D, 'setScalarField' | 'frameScalarField'>
   readonly onOpenModel3d?: () => void
   readonly model: ModelState | null
@@ -250,6 +252,11 @@ export interface WorkflowServices {
   readonly previewParts: (ghosts: readonly ProposalGhost[] | null) => void
   /** Project world points onto the active 3D canvas. Overlays do not own the camera. */
   readonly view3d?: Pick<ModelViewer3D, 'canvasPointOf' | 'onProjectionChange'>
+  /** Draw parts worked out from the model in the 3D view, beside its elements or in their place. Absent when no 3D view is open. */
+  readonly derived3d?: Pick<ModelViewer3D, 'setDerivedParts' | 'hideDerived' | 'selectDerived' | 'frameDerived'> & {
+    /** Hear which part each click is on, or null. The click also selects the element the part comes from. */
+    readonly onPick: (listener: (partId: string | null) => void) => () => void
+  }
   /** Display or clear a trade-agnostic 3D false-color scalar heatmap overlay over floors/workplanes. */
   readonly setScalarHeatmap?: (overlay: ScalarHeatmapOverlay | null) => void
   /** Switch 3D time-of-day lighting preset (`morning`, `noon`, `afternoon`, `evening`, `night`, `night_blackout`, `no_shadows`). */

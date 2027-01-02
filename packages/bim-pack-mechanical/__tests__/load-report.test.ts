@@ -9,7 +9,7 @@ import {
   type BlockTableModel, type Command, type ModelState, type PartConnector, type PartTypeDefinition,
 } from "@permitzip/bim-kernel";
 import { builtinCalcRegistry } from "@permitzip/bim-calc";
-import { buildCoolingCapacityTables, compileModelToEpJson, coolingStageAirflowParam, COOLING_TABLE_SOURCE_PARAM } from "@permitzip/bim-pack-thermal";
+import { buildCoolingCapacityTables, compileModelToEpJson, coolingStageAirflowParam, COOLING_TABLE_SOURCE_PARAM, extractThermalEnvelopeAndAssumptions } from "@permitzip/bim-pack-thermal";
 import { convert } from "@permitzip/bim-units";
 import { renderLoadAssumptionsTable } from "../src/blocks/envelope-assumptions-tables";
 import { renderLoadReportTable } from "../src/blocks/load-report-table";
@@ -191,6 +191,61 @@ it("says placed equipment isn't counted where the room's use sets the equipment 
   const office = { ...model, elements: { ...model.elements, [sp1]: { ...space, use: { useId: "office_space" } as never } } };
   expect(topics(report(office), "plug_loads").find((i) => i.message.includes("server racks"))?.where).toEqual(["101 Room 1"]);
   expect(topics(report(model), "plug_loads").some((i) => i.message.includes("server racks"))).toBe(false);
+});
+
+it("warns that a load put on a room replaces the typical equipment heat, and still says so once it has", () => {
+  const model = building();
+  const sp1 = asElementId("sp-1");
+  const space = model.elements[sp1];
+  if (space?.kind !== "space") throw new Error("sp-1");
+  const office: ModelState = { ...model, elements: { ...model.elements, [sp1]: { ...space, use: { useId: "office_space" } as never } } };
+  const withMachine = apply(office, [
+    { type: "create_load", loads: [{ id: asElementId("machine"), anchor: { kind: "space", id: sp1 }, values: { va: 100 } }] },
+  ]);
+  const heatW = (m: ModelState) => extractThermalEnvelopeAndAssumptions(m).spaceAssumptions.find((r) => r.spaceId === sp1)?.equipmentW;
+  const about = (m: ModelState, word: string) => topics(report(m), "plug_loads").filter((i) => i.message.includes(word));
+
+  // 64 m² of office at 0.75 W/ft² is 517 W. A 100 VA machine at 0.85 W per VA leaves 85 W.
+  expect([heatW(office), heatW(withMachine)]).toEqual([517, 85]);
+  expect(about(office, "replaces the typical value")).toEqual([expect.objectContaining({ where: ["101 Room 1"] })]);
+  expect(about(office, "replaced")).toEqual([]);
+
+  // The advice is gone once it has been followed, so the report names the room and says what happened.
+  expect(about(withMachine, "replaces the typical value")).toEqual([]);
+  const [replaced] = about(withMachine, "replaced");
+  expect(replaced?.where).toEqual(["101 Room 1"]);
+  const sheet = renderLoadReportTable(withMachine, { section: "assumptions" }).text;
+  expect(sheet).toContain(`Plug loads | ${replaced?.message} | 101 Room 1`);
+
+  // A plug load typed on the room wins over both, so neither line applies.
+  const typed = withMachine.elements[sp1];
+  if (typed?.kind !== "space") throw new Error("sp-1");
+  const stated: ModelState = { ...withMachine, elements: { ...withMachine.elements, [sp1]: { ...typed, values: { ...typed.values, "mechanical.plug_load_w_per_m2": 8 } } } };
+  expect([...about(stated, "replaces the typical value"), ...about(stated, "replaced")]).toEqual([]);
+});
+
+it("gives the same warning where a general office value stands in for the equipment heat", () => {
+  const model = building();
+  const sp1 = asElementId("sp-1");
+  const space = model.elements[sp1];
+  if (space?.kind !== "space") throw new Error("sp-1");
+  const withSpace = (change: object): ModelState => ({ ...model, elements: { ...model.elements, [sp1]: { ...space, ...change } as never } });
+  const assumed = (m: ModelState) => topics(report(m), "plug_loads").filter((i) => i.message.startsWith("No plug load is given"));
+  const heatW = (m: ModelState) => extractThermalEnvelopeAndAssumptions(m).spaceAssumptions.find((r) => r.spaceId === sp1)?.equipmentW;
+
+  // A room with no use, and one whose use isn't recognized, both take the general value.
+  for (const start of [model, withSpace({ use: { useId: "no_such_use" } })]) {
+    const [line] = assumed(start);
+    expect(line?.where).toContain("101 Room 1");
+    expect(line?.message).toBe("No plug load is given, so a general office value is assumed. A load put on the room replaces the assumed value, so include both if both are present.");
+    // Adding a 100 VA machine lowers the room's heat, and the line no longer names the room.
+    const withMachine = apply(start, [{ type: "create_load", loads: [{ id: asElementId("machine"), anchor: { kind: "space", id: sp1 }, values: { va: 100 } }] }]);
+    expect([heatW(start), heatW(withMachine)]).toEqual([516, 85]);
+    expect(assumed(withMachine)[0]?.where).not.toContain("101 Room 1");
+  }
+
+  // A plug load typed on the room is its own value, so the line doesn't name it.
+  expect(assumed(withSpace({ values: { ...space.values, "mechanical.plug_load_w_per_m2": 8 } }))[0]?.where).not.toContain("101 Room 1");
 });
 
 it("warns when a room or unit still peaks at the last hour worked", () => {

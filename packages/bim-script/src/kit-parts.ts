@@ -715,7 +715,7 @@ const PART_BODY_OPTIONS = knownOptionKeys<BodyOptions>({
 });
 
 const SKIN_OPTIONS = knownOptionKeys<PartSkinSpec>({ patches: true, follow: true, regions: true, smooth: true, bothSides: true, show: true, material: true, id: true });
-const SKIN_FIGURE_OPTIONS = knownOptionKeys<PartSkinFigureSpec>({ motions: true, stride: true, head: true, bones: true, materials: true, bothSides: true, show: true, id: true, eyeHeight: true, hands: true, holds: true, layers: true });
+const SKIN_FIGURE_OPTIONS = knownOptionKeys<PartSkinFigureSpec>({ motions: true, stride: true, head: true, bones: true, materials: true, bothSides: true, show: true, id: true, eyeHeight: true, hands: true, holds: true, layers: true, lean: true });
 const SKIN_FILE_OPTIONS = knownOptionKeys<PartSkinFileSpec>({ bodies: true, materials: true, bothSides: true, show: true, id: true });
 const SKIN_PATCH_OPTIONS = knownOptionKeys<PartSkinPatch>({ rings: true, around: true, sheet: true, ends: true, holes: true, material: true, materials: true });
 const SKIN_RING_OPTIONS = knownOptionKeys<{ [K in "points" | "at" | "radius" | "across" | "facing" | "toward" | keyof SkinRingFollow]: unknown }>({ points: true, at: true, radius: true, across: true, facing: true, toward: true, follow: true, sharp: true });
@@ -915,10 +915,14 @@ export interface HvacRatings {
   readonly supplementalHeatKw?: number;
   /** Rated supply airflow, cfm. */
   readonly airflowCfm?: number;
+  /** Total supply airflow on a staged heating call, cfm. Omit to use rated supply. */
+  readonly heatingAirflowCfm?: number;
   /** Outdoor airflow, cfm, when the unit brings in outdoor air. */
   readonly outdoorAirCfm?: number;
-  /** Outdoor airflow while heating, cfm, when it is set and balanced apart from `outdoorAirCfm`. 0 says none. Left out, the unit has one outdoor airflow. */
+  /** Outdoor airflow while heating, cfm, when it is set and balanced apart from `outdoorAirCfm`. 0 says none. Omit to use outdoorAirCfm while heating. */
   readonly heatingOutdoorAirCfm?: number;
+  /** Fixed intake for fan-only and first-stage cooling or reheat on multistage units. Omit to use outdoorAirCfm. Zero closes the minimum damper. */
+  readonly lowFanOutdoorAirCfm?: number;
   readonly seer2?: number;
   readonly eer2?: number;
   readonly hspf2?: number;
@@ -940,8 +944,10 @@ const HVAC_RATING_KEYS: Readonly<Record<Exclude<keyof HvacRatings, "heating" | "
   heatingBtuh: HVAC_RATING_PARAMS.heatingCapacityBtuh,
   supplementalHeatKw: HVAC_RATING_PARAMS.supplementalHeatKw,
   airflowCfm: HVAC_RATING_PARAMS.airflowCfm,
+  heatingAirflowCfm: HVAC_RATING_PARAMS.heatingAirflowCfm,
   outdoorAirCfm: HVAC_RATING_PARAMS.outdoorAirCfm,
   heatingOutdoorAirCfm: HVAC_RATING_PARAMS.heatingOutdoorAirCfm,
+  lowFanOutdoorAirCfm: HVAC_RATING_PARAMS.lowFanOutdoorAirCfm,
   seer2: HVAC_RATING_PARAMS.seer2,
   eer2: HVAC_RATING_PARAMS.eer2,
   hspf2: HVAC_RATING_PARAMS.hspf2,
@@ -1609,10 +1615,10 @@ export interface PartAvatarSpec {
   readonly hands?: { readonly hand: string; readonly sleeve?: string; readonly finish?: "skin" | "glove" };
   /** What it does, by when. Each is one pose held, or several gone through in order and round again. Absent: it glides. */
   readonly motions?: readonly {
-    /** `still`: always, under the others. `walk`, `crouch`, `air` (a jump or a flight), `climb`, `sit` (driving something with a seat). `use`: over them all while the wearer reaches for something, so name only the arm. */
+    /** `still`: always, under the others. `walk`, `run` and `sprint`: whichever is nearest the wearer's speed, blended into the next; with a `run` or a `sprint`, each of them takes both `stride` and `seconds`. `crouch`, `air` (a jump or a flight), `climb`, `sit` (driving something with a seat). `use`: over them all while the wearer reaches for something, so name only the arm. */
     readonly when: AvatarMotionKind;
     readonly poses: readonly { readonly name?: string; readonly values: Readonly<Record<string, number>> }[];
-    /** One time round, by the clock. */
+    /** One time round, by the clock. With `stride`: how long that took at its own pace. */
     readonly seconds?: number;
     /** One time round, by the ground covered; for `climb`, by the height gained. */
     readonly stride?: Length;
@@ -1627,6 +1633,8 @@ export interface PartAvatarSpec {
       readonly with: readonly string[];
     }[];
   }[];
+  /** How much it leans into a start, back into a stop and into a turn: 0 (the default) to 1. Needs a `run` or a `sprint`. */
+  readonly lean?: number;
   /** Its hands, so they close round what the wearer holds, such as a wheel: `at` is the hollow of the palm and `back` a point on the back of the hand, both as drawn, `with` the angles of that arm, and `values` how the fingers close. */
   readonly holds?: readonly { readonly side: "left" | "right"; readonly body: string; readonly at: SkinPoint; readonly back?: SkinPoint; readonly with: readonly string[]; readonly values?: Readonly<Record<string, number>> }[];
   /** Small movements over whatever else it does, each adding its difference from the part's own values: a breath, a blink, a tail that sways. */
@@ -1790,12 +1798,13 @@ export class PartBuilder {
    * colours (`material: "#ffd21f"`) and it looks the same in every model.
    */
   avatar(spec: PartAvatarSpec = {}): this {
-    const { eyeHeight, look, turn, hands, motions, layers, holds } = spec;
+    const { eyeHeight, look, turn, lean, hands, motions, layers, holds } = spec;
     const point = ([x, y, z]: SkinPoint, what: string) => ({ x: fixed(x, `${what} x`), y: fixed(y, `${what} y`), z: fixed(z, `${what} z`) });
     const avatar: PartAvatar = {
       ...(eyeHeight !== undefined ? { eyeHeightMm: fixed(eyeHeight, "Eye height") } : {}),
       ...(look !== undefined ? { look } : {}),
       ...(turn !== undefined ? { turn } : {}),
+      ...(lean !== undefined ? { lean } : {}),
       ...(hands ? { hands: { ...hands } } : {}),
       ...(motions ? {
         motions: motions.map(({ stride, poses, plants, ...motion }) => ({
@@ -1956,9 +1965,20 @@ export class PartBuilder {
       const v = ratings[key];
       if (v === undefined) continue;
       const d = def(name);
-      const zero = key === "supplementalHeatKw" || key === "heatingOutdoorAirCfm";
+      const zero = key === "supplementalHeatKw" || key === "heatingOutdoorAirCfm" || key === "lowFanOutdoorAirCfm";
       if (typeof v !== "number" || !Number.isFinite(v) || (zero ? v < 0 : v <= 0) || (d.max !== undefined && v > d.max)) {
         throw new PartBuildError(`hvacRatings: ${key} is a positive number${zero ? ", or 0 for none" : ""}${d.max !== undefined ? ` up to ${d.max}` : ""} (got ${describeInvalidValue(v)}).`);
+      }
+      if (key === "heatingAirflowCfm") {
+        if (ratings.airflowCfm !== undefined && v > ratings.airflowCfm) {
+          throw new PartBuildError("hvacRatings: heatingAirflowCfm cannot exceed airflowCfm.");
+        }
+        if (v < (ratings.heatingOutdoorAirCfm ?? ratings.outdoorAirCfm ?? 0)) {
+          throw new PartBuildError("hvacRatings: heatingAirflowCfm must cover the outdoor airflow during heating.");
+        }
+      }
+      if (key === "lowFanOutdoorAirCfm" && ratings.airflowCfm !== undefined && v > ratings.airflowCfm) {
+        throw new PartBuildError("hvacRatings: lowFanOutdoorAirCfm cannot exceed airflowCfm.");
       }
       this.#sharedParam(name, { kind: "number", label: d.label, ...(d.unit ? { unit: d.unit } : {}), min: 0, ...(d.max !== undefined ? { max: d.max } : {}), value: v });
     }
@@ -2522,7 +2542,7 @@ export class PartBuilder {
     const info = readSkinFiles.get(file);
     if (!info) throw new PartBuildError("PartBuilder.skinFigure needs a file from parts.skinFiles(ctx), as it was read.");
     if (this.motion) throw new PartBuildError("PartBuilder.skinFigure makes the part's mechanism itself, and this part has one. Use PartBuilder.skinFile to dress it.");
-    const { motions = {}, stride, head, bones = [], eyeHeight, hands, holds, layers, ...surface } = spec;
+    const { motions = {}, stride, head, bones = [], eyeHeight, lean, hands, holds, layers, ...surface } = spec;
     const named = [...bones, ...(head === undefined ? [] : [head])];
     const lost = named.filter((name) => !info.bones.some((b) => b.name === name));
     if (lost.length > 0) throw new PartBuildError(`PartBuilder.skinFigure: the file has no bone ${lost.map((n) => `"${n}"`).join(", ")}. Its bones are ${info.bones.map((b) => b.name).join(", ")}.`);
@@ -2556,19 +2576,23 @@ export class PartBuilder {
     for (const b of info.bones) if (b.parent < 0) worn[b.name] ??= "ground";
     this.skinFile(file, { ...surface, bodies: worn });
     const strideMm = stride === undefined ? undefined : fixed(stride, "Stride");
-    this.avatar({ hands, holds, layers, ...(head === undefined ? {} : { look: "look_up", turn: "look_aside" }) });
+    this.avatar({ hands, holds, layers, ...(lean === undefined ? {} : { lean }), ...(head === undefined ? {} : { look: "look_up", turn: "look_aside" }) });
     const eyeHeightMm = eyeHeight === undefined ? Math.min(4000, Math.max(100, Math.round(headAt ? headAt[2] + 0.55 * (info.bounds.max[2] - headAt[2]) : 0.93 * info.bounds.max[2]))) : fixed(eyeHeight, "Eye height");
+    const runs = plays.some(({ when }) => when === "run" || when === "sprint");
     return this.behavior({
       ...this.behaviors.get(AVATAR_BEHAVIOR.kind), kind: AVATAR_BEHAVIOR.kind, eyeHeightMm,
       motions: plays.map(({ when, move }, n) => {
-        const covers = when === "walk" || when === "crouch" ? (when === "walk" ? strideMm : undefined) ?? move.travelMm : 0;
+        const goes = when === "walk" || when === "run" || when === "sprint";
+        const covers = goes || when === "crouch" ? (when === "walk" ? strideMm : undefined) ?? move.travelMm : 0;
+        if (goes && when !== "walk" && covers < 50) throw new PartBuildError(`PartBuilder.skinFigure: "${move.name}" stays where it is, so nobody can ${when} by it. Name a movement that covers ground.`);
         const list = poses[n] ?? [];
         // One that never changes is one position, held.
         const changes = list.some((p) => joints.some(({ param }) => Math.abs((p[param] ?? 0) - (list[0]?.[param] ?? 0)) > 0.5));
         return {
           when,
           poses: (changes ? list : list.slice(0, 1)).map((pose) => ({ values: Object.fromEntries(joints.flatMap(({ param }) => ((pose[param] ?? 0) === (rest[param] ?? 0) ? [] : [[param, pose[param] ?? 0]]))) })),
-          ...(covers >= 50 ? { strideMm: covers } : { seconds: Math.min(60, Math.max(0.1, move.seconds)) }),
+          ...(covers >= 50 ? { strideMm: covers } : {}),
+          ...(covers < 50 || (goes && runs) ? { seconds: Math.min(60, Math.max(0.1, move.seconds)) } : {}),
         };
       }),
     });

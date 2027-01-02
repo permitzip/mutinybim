@@ -23,8 +23,11 @@ export function onShortcutReset(reset: () => void, pointerDown: (event: PointerE
   }
 }
 
+/** Put on a panel whose own single keys must win over the model's chords while it has focus. */
+export const OWN_KEYS = { 'data-own-keys': '' } as const
+
 export function shortcutBlocked(target: EventTarget | null) {
-  return typingInField(target) || keyOwnedByPicker(target) ||
+  return typingInField(target) || (target instanceof Element && target.closest('[data-own-keys]') !== null) || keyOwnedByPicker(target) ||
     document.querySelector('[role="dialog"], [role="alertdialog"]') !== null
 }
 

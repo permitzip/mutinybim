@@ -80,15 +80,17 @@ export const BRANCH_MERGE_INTO_APPROVAL_REASON = "Merging one branch into anothe
 
 export const BRANCH_PROPOSAL_APPROVAL_REASON = "Saving a proposal requires approval each time. This does not approve or apply the merge.";
 
-/** #850: approving and landing a hosted branch merge into Main or its parent always asks a person. */
-export const BRANCH_APPROVE_MERGE_APPROVAL_REASON = "Approving and merging a hosted branch into Main (or its parent branch) changes the target line and requires explicit human approval every time.";
+/** #850: approving and landing a hosted branch merge asks unless the extended Main rule applies. */
+export const BRANCH_APPROVE_MERGE_APPROVAL_REASON = "Approving and merging a hosted branch into Main (or its parent branch) changes the target line and requires explicit human approval unless the owner allows unattended merges into Main.";
 /** #1488: starting a proposed reversal branch asks a person first; Main remains unchanged until the proposal passes review. */
 export const BRANCH_REVERSE_MERGE_APPROVAL_REASON = "Starting a proposed reversal branch from a historical merge requires approval. Main stays unchanged until the reversal proposal passes review.";
 
-export function branchActionChange(output: Extract<ScriptOutput, { kind: "branch_action" }>): ScriptChangeReport {
+export function branchActionChange(output: Extract<ScriptOutput, { kind: "branch_action" }>, requireCreationApproval = false): ScriptChangeReport {
   const summary: ScriptChangeSummary = { creates: 0, edits: 0, deletes: 0, crossSystem: false, touchesSignoffs: false, insidePreviewedScope: true };
   const tier: ScriptApprovalTier =
-    output.branchAction.action === "pull_comment"
+    output.branchAction.action === "create" && (output.branchAction.confirm || requireCreationApproval)
+      ? { tier: "ask_every_time", reasons: ["This branch requires individual confirmation."] }
+      : output.branchAction.action === "pull_comment"
       ? { tier: "ask_every_time", reasons: [output.branchAction.purpose === "request_review"
         ? "Requesting a human review requires approval each time."
         : "Posting a comment requires approval unless the review's own development branch allows unattended work when you apply."] }

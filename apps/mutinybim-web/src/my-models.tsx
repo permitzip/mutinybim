@@ -7,19 +7,21 @@
 import { cardHref, openingSheet } from "./model-opening";
 import type { ReactNode } from "react";
 import { randomUUID } from "node:crypto";
-import { Button, buttonVariants, ChoiceChip, cn, Field, FieldHint, Input, Label, Menu, MenuItem, MenuPanel, MenuTrigger, NativeSelect, Paper, PaperDrawing } from "@permitzip/bim-ui";
+import { Badge, Button, buttonVariants, ChoiceChip, cn, Field, FieldHint, Input, Label, Menu, MenuItem, MenuPanel, MenuTrigger, NativeSelect, Paper, PaperDrawing } from "@permitzip/bim-ui";
 import { Ellipsis, Search } from "lucide-react";
-import type { OAuthProviderConfig, WebConfig } from "./config";
+import { accountModelLimit, type OAuthProviderConfig, type WebConfig } from "./config";
 import type { LinkedModelRow, ModelCreation, ModelRow, SharedModelRow, UserRow } from "./db";
 import type { Directory } from "./organizations";
 import { NewModelAudience, OrganizationInvites } from "./organization-views";
 import { EarlyAccessInvite, type EarlyAccessProvider } from "./early-access";
+import { linkedConnectPath } from "./linked-project-report";
 import type { LinkedView } from "./linked-hosts";
 import type { LargeModelFile } from "./model-file-size";
+import type { ForkUpdate } from "./fork-permissions";
 import type { InvitationCard } from "./model-invitations";
 import type { Transfer } from "./model-transfers";
 import { DEFAULT_STARTER, HOST_STARTER_ADDONS, previewsOfStarters, TEMPLATE_START, type StarterPreview } from "./models";
-import { ConfirmForm, frameUser, providerName } from "./pages";
+import { ConfirmForm, frameUser, modelSlotOverage, providerName } from "./pages";
 import { Day, NoticeRow, page, type Flash } from "./ui";
 import { amount, StorageLink } from "./upload-views";
 import type { Usage } from "./uploads";
@@ -34,9 +36,14 @@ export interface LinkedModelsView {
 }
 
 export interface MyModels {
+  readonly companies?: ReadonlyMap<string, import("./company-models").CompanyModel>;
   readonly directory?: Directory;
   readonly models: readonly ModelRow[];
   readonly shared: readonly SharedModelRow[];
+  readonly recoveries?: readonly import("./company-recovery").CompanyRecovery[];
+  readonly forkRequests?: readonly import("./fork-permissions").ForkRequest[];
+  readonly forkable?: ReadonlyMap<string, number>;
+  readonly upstream?: ReadonlyMap<string, ForkUpdate>;
   readonly flash?: Flash;
   readonly linked?: LinkedModelsView;
   readonly pending?: readonly ModelCreation[];
@@ -154,7 +161,19 @@ function ShareButton({ model: m }: { model: ModelRow }) {
   return <Button asChild variant="ghost" className={QUIET}><a href={`/models/${m.id}/share`} aria-label={`Share ${m.name}`}>Share</a></Button>;
 }
 
-function OwnModel({ m, organizations }: { m: ModelRow; organizations: string }) {
+function Upstream({ update }: { update: ForkUpdate }) {
+  const { name, modelId, revision, head, revisionsSinceFork } = update;
+  return <span className="mt-1 block">
+    Forked from <a className="underline" href={`/m/${modelId}?view=plan`}>{name}</a> at Rev {revision}
+    {head === null || revisionsSinceFork === null ? " · Latest revision unavailable"
+      : revisionsSinceFork === 0 ? " · Source unchanged"
+        : <span className="block font-medium text-(--mutiny-text)">
+          Source at Rev {head} · {revisionsSinceFork} {revisionsSinceFork === 1 ? "revision" : "revisions"} since fork
+        </span>}
+  </span>;
+}
+
+function OwnModel({ m, organizations, upstream, company }: { company: string | undefined; m: ModelRow; organizations: string; upstream: ForkUpdate | undefined }) {
   return (
     <Tile name={m.name} find={organizations ? `${m.name} ${organizations}` : m.name} href={cardHref(m.id)} paper={<Picture id={m.id} />} testid="own-model" actions={<>
       <ShareButton model={m} />
@@ -167,19 +186,25 @@ function OwnModel({ m, organizations }: { m: ModelRow; organizations: string }) 
         <DeleteItem m={m} question={`Delete “${m.name}”? People editing it are disconnected and lose access, and its printed and issued sets are deleted. This can't be undone from here.`} />
       </MoreMenu>
     </>}>
-      {organizations && `Shared with ${organizations} · `}<MainLink id={m.id} /><Day iso={m.updated_at} relative />
+      {company ? <Badge variant="outline">{company} · Company</Badge> : organizations && `Shared with ${organizations} · `}<MainLink id={m.id} /><Day iso={m.updated_at} relative />
+      {upstream && <Upstream update={upstream} />}
     </Tile>
   );
 }
 
-function SharedModel({ m }: { m: SharedModelRow }) {
-  const whose = `${m.owner_name}${m.team_names.length > 0 ? ` via ${m.team_names.join(", ")}` : ""}`;
+function SharedModel({ m, forkable, request, company }: { company: string | undefined; m: SharedModelRow; forkable: number | undefined; request: import("./fork-permissions").ForkRequest | undefined }) {
+  const whose = company ? `${company} · Company` : `${m.owner_name}${m.team_names.length > 0 ? ` via ${m.team_names.join(", ")}` : ""}`;
   return (
     <Tile name={m.name} find={`${m.name} ${whose}`} href={cardHref(m.id)} paper={<Picture id={m.id} />} testid="shared-model" actions={<>
       <ShareButton model={m} />
-      <MoreMenu name={m.name}><MenuLink href={`/models/${m.id}/files`}>Files</MenuLink></MoreMenu>
+      <MoreMenu name={m.name}>
+        <MenuLink href={`/models/${m.id}/files`}>Files</MenuLink>
+        {forkable !== undefined && <MenuLink href={`/models/${m.id}/fork`}>Check fork and copy to My models</MenuLink>}
+      </MoreMenu>
     </>}>
-      <MainLink id={m.id} />{whose}, <Day iso={m.updated_at} relative />{m.role === "edit" ? null : ", view only"}
+      {request && (request.state === "pending" || request.state === "declined") &&
+        <a className="underline" href={`/models/${m.id}/share`}>Fork {request.state} · Rev {request.revision}</a>}{" "}
+      {forkable !== undefined && <Badge variant="outline">Fork permission · Rev {forkable}</Badge>} <MainLink id={m.id} />{whose}, <Day iso={m.updated_at} relative />{m.role === "edit" ? null : ", view only"}
     </Tile>
   );
 }
@@ -301,11 +326,13 @@ function NewModel({ templates, start, first, groups }: { groups: Directory["grou
   );
 }
 
-function SlotsFull({ limit, pending, hasTemplates }: { limit: number; pending: boolean; hasTemplates: boolean }) {
+function SlotsFull({ used, limit, pending, hasTemplates }: { used: number; limit: number; pending: number; hasTemplates: boolean }) {
   return (
     <li id="new-model" className={OPENS} data-testid="slots-full">
       <AskSheet actions={<Button asChild variant="outline" size="lg" className="font-normal"><a href="#models">Close</a></Button>}>
-        {limit === 1 ? "Your model slot is in use." : `All ${limit} of your model slots are in use.`} To free one, choose Delete in the ⋯ menu of a model{hasTemplates && " or template"}{pending && ", or discard one that isn't finished"}.
+        {modelSlotOverage(used, pending, limit) ?? <>
+          {limit === 1 ? "Your model slot is in use." : `All ${limit} of your model slots are in use.`} To free one, choose Delete in the ⋯ menu of a model{hasTemplates && " or template"}{pending > 0 && ", or discard one that isn't finished"}.
+        </>}
       </AskSheet>
     </li>
   );
@@ -377,7 +404,7 @@ function Templates({ templates, projects, canMake }: { templates: readonly Model
   );
 }
 
-/** Shown well before a file is too large for this app to open or save. Only the owner sees it: only they can fork. */
+/** Shown well before a file is too large for this app to open or save. Only the owner sees it. */
 function LargeFileNotice({ m, file }: { m: ModelRow; file: LargeModelFile }) {
   const mostlyHistory = file.historyBytes >= file.bytes / 2;
   return (
@@ -420,7 +447,7 @@ function InvitationSheet({ invite }: { invite: InvitationCard }) {
   );
 }
 
-function OwnershipSheet({ offer, atLimit }: { offer: Transfer; atLimit: boolean }) {
+function OwnershipSheet({ offer, needed }: { offer: Transfer; needed: number }) {
   return (
     <Tile name={offer.model_name} find={`${offer.model_name} ${offer.sender_name}`} testid="ownership-offer" paper={
       <AskSheet actions={<>
@@ -430,7 +457,7 @@ function OwnershipSheet({ offer, atLimit }: { offer: Transfer; atLimit: boolean 
         <form method="post" action={`/transfers/${offer.id}/decline`}><Button type="submit" size="lg" variant="outline" className="font-normal" aria-label={`Decline ownership of ${offer.model_name}`}>Decline</Button></form>
       </>}>
         {offer.sender_name} offers you ownership and would {offer.retained === "none" ? "give up their personal access" : `keep personal ${offer.retained} access`}.{" "}
-        {atLimit ? "Your model slots are full. Free one to accept this offer." : "Accepting uses one of your model slots."} Expires <Day iso={offer.expires_at} />.
+        {needed > 0 ? `Your model slots are full. Free ${needed === 1 ? "one" : needed} to accept this offer.` : "Accepting uses one of your model slots."} Expires <Day iso={offer.expires_at} />.
       </AskSheet>
     }>
       {offer.sender_name}, ownership offer
@@ -475,7 +502,7 @@ function LinkedSection({ view }: { view: LinkedView }) {
   const { provider, state, rows } = view;
   const host = providerName(provider);
   const label = provider.models.label;
-  const start = `/auth/${provider.id}/models/start?return_to=%2Fmodels`;
+  const start = linkedConnectPath(provider.id);
   const line = (words: string, href: string, action: string, status = true) => (
     <div className="flex flex-wrap items-center gap-3 border-y border-(--mutiny-border) py-2 text-sm" {...(status ? { role: "status" } : {})}>
       <p className="min-w-0 flex-1">{words}</p>
@@ -522,7 +549,9 @@ export function modelsPage(config: WebConfig, user: UserRow, view: MyModels): st
     names.push(name);
     byModel.set(model, names);
   }
-  const atLimit = models.length + pending.length >= config.modelLimit;
+  const limit = accountModelLimit(config, user.id, view.directory);
+  const used = models.length + pending.length;
+  const atLimit = limit !== null && used >= limit;
   const templatesAvailable = view.templatesAvailable !== false;
   const importAvailable = view.importAvailable !== false;
   const templates = models.filter((m) => m.is_template);
@@ -530,7 +559,17 @@ export function modelsPage(config: WebConfig, user: UserRow, view: MyModels): st
   const counted = [...(templates.length > 0 ? ["templates"] : []), ...(pending.length > 0 ? ["unfinished models"] : [])];
   const listed = [...projects.map((m) => ({ m, own: true as const })), ...shared.map((m) => ({ m, own: false as const }))].sort((a, b) => newest(a.m, b.m));
   const first = !atLimit && listed.length + pending.length + inbox.length + invitations.length === 0;
+  const waiting = new Set(view.forkRequests?.filter(r => r.recipientId !== user.id && r.state === "pending").map(r => r.modelId));
+  const mine = new Map(view.forkRequests?.filter(r => r.recipientId === user.id).map(r => [r.modelId, r]));
   const notices: ReactNode[] = [
+    ...(view.recoveries ?? []).filter(r => r.canDecide).map(r =>
+      <NoticeRow key={"recovery-" + r.modelId} role="status" title={<>Company recovery requested for “{r.name}”</>}>
+        <a href={`/models/${r.modelId}/share#recovery`}>Review recovery</a> before transferring ownership to {r.company}.
+      </NoticeRow>),
+    ...listed.map(row => row.m).filter(m => waiting.has(m.id)).map(m =>
+      <NoticeRow key={"fork-" + m.id} role="status" title={<>Fork requested for “{m.name}”</>}>
+        <a href={`/models/${m.id}/share`}>Review fork requests</a> to see who wants a copy and which revision they requested.
+      </NoticeRow>),
     view.directory && <OrganizationInvites key="organizations" inbox={view.directory.inbox} />,
     view.offer && <EarlyAccessInvite key="early" user={user} offer={view.offer} />,
     ...projects.flatMap((m) => {
@@ -545,13 +584,13 @@ export function modelsPage(config: WebConfig, user: UserRow, view: MyModels): st
       <section className="flex flex-col gap-6" data-find-section="">
         <h2 className="sr-only">Models</h2>
         <ul id="models" className={cn(GRID, "scroll-mt-24")} data-testid="models">
-          {atLimit
-            ? <SlotsFull limit={config.modelLimit} pending={pending.length > 0} hasTemplates={templates.length > 0} />
+          {atLimit && !view.directory?.groups.some(g => g.role)
+            ? <SlotsFull used={used} limit={limit} pending={pending.length} hasTemplates={templates.length > 0} />
             : <NewModel groups={user.email_confirmed_at ? view.directory?.groups ?? [] : []} templates={templatesAvailable ? templates : []} start={view.start ?? null} first={first} />}
-          {inbox.map((offer) => <OwnershipSheet key={offer.id} offer={offer} atLimit={atLimit} />)}
+          {inbox.map((offer) => <OwnershipSheet key={offer.id} offer={offer} needed={atLimit ? used - limit + 1 : 0} />)}
           {invitations.map((invite) => <InvitationSheet key={invite.id} invite={invite} />)}
           {pending.map((request) => <UnfinishedSheet key={request.model_id} request={request} />)}
-          {listed.map((row) => row.own ? <OwnModel key={row.m.id} m={row.m} organizations={byModel.get(row.m.id)?.join(", ") ?? ""} /> : <SharedModel key={row.m.id} m={row.m as SharedModelRow} />)}
+          {listed.map((row) => row.own ? <OwnModel company={view.companies?.get(row.m.id)?.name} key={row.m.id} m={row.m} upstream={view.upstream?.get(row.m.id)} organizations={byModel.get(row.m.id)?.join(", ") ?? ""} /> : <SharedModel company={view.companies?.get(row.m.id)?.name} key={row.m.id} m={row.m as SharedModelRow} forkable={view.forkable?.get(row.m.id)} request={mine.get(row.m.id)} />)}
         </ul>
         <div className="flex flex-wrap items-center gap-3">
           <Button asChild variant="outline"><a href="/organizations">Organizations</a></Button>
@@ -565,7 +604,7 @@ export function modelsPage(config: WebConfig, user: UserRow, view: MyModels): st
           </p>
         </div>
         <p className="text-sm text-(--mutiny-muted)" data-testid="model-usage">
-          {models.length + pending.length} {config.unlimitedModelOwners?.has(user.id) ? "models · unlimited" : <>of {config.modelLimit} {config.modelLimit === 1 ? "model" : "models"} on a free account</>}{counted.length > 0 && `, ${counted.join(" and ")} included`}{view.usage && <StorageLink usage={view.usage} />}
+          {used} {limit === null ? (used === 1 ? "model · unlimited" : "models · unlimited") : <>of {limit} {limit === 1 ? "model" : "models"} on a free account</>}{counted.length > 0 && `, ${counted.join(" and ")} included`}{view.usage && <StorageLink usage={view.usage} />}
         </p>
       </section>
       <p hidden role="status" className="text-sm text-(--mutiny-muted)" data-find-none="" />

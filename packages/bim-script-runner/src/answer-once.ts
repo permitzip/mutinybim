@@ -49,7 +49,9 @@ export function answerOnce(runOnce: (raw: string) => Promise<ChildLine>, stopped
     raw += chunk;
   });
   process.stdin.on("end", () => {
-    runOnce(raw)
+    const request = raw;
+    raw = ""; // A whole building is 30 MB of text, held in the heap the script's cap limits.
+    runOnce(request)
       .then(answer)
       .catch((err: unknown) => {
         answer(stopped(err));

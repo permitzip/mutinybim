@@ -285,3 +285,70 @@ different beam: its load placings, its solves and its checks.
   (CFS-PERF-04).
 - An unrelated edit still asks every set whether anything it reads changed: about 0.02 to 0.06 ms
   a set.
+
+## Comparing framing
+
+`scripts/perf/mutinybim/cfs-options.ts`, 2026-12-30, on the same machine. One wall with a door, one
+floor and one gable roof, over the trade's common sections of the depth each has now, at 12, 16
+and 24 in, and three ridge sizes for the roof. One process for each, middle of five samples in ms, but the first
+comparison is one sample. No time limit is tested.
+
+| | Wall | Floor | Roof |
+| --- | --- | --- | --- |
+| Pieces | 31 | 21 | 42 |
+| Combinations made, checked in full | 12, 1 | 12, 6 | 45, 7 |
+| First comparison | 32 | 148 | 326 |
+| The same again | 0.2 | 0.2 | 0.3 |
+| After an unrelated edit | 15 | 68 | 234 |
+| After its own load changes | 13 | 126 | 264 |
+| Reading the framing itself, before any comparison | 2.9 | 21 | 25 |
+| Reading it after all of them | 1.5 | 15 | 23 |
+| Heap before and after, MB | 351.8, 352.7 | 353.0, 356.4 | 353.2, 357.0 |
+
+- The same comparison is kept only while nothing in the model has changed. After any edit it runs
+  again, and is faster for the sections and beams already worked out.
+- A comparison runs only when a script asks or its schedule prints. Reading, editing and drawing
+  the framing doesn't run one.
+- With every choice up to half as heavy again checked too, the wall took 41 ms for 4 and the floor 185 ms for 10.
+
+What framing itself costs, 5,000 members, before this and after it in turn, two runs each, the
+middle of three samples in ms:
+
+| | Walls | Floors | Roofs |
+| --- | --- | --- | --- |
+| First read, before | 221, 201 | 1,338, 1,012 | 965, 1,015 |
+| First read, after | 169, 189 | 1,068, 1,244 | 905, 944 |
+| After an unrelated edit, before | 8, 14 | 9, 12 | 8, 9 |
+| After an unrelated edit, after | 12, 12 | 8, 14 | 9, 10 |
+
+Nothing here is outside the spread between runs.
+
+## Choosing a building's framing together
+
+`scripts/perf/mutinybim/cfs-building.ts`, 2026-12-30, on the same machine. Copies of one two-wall story with a
+floor and a gable roof on it, each story loaded a little differently. The walls, floors, roof and what
+carries them are searched, over three stud sizes and three joist sizes unless said. One process for each, the
+middle of three samples in ms. The first comparison is one sample, and so is everything for four stories.
+
+| | 1 story, no openings | 2 stories | 2 stories, 5 openings | 2 stories, 6 stud sizes | 4 stories |
+| --- | --- | --- | --- | --- | --- |
+| Pieces | 102 | 192 | 288 | 192 | 350 |
+| Combinations there could be | 9 | 4,374 | 4,374 | 69,984 | 114,791,256 |
+| Looked into, sets checked | 6, 8 | 30, 34 | 30, 34 | 54, 95 | 66, 191 |
+| Everything listed accounted for | Yes | Yes | Yes | Yes | Yes |
+| First comparison | 412 | 1,204 | 1,404 | 2,652 | 4,896 |
+| The same again | 0.1 | 0.1 | 0.1 | 0.1 | 0.3 |
+| After an unrelated edit | 21 | 48 | 51 | 36 | 83 |
+| After a load on one wall changes | 334 | 933 | 1,203 | 2,543 | 4,022 |
+| After the load on the top story changes | 301 | 1,069 | 1,172 | 2,389 | 3,954 |
+| Reading the framing and its path, with no comparison | 80 | 116 | 138 | 78 | 101 |
+| Heap before and after the first, MB | 370.5, 372.8 | 372.9, 384.7 | 373.6, 387.3 | 373.0, 402.4 | 375.4, 540.7 |
+| Process memory after the first, MB | 733 | 743 | 777 | 890 | 1,087 |
+
+- About 26 to 50 ms for each set checked. The number of combinations hardly matters, since most are never gone into.
+- An edit to anything that carries nothing and is on no path keeps the answer. Any other edit
+  compares again. Sections and beams already worked out are reused, which saves a tenth to a quarter.
+- Four stories keep about 165 MB while their path is in memory. Nothing taller was run. `most` limits it.
+- A comparison runs only when a script asks or its schedule prints, never while drawing.
+- Copies of one story favor what is kept. A real building varies more.
+- These are not the process's highest memory: they were read after each step.

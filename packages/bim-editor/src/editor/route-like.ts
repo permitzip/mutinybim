@@ -1,11 +1,12 @@
-import { defaultPipeSpec, elementsOfKind, resolveConnectors, slopeInPerFt, worldConnector, type BimElement, type PartInstance, type RunFitting, type RunPoint, type RunSegment, type RunSize } from '@permitzip/bim-kernel'
+import { defaultPipeSpec, elementsOfKind, partLabelOf, resolveConnectors, slopeInPerFt, unlessFormulaFails, worldConnector, type BimElement, type PartInstance, type RunFitting, type RunPoint, type RunSegment, type RunSize } from '@permitzip/bim-kernel'
 import { MM_PER_FT, MM_PER_IN } from './placement'
 import { isVerticalDirection, verticalStubElevationMm } from './plus-tee'
 import type { RouteChoices } from './RoutePanel'
 import { slopeChoiceOf } from './route-slope'
 
-const inches = (mm: number) => String(Math.round((mm / MM_PER_IN) * 1000) / 1000)
-const feet = (mm: number) => String(Math.round((mm / MM_PER_FT) * 10000) / 10000)
+// Seven places: three made a 400 mm duct 399.999 mm when it was copied.
+const inches = (mm: number) => String(Math.round((mm / MM_PER_IN) * 1e7) / 1e7)
+const feet = (mm: number) => String(Math.round((mm / MM_PER_FT) * 1e7) / 1e7)
 
 /** The size a piece carries: a straight piece's own, or an in-line fitting's first opening. */
 function sizeOf(el: RunSegment | RunFitting): RunSize | null {
@@ -43,6 +44,9 @@ function insulationOf(el: RunSegment | RunFitting): Pick<RouteChoices, 'insulati
   return { insulation: ins.kind, insulationIn: inches(ins.thicknessMm), linerSurface: ins.surface ?? 'faced' }
 }
 
+/** A connector whose place no formula can give has nowhere for a route to start. */
+export const noPlace = (part: string, label: string): string => `${part}'s ${label.toLowerCase()} can't be placed with its values as they are. Fix the part's values first.`
+
 /**
  * Route panel choices to start routing from a part's free duct/pipe connector
  * (such as a bottom-port expansion tank, floor drain, or vertical equipment
@@ -63,7 +67,8 @@ export function routeChoicesForPartConnector(
   if (!conn) return 'That connector is no longer on this part.'
   if (part.links?.[conn.id]) return 'That connector is already connected.'
   if (conn.domain !== 'pipe' && conn.domain !== 'duct') return `Routing from ${conn.domain} connectors isn't available here.`
-  const w = worldConnector(part, conn)
+  const w = unlessFormulaFails(() => worldConnector(part, conn))
+  if (!w) return noPlace(partLabelOf(elements, part), conn.label)
   const existingSystem = elementsOfKind(elements, 'mep_system').find((s) => s.domain === conn.domain && s.systemKind === conn.systemKind)
   const system = existingSystem ? existingSystem.id : `new:${conn.systemKind}`
   const existingPipeSeg =

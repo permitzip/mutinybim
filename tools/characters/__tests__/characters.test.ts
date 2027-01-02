@@ -10,10 +10,13 @@ import * as THREE from "three";
 import { readRiggedGltf } from "@permitzip/bim-geometry";
 import { readSkinFile, SKIN_FILE_LIMITS, writeSkinFile } from "@permitzip/bim-kernel";
 import { figureFileName, figureListSchema, PEOPLE } from "@permitzip/bim-library";
+import { LOW_POLY_LOOKS } from "../../../packages/bim-viewer-3d/src/walk-low-poly";
 import { inflateSync } from "node:zlib";
-import { readRecipe } from "../convert";
+import { armDepths } from "../clear";
+import { limbsOf, readRecipe } from "../convert";
 import { figureToGlb } from "../figure";
 import { handsOf } from "../hands";
+import { personMoves } from "../person";
 import { blank, covered, greenTurned, readTga, roughnessOf, shrunk, slopesAgree, writeJpeg, writePng } from "../pictures";
 
 const gray = (side: number, at: (x: number, y: number) => readonly [number, number, number]) => {
@@ -125,9 +128,29 @@ it("lists the people its recipe makes", () => {
   expect(() => readRecipe("{}")).toThrow(/can't be read/);
 });
 
+const kept = (id: string) => {
+  const digest = PEOPLE.figures.find((figure) => figure.id === id)?.digest ?? "";
+  const file = readSkinFile(digest, new Uint8Array(readFileSync(path.join(__dirname, "../../../packages/bim-library/figures", figureFileName(digest)))));
+  if (typeof file === "string") throw new Error(file);
+  return file;
+};
+
+it.each(PEOPLE.figures.map(({ id }) => id))("keeps the arms of %s out of what they wear, however long their stride", (id) => {
+  const { clear } = readRecipe(readFileSync(path.join(__dirname, "../rocketbox.json"), "utf8"));
+  if (!clear) throw new Error("the recipe names no arms");
+  const { Idle, Walk, Jog, Sprint } = armDepths(kept(id), limbsOf(clear));
+  expect(Math.max(Idle ?? 99, Walk ?? 99, Jog ?? 99, Sprint ?? 99)).toBeLessThan(6);
+});
+
+it("moves the low-poly workers as the man in the safety vest was recorded: run person.ts again when his file changes", () => {
+  expect(readFileSync(path.join(__dirname, "../../../packages/bim-viewer-3d/src/walk-person-moves.generated.ts"), "utf8")).toBe(personMoves(kept("people.vest-man")));
+});
+
 it("reads each person's hands and sleeves from their own pictures, as the list says them", async () => {
   const recipe = readRecipe(readFileSync(path.join(__dirname, "../rocketbox.json"), "utf8"));
-  for (const { id, digest, hands } of PEOPLE.figures) {
+  for (const { id, digest, hands, lowPoly } of PEOPLE.figures) {
+    expect([id, lowPoly]).toEqual([id, recipe.figures.find((figure) => figure.id === id)?.lowPoly]);
+    expect(Object.keys(LOW_POLY_LOOKS)).toContain(lowPoly);
     const file = readSkinFile(digest, new Uint8Array(readFileSync(path.join(__dirname, "../../../packages/bim-library/figures", figureFileName(digest)))));
     if (typeof file === "string") throw new Error(file);
     const gloves = recipe.figures.find((figure) => figure.id === id)?.gloves;

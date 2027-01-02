@@ -1,3 +1,4 @@
+import { FLOOR_WEIGHT_KEY, isOneWayFloor } from "./one-way-floor";
 import { isSteelJoist } from "./steel-joist";
 import { readFootingOutline } from "./footing-outline";
 import { beamVerticalDepthMm, beamSizeComponents, elementsOfKind, kindsWrittenSince, memberSectionOutline, paramValue } from "@permitzip/bim-kernel";
@@ -23,6 +24,8 @@ import { SECTION_DEFINITION_KEY } from "./sections-stated";
 /** Parameter keys the pack reads and writes. */
 export const STRUCT_KEYS = {
   section: "struct.section",
+  /** Describes an explicit outline without selecting a catalogue body or its mass. */
+  profileLabel: "struct.profile_label",
   /** The dimensions of a wide flange the catalogue lacks, beside its name (`sections-stated.ts`). */
   sectionDefinition: SECTION_DEFINITION_KEY,
   /** Instance-level explicit support references for the beam's two ends. */
@@ -227,7 +230,7 @@ function deckValues(elements: Elements, el: BimElement): Pick<FrameDeck, "selfWe
   const number = (key: string): number | null => { const v = elementTypeValue(elements, el, key); return typeof v === "number" && Number.isFinite(v) && v >= 0 ? v : null; };
   const source = elementTypeValue(elements, el, "struct.deck_capacity_source");
   return {
-    selfWeightPsf: number("struct.deck_self_weight"), superimposedDeadPsf: number("struct.deck_superimposed_dead"), allowablePsf: number("struct.deck_allowable_load"),
+    selfWeightPsf: number(FLOOR_WEIGHT_KEY), superimposedDeadPsf: number("struct.deck_superimposed_dead"), allowablePsf: number("struct.deck_allowable_load"),
     maxSpanMm: number("struct.deck_max_span"), capacitySource: typeof source === "string" && source.trim() ? source.trim() : null,
   };
 }
@@ -249,6 +252,19 @@ export function sectionNameOf(elements: Elements, el: BimElement): string | null
   // Classified steel and validated outlines retain their legacy steel section names.
   if (label && ((!memberSectionOutline(el) && el.classId !== "struct.beam_steel" && sectionById(label)) || (el.classId !== "struct.beam_precast" && precastSectionById(label)))) return null;
   return label;
+}
+
+/** Schedules and fabrication use the same name. A label on a custom outline is
+ * descriptive only. It cannot substitute a catalogue shape for the drawn one. */
+export function profileNameOf(elements: Elements, el: BimElement): string | null {
+  const section = sectionNameOf(elements, el);
+  return section ?? outlineLabelOf(el);
+}
+
+export function outlineLabelOf(el: BimElement): string | null {
+  if ((el.kind !== "beam" && el.kind !== "column") || !memberSectionOutline(el)) return null;
+  const label = el.values?.[STRUCT_KEYS.profileLabel];
+  return typeof label === "string" && label.trim() ? label.trim() : null;
 }
 
 /** Tags and schedules identify rolled steel by size and other beams by piece mark. */
@@ -503,7 +519,7 @@ function read(elements: Elements): Frame {
 
   for (const sl of elementsOfKind(elements, "slab")) {
     // Only a one-way deck (a span direction) is structure; other slabs are not read.
-    if (sl.placement?.kind !== "area" || sl.placement.spanDirectionDeg === undefined) continue;
+    if (!isOneWayFloor(sl)) continue;
     const at = placementOf(sl);
     const p = at?.p;
     if (!at || p?.kind !== "area" || p.spanDirectionDeg === undefined) {

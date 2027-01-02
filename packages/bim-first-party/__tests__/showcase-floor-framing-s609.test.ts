@@ -11,6 +11,7 @@ import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
 import { FLOOR_KEYS, floorFramingOf, floorFramingSheetSpec, floorSchedule, woodDesignRecords, woodDesignSheetSpec, woodDesignState } from "@permitzip/bim-pack-structural";
 import { createShowcaseDemoModel } from "../src/seed/showcase";
 import { FLOOR_FRAMING_GROUP, FLOOR_FRAMING_IDS, FLOOR_FRAMING_SHEET, S609_HEADER, S609_JOIST } from "../src/seed/showcase-floor-framing";
+import { checkAsBuilt, checkEdited, withoutSheetLabels } from "../testing/showcase";
 
 const model = createShowcaseDemoModel("showcase-s609");
 const ids = FLOOR_FRAMING_IDS;
@@ -25,7 +26,7 @@ const withEl = (m: ModelState, e: BimElement): ModelState => ({ ...m, elements: 
 const findings = (m: ModelState) => withModelStatePacks(m, () => {
   const engine = new LintEngine();
   engine.build(m, []);
-  return engine.check({ config: DEFAULT_LINT_CONFIG }).filter((f) => f.elementIds.includes(ids.framing));
+  return (m === model ? checkAsBuilt(engine, { config: DEFAULT_LINT_CONFIG }) : checkEdited(engine, { config: DEFAULT_LINT_CONFIG }, FLOOR_FRAMING_SHEET)).filter((f) => f.elementIds.includes(ids.framing));
 });
 
 describe("Showcase S-609: wood floor framing", () => {
@@ -139,7 +140,7 @@ describe("Showcase S-609: wood floor framing", () => {
     const found = withModelStatePacks(model, () => {
       const engine = new LintEngine();
       engine.build(model, []);
-      return engine.check({ config: DEFAULT_LINT_CONFIG }).filter((f) => f.rule === "wall-top-structure-gap" && f.elementIds.some((id) => (ids.walls as readonly string[]).includes(id)));
+      return engine.check({ config: withoutSheetLabels(DEFAULT_LINT_CONFIG) }).filter((f) => f.rule === "wall-top-structure-gap" && f.elementIds.some((id) => (ids.walls as readonly string[]).includes(id)));
     });
     expect(found).toEqual([]);
     const joist = read(model)?.members.find((m) => m.key === S609_JOIST);

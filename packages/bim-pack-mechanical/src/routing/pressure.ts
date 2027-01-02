@@ -24,6 +24,7 @@ import {
   transitionShape,
   unit3,
   unitSystemOf,
+  unlessFormulaFails,
   widthAxisFor,
   LINER_ROUGHNESS_MM,
   ductAirway,
@@ -545,23 +546,35 @@ function computeReport(elements: Elements, system: MepSystem, anchor: ElementId 
     const entry = partPressureEntry(elements, part);
     const type = livePartType(elements, part);
     const connector = type ? resolveConnectors(type.definition, part.values).find((c) => c.id === connectorId) : undefined;
-    const size: RunSize | null =
-      connector?.shape === "round" && connector.diameter ? { shape: "round", diameter: connector.diameter } : connector?.shape === "rect" && connector.width && connector.height ? { shape: "rect", width: connector.width, height: connector.height } : null;
+    const sizeOf = (): RunSize | undefined => {
+      if (connector?.shape === "round" && connector.diameter) return { shape: "round", diameter: connector.diameter };
+      if (connector?.shape === "rect" && connector.width && connector.height) return { shape: "rect", width: connector.width, height: connector.height };
+      return undefined;
+    };
+    /** Undefined with no duct size; null when the size's formula has no answer. */
+    const size = unlessFormulaFails(sizeOf);
     const at = size ? flowing(cfm, size, air) : { velocityMps: 0, velocityFpm: 0, vpPa: 0 };
     const name = partLabelOf(elements, part);
+    const unsized = size === null ? `${name}'s ${connector?.label ?? connectorId} connector size can't be worked out from its values` : null;
     if (!entry) {
+      if (unsized) warnings.push(unsized);
       withoutDrop.set(part.id, name);
       return null;
     }
     const base = { kind: "part" as const, elementId: part.id, label: partPressureLabel(elements, part), position, connectorId, flowCfm: round(cfm), ...roundFlowing(at), source: entry.source };
     if (entry.dropInWc !== undefined) {
       // Fixed geometry in turbulent flow: the drop goes with the square of the airflow. No air, no loss.
+      if (unsized) warnings.push(`${unsized}, so its air velocity isn't known and reads 0. Its entered pressure drop is counted`);
       const ratio = cfm <= 0 ? 0 : entry.ratedFlowCfm !== undefined ? cfm / entry.ratedFlowCfm : 1;
       return { ...base, basis: "rated_drop", ratedDropInWc: entry.dropInWc, ...(entry.ratedFlowCfm !== undefined ? { ratedFlowCfm: entry.ratedFlowCfm } : {}), lossPa: round(entry.dropInWc * PA_PER_IN_WC * ratio * ratio, 4) };
     }
     const c = entry.lossCoefficient ?? 0;
     if (!size) {
-      warnings.push(`${name} has a loss coefficient but its ${connector?.label ?? connectorId} connector has no duct size to take a velocity from; enter its pressure drop instead. Its loss is left out`);
+      warnings.push(
+        unsized
+          ? `${unsized}, so its loss coefficient has no velocity to act on. Its loss is left out; fix its values or enter its pressure drop instead`
+          : `${name} has a loss coefficient but its ${connector?.label ?? connectorId} connector has no duct size to take a velocity from; enter its pressure drop instead. Its loss is left out`,
+      );
       return null;
     }
     return { ...base, basis: "loss_coefficient", c, lossPa: round(c * at.vpPa, 4) };

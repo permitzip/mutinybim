@@ -63,15 +63,15 @@ export default defineScript({
 
 ## markups.addPdf
 
-Pin an internal, non-blocking review question to live elements and an exact PDF page region on this branch. Supply the project file id as assetRef (no URLs), content digest, one-based page and normalized left, top, right, bottom fractions from the top left. Choose highlight, rect or arrow (top left to bottom right). Returns the question id. Does not upload, open or verify bytes. Read question and the target elements.
+Pin an internal, non-blocking review question to live elements and an exact PDF page region on this branch. Supply the project file id as assetRef (no URLs), content digest, one-based page and normalized left, top, right, bottom fractions from the top left. Choose highlight, rect, cloud, arrow or leader. An arrow takes points [tail, tip], or runs from top left to bottom right of its region without them. A leader (MLeader) needs points [text end, arrowhead, ...more arrowheads] and prints the note as its text. Points replace the region. Returns the question id. Does not upload, open or verify bytes. Read question and the target elements.
 
 ```ts
 addPdf(ctx: ScriptContext, spec: PdfMarkupSpec): string
 ```
 
-Topics: PDF markup, mark up a PDF, mark a cut sheet, PDF redline, cutsheet markup
+Topics: PDF markup, mark up a PDF, mark a cut sheet, PDF redline, cutsheet markup, PDF leader, mleader on a PDF, revision cloud on a PDF
 
-Search phrases: PDF markup, mark up a PDF, mark a cut sheet, PDF redline, cutsheet markup
+Search phrases: PDF markup, mark up a PDF, mark a cut sheet, PDF redline, cutsheet markup, PDF leader, mleader on a PDF, revision cloud on a PDF, arrow on a PDF, comment on a cut sheet, leader on an uploaded drawing
 
 <details><summary>Example script</summary>
 
@@ -79,7 +79,7 @@ Search phrases: PDF markup, mark up a PDF, mark a cut sheet, PDF redline, cutshe
 // SPDX-License-Identifier: Apache-2.0
 // Run npm run example -- pdf-markup. The original is fixtures/g19-synthetic-drawing.pdf.
 // Page 2 is 200 by 200 points. The text "Clearance 950 mm" occupies x 28–147, y 42–55
-// from the top left. The box below leaves a small margin. No file is opened or shared.
+// from the top left. The cloud below leaves a small margin. No file is opened or shared.
 import { building, defineScript, markups, units } from "@permitzip/bim-script";
 
 export default defineScript({
@@ -102,7 +102,13 @@ export default defineScript({
         evidence: { assetRef, digest, reading: "direct", locator: { kind: "pdf_page", page: 2,
           region: { left: 0.12, top: 0.18, right: 0.76, bottom: 0.30 } } },
       });
-      markups.updatePdf(ctx, id, { style: "rect", note: "Does the open leaf leave 950 mm clear?" });
+      markups.updatePdf(ctx, id, { style: "cloud", note: "Does the open leaf leave 950 mm clear?" });
+      // A leader prints its note beside the page's own words. Points run from the text end to each arrowhead.
+      markups.addPdf(ctx, {
+        elementIds: [door], style: "leader", note: "Confirm with the door schedule.",
+        evidence: { assetRef, digest, reading: "direct", locator: { kind: "pdf_page", page: 2 } },
+        points: [{ x: 0.4, y: 0.55 }, { x: 0.3, y: 0.29 }],
+      });
     }
     ctx.report("PDF review on this branch", markups.listPdf(ctx, filter));
     // To remove a mark after reviewing it: markups.removePdf(ctx, row.id, row.version).
@@ -130,7 +136,7 @@ Search phrases: list PDF markups, find cutsheet annotations, PDF markups by elem
 // SPDX-License-Identifier: Apache-2.0
 // Run npm run example -- pdf-markup. The original is fixtures/g19-synthetic-drawing.pdf.
 // Page 2 is 200 by 200 points. The text "Clearance 950 mm" occupies x 28–147, y 42–55
-// from the top left. The box below leaves a small margin. No file is opened or shared.
+// from the top left. The cloud below leaves a small margin. No file is opened or shared.
 import { building, defineScript, markups, units } from "@permitzip/bim-script";
 
 export default defineScript({
@@ -153,7 +159,13 @@ export default defineScript({
         evidence: { assetRef, digest, reading: "direct", locator: { kind: "pdf_page", page: 2,
           region: { left: 0.12, top: 0.18, right: 0.76, bottom: 0.30 } } },
       });
-      markups.updatePdf(ctx, id, { style: "rect", note: "Does the open leaf leave 950 mm clear?" });
+      markups.updatePdf(ctx, id, { style: "cloud", note: "Does the open leaf leave 950 mm clear?" });
+      // A leader prints its note beside the page's own words. Points run from the text end to each arrowhead.
+      markups.addPdf(ctx, {
+        elementIds: [door], style: "leader", note: "Confirm with the door schedule.",
+        evidence: { assetRef, digest, reading: "direct", locator: { kind: "pdf_page", page: 2 } },
+        points: [{ x: 0.4, y: 0.55 }, { x: 0.3, y: 0.29 }],
+      });
     }
     ctx.report("PDF review on this branch", markups.listPdf(ctx, filter));
     // To remove a mark after reviewing it: markups.removePdf(ctx, row.id, row.version).
@@ -165,7 +177,7 @@ export default defineScript({
 
 ## markups.updatePdf
 
-Revise the note, style, linked elements or complete evidence anchor of a PDF review mark. Use listPdf to pass its latest version for stale edit protection. Replacing the region requires the whole evidence anchor. Keeps the question id and discussion.
+Revise the note, style, linked elements or complete evidence anchor of a PDF review mark. Use listPdf to pass its latest version for stale edit protection. Replacing the region requires the whole evidence anchor, and carries an arrow or leader with it. Pass points to redraw one. Keeps the question id and discussion.
 
 ```ts
 updatePdf(ctx: ScriptContext, id: string, changes: Partial<PdfMarkupSpec>, expectedVersion?: number): void
@@ -181,7 +193,7 @@ Search phrases: move PDF markup, update PDF markup, revise cutsheet note
 // SPDX-License-Identifier: Apache-2.0
 // Run npm run example -- pdf-markup. The original is fixtures/g19-synthetic-drawing.pdf.
 // Page 2 is 200 by 200 points. The text "Clearance 950 mm" occupies x 28–147, y 42–55
-// from the top left. The box below leaves a small margin. No file is opened or shared.
+// from the top left. The cloud below leaves a small margin. No file is opened or shared.
 import { building, defineScript, markups, units } from "@permitzip/bim-script";
 
 export default defineScript({
@@ -204,7 +216,13 @@ export default defineScript({
         evidence: { assetRef, digest, reading: "direct", locator: { kind: "pdf_page", page: 2,
           region: { left: 0.12, top: 0.18, right: 0.76, bottom: 0.30 } } },
       });
-      markups.updatePdf(ctx, id, { style: "rect", note: "Does the open leaf leave 950 mm clear?" });
+      markups.updatePdf(ctx, id, { style: "cloud", note: "Does the open leaf leave 950 mm clear?" });
+      // A leader prints its note beside the page's own words. Points run from the text end to each arrowhead.
+      markups.addPdf(ctx, {
+        elementIds: [door], style: "leader", note: "Confirm with the door schedule.",
+        evidence: { assetRef, digest, reading: "direct", locator: { kind: "pdf_page", page: 2 } },
+        points: [{ x: 0.4, y: 0.55 }, { x: 0.3, y: 0.29 }],
+      });
     }
     ctx.report("PDF review on this branch", markups.listPdf(ctx, filter));
     // To remove a mark after reviewing it: markups.removePdf(ctx, row.id, row.version).
@@ -232,7 +250,7 @@ Search phrases: remove PDF markup, delete PDF redline
 // SPDX-License-Identifier: Apache-2.0
 // Run npm run example -- pdf-markup. The original is fixtures/g19-synthetic-drawing.pdf.
 // Page 2 is 200 by 200 points. The text "Clearance 950 mm" occupies x 28–147, y 42–55
-// from the top left. The box below leaves a small margin. No file is opened or shared.
+// from the top left. The cloud below leaves a small margin. No file is opened or shared.
 import { building, defineScript, markups, units } from "@permitzip/bim-script";
 
 export default defineScript({
@@ -255,7 +273,13 @@ export default defineScript({
         evidence: { assetRef, digest, reading: "direct", locator: { kind: "pdf_page", page: 2,
           region: { left: 0.12, top: 0.18, right: 0.76, bottom: 0.30 } } },
       });
-      markups.updatePdf(ctx, id, { style: "rect", note: "Does the open leaf leave 950 mm clear?" });
+      markups.updatePdf(ctx, id, { style: "cloud", note: "Does the open leaf leave 950 mm clear?" });
+      // A leader prints its note beside the page's own words. Points run from the text end to each arrowhead.
+      markups.addPdf(ctx, {
+        elementIds: [door], style: "leader", note: "Confirm with the door schedule.",
+        evidence: { assetRef, digest, reading: "direct", locator: { kind: "pdf_page", page: 2 } },
+        points: [{ x: 0.4, y: 0.55 }, { x: 0.3, y: 0.29 }],
+      });
     }
     ctx.report("PDF review on this branch", markups.listPdf(ctx, filter));
     // To remove a mark after reviewing it: markups.removePdf(ctx, row.id, row.version).

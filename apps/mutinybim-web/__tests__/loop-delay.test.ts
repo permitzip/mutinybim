@@ -2,6 +2,7 @@
 import { constants } from "node:perf_hooks";
 import { onTimedWork, timedSteps, timedWork } from "@permitzip/bim-kernel";
 import { messagesNamed, startRequest, startToolCall, watchLoopDelay } from "../src/loop-delay";
+import { WebLatency } from "../src/web-latency";
 
 type Seen = (list: { getEntries(): readonly object[] }) => void;
 let seen: Seen = () => {};
@@ -207,4 +208,55 @@ it("keeps each piece's own time right when the listener changes inside one", () 
   onTimedWork(() => {})();
   // The outer piece ran under two listeners, so neither hears a time that would be wrong.
   expect({ first, second }).toEqual({ first: ["before 10"], second: ["after 30", "in it 5", "next 40"] });
+});
+
+it("counts each finished request once and never prints paths, payloads or unrecognized operations", async () => {
+  const log = jest.spyOn(console, "log").mockImplementation(() => {});
+  const end = startRequest({ method: "GET", url: "/m/private-123?key=secret" });
+  const tool = startToolCall({ method: "tools/call", params: { name: "bim_run_script", arguments: { value: "secret" } } });
+  clock += 25;
+  end();
+  end();
+  tool();
+  startRequest({ method: "GET", url: "/unexpected/private-123" })();
+  await handledBy(Promise.resolve()).receive('{"type":"hello","modelId":"private-123"}');
+  expect(log).not.toHaveBeenCalled();
+  tick(60_000);
+  expect(log).toHaveBeenCalledTimes(3);
+  const output = JSON.stringify(log.mock.calls);
+  expect(output).not.toMatch(/secret|private-123|unexpected|other/);
+  expect(output).toContain("tool bim_run_script");
+  expect(output).toContain("model message hello");
+  expect(log.mock.calls[0]?.[0]).toBe("[mutinybim-web] latency");
+  expect(JSON.parse(String(log.mock.calls[0]?.[1]))).toMatchObject({
+    operation: "GET /m", elapsedMs: 60_025, maxMs: 25,
+    counts: [0, 1, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0],
+  });
+  tick(60_000);
+  expect(log).toHaveBeenCalledTimes(3);
+  startRequest({ method: "GET", url: "/healthz" })();
+  stop();
+  stop();
+  expect(log).toHaveBeenCalledTimes(4);
+});
+
+it("bounds the histogram and rejects unknown build labels and invalid durations", () => {
+  const log = jest.spyOn(console, "log").mockImplementation(() => {});
+  const metrics = new WebLatency(0, "private-label");
+  for (let i = 0; i < 10_000; i++) metrics.record("socket upgrade", i % 2 ? 10 : 30_001);
+  for (const value of [-1, NaN, Infinity]) metrics.record("socket upgrade", value);
+  metrics.record("private-name", 12);
+  metrics.flush(59_999);
+  expect(log).not.toHaveBeenCalled();
+  metrics.flush(60_000);
+  expect(log).toHaveBeenCalledTimes(1);
+  expect(JSON.parse(String(log.mock.calls[0]?.[1]))).toEqual({
+    operation: "socket upgrade", elapsedMs: 60_000, maxMs: 30_001, build: null,
+    boundsMs: [10, 25, 50, 100, 250, 500, 1000, 2000, 4000, 8000, 15000, 30000],
+    counts: [5000, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 0, 5000],
+  });
+  const tagged = new WebLatency(0, "a".repeat(40));
+  tagged.record("model file read", 12.1);
+  tagged.flush(100, true);
+  expect(JSON.parse(String(log.mock.calls[1]?.[1]))).toMatchObject({ build: "a".repeat(40), maxMs: 13 });
 });

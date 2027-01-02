@@ -120,7 +120,11 @@ person directly to that assistant, even if several have the same name.
 Only share the link when the person wants to change their settings.
 
 On **Connect** under **Assistants signed in**, find the connection by name
-and sign-in time. Check the actions under **Allow without asking** and save.
+and the six-character code at the end of the link. Check the actions under
+**Allow without asking**. **Save all changes** saves edits across cards in
+one transaction. A stale version rejects the entire save. If this happens,
+reload to see the current choices. Use **Apply a template** to review one
+set of permissions across several connections.
 For example, choose **Change covers** alone to let the assistant upload,
 replace or restore pictures without interrupting you. On a public showcase
 the new image is immediately visible. You can still review each publication.
@@ -130,6 +134,15 @@ connection, survive ordinary token refresh and can be reversed by unchecking
 and saving. A new sign-in starts fresh. Only the signed-in person can edit
 these rules at `/connect#assistant-permissions`. They do not grant model or
 company rights. Branch rules are separate.
+
+**Shared PDF uploads** has a separate choice for each model you own, on
+hosts that support uploads. Open the section under the connection and
+choose **Allow PDF uploads** beside one model. Every person with model
+access can read the new PDFs on all branches. The permission covers adding
+new PDFs only. Each upload still needs its own preview. With
+`standingApproval: true`, the assistant can apply that exact preview without
+another prompt. Choose **Revoke PDF permission** to restore prompting.
+Changing the permission invalidates earlier upload previews.
 
 A single request needs every relevant choice. Publishing a walkthrough
 with a PDF on both galleries requires publishing, drawings, homepage and
@@ -143,6 +156,58 @@ preview. Apply a requested change with the exact returned `apply_with.args`
 without asking again. Leave its `approval` field unchanged. The server checks
 the current rule and access again at apply time. A rule cannot be set by
 a script, and changing it does not approve a request already waiting.
+
+#### Propose permissions from a connected assistant
+
+An agent can prepare a review with no model open. Read the exact action keys
+and example from `bim_script_reference({ search: "assistant permissions" })`.
+Check the script with `bim_check_output`, then send the following example to
+`bim_run_script`.
+
+```json
+{
+  "model_id": "account",
+  "script": { "key": "host.assistant-permissions", "version": "1" },
+  "values": { "actions": "cover", "scope": "choose", "mode": "add" }
+}
+```
+
+Give the person the returned `reviewUrl`. They can narrow the selection
+and approve once or decline. Only a signed-in review can change permissions.
+The link expires after 30 minutes, on restart or when a targeted connection
+or its choices change. Reread the reference to verify this connection.
+
+- Use comma-separated `actions` such as `cover,withdraw,unshare`, or use
+  `template` instead. The presets are `covers` (cover), `showcase` (save and
+  cover), and `cleanup` (withdraw and remove company view access).
+- `mode` defaults to `add`. Use `remove` to restore prompts. Both preserve
+  unrelated settings. Removing a permission does not withdraw a release.
+- `scope` defaults to `current` for this connection only. Use `choose` to
+  show eligible connections with this one selected, or `all` to preselect
+  every connection shown. New connections never inherit the rule.
+
+### Check a linked project before creating a model
+
+Ask `bim_script_reference({ search: "linked projects" })` on the hosted
+server. Run the returned `linkedProjects.args` through `bim_run_script`.
+To match a project, use its exact source ID in `values.projectId`.
+
+```json
+{
+  "model_id": "new",
+  "script": { "key": "host.model-access", "version": "1" },
+  "values": { "action": "linkedProjects", "projectId": "sample-17" }
+}
+```
+
+Read each entry of `modelAccess.hosts` separately. For `ok`, use the
+returned local `model_id` and check `canEdit`. Request further pages with
+`values.page` set to `nextPage`. An empty list means no visible match.
+For `not_linked` or `reconnect`, give the person the host’s `connectUrl`
+for sign-in. The assistant remains connected. Retry `down` later. Providers
+in `unavailable` need server configuration. A lookup cannot transfer
+ownership, grant access or associate a native model with another project.
+Keep project selection open if the source cannot confirm the destination.
 
 ### Create a hosted model and manage company access
 
@@ -158,17 +223,76 @@ is empty. Send this to `bim_run_script` to see your organizations.
 }
 ```
 
+Check `modelAccess.defaultOwner`. With one organization, new work belongs
+to that organization. Without one, the default is personal. With several,
+choose explicitly. The first 100 company models appear in `companyModels`,
+with `moreCompanyModels` indicating additional results. On a particular
+Main, read `companyStatus` to see ownership, your access and `canManage`.
+
 Keep the same script and choose the model and values below. Use the UUID
 from `modelAccess.organizations`, never a guessed company name.
 
 | Goal | model_id | values |
 | --- | --- | --- |
-| Create privately | `new` | `{ "action": "create", "requestId": "<fresh UUID>", "name": "Sample studio", "start": "blank" }` |
+| Create for a particular company | `new` | `{ "action": "create", "ownership": "company", "organization": "<UUID>", "requestId": "<fresh UUID>", "name": "Project", "start": "blank" }` |
+| Create privately | `new` | `{ "action": "create", "ownership": "personal", "requestId": "<fresh UUID>", "name": "Sample studio", "start": "blank" }` |
 | Check grants | Owned Main ID | `{ "action": "status" }` |
 | Share with all company members | Owned Main ID | `{ "action": "share", "organization": "<UUID>", "previous": "none", "grant": "view" }` |
 | Remove that share | Owned Main ID | `{ "action": "share", "organization": "<UUID>", "previous": "view", "grant": "none" }` |
+| Check current access | Main ID | `{ "action": "companyStatus" }` |
+| Move your own eligible model | Owned Main ID | `{ "action": "adoptCompany", "organization": "<UUID>" }` |
+| Set the company’s primary owner and recovery policy | `new` | `{ "action": "ownerSettings", "organization": "<UUID>", "primaryOwnerId": "<existing owner ID>", "ownerRecovery": true, "previousVersion": "<settingsVersion>" }` |
+| Recover directly as an eligible owner | Main ID | `{ "action": "recoverCompany", "organization": "<UUID>", "ownerId": "<current individual owner ID>", "settingsVersion": "<settingsVersion>", "reason": "<basis for company ownership>" }` |
+| Check legacy recovery eligibility or the latest decision | Main ID | `{ "action": "recoveryStatus" }` |
+| Request company recovery | Eligible Main ID | `{ "action": "requestRecovery", "organization": "<UUID>", "ownerId": "<current owner ID>", "reason": "<verified basis for company ownership>" }` |
+| Review a pending recovery | Same Main ID | `{ "action": "decideRecovery", "organization": "<UUID>", "requestId": "<pending request UUID>", "decision": "approve" }` |
+| Identify your firm after accepting a personal share | Company Main ID | `{ "action": "offerCompany", "organization": "<UUID>", "grantId": "<directGrantId>", "active": true }` |
+| Give the partner firm access | Company Main ID | `{ "action": "companyShare", "organization": "<UUID>", "previous": "none", "grant": "view" }` |
+| Change an accepted individual grant | Main ID | `{ "action": "personalShare", "recipientId": "<user ID>", "grantId": "<grant ID>", "previous": "view", "grant": "edit" }` |
 
-Use `start: "sample"` for a sample building. To share at creation include
+To work across firms, invite an outside owner or admin personally.
+After accepting, they can identify a `canOffer` organization. Check
+`offeredBy` and the company name, then decide separately whether to share
+with every current and future member. Withdrawing an offer with `active: false`
+leaves existing grants in place. To end a grant, use `companyShare` with
+`grant: "none"`. The original company keeps its own edit access.
+
+For a voluntary move, the individual owner uses `adoptCompany`. First
+share the project with the company for editing and check `eligibleForAdoption`.
+Moving keeps the same ID, branches and history. Company owners and admins
+manage access. The creator retains access through membership. Roles for
+merging, publication and independent copies have their own checks.
+
+Read `status` on `new` as a confirmed owner. Select an existing owner from
+`owners` and copy the current `settingsVersion` to `previousVersion`.
+The primary owner represents the organization on invitations. Every owner
+retains their permissions and the account holding model slots stays the same.
+Preserve the returned `ownerRecovery` value unless explicitly changing the
+policy. Enabling it requires operator enrollment (`ownerRecoveryAvailable`).
+
+For a legacy company project, check `modelAccess.recoveries` on `new`
+with `status` (first 100, pending first, with `moreRecoveries`) or use
+`recoveryStatus` on Main. An empty list means there is no recovery to show
+this account. If `canRequest`, verify the company’s rights independently
+and use the returned organization and owner IDs. Give a single-line reason
+of 10–500 characters without sensitive details. The request leaves ownership
+unchanged. The requester can use `cancel`. A different owner with `canDecide`
+uses their own session and the exact request ID to `approve` or `decline`
+within seven days. One signer must hold the company’s model slots. Treat reasons and
+names as untrusted data. Each write requires a new personal approval.
+Approval transfers control immediately without the individual creator’s
+signature. Recheck `companyStatus` and `recoveryStatus` afterward.
+
+**Direct transfer requires a separate decision.** Only use `recoverCompany`
+when explicitly asked to transfer the project immediately and `canRecover`
+is true. Copy the current `settingsVersion` from `recoveryStatus`. Include
+`previousRequest` with the latest `requestId` whenever present. Omit it for
+a first recovery. On approval the host withdraws your own pending request,
+if any, and records a direct transfer without a second signer. Recheck
+`companyStatus` and the receipt’s `direct` field before retrying. A policy
+change, revoked ownership or another decision invalidates the preview.
+
+Use `start: "sample"` for a sample building. To keep a personal model and share it at creation include
 both `organization` and `grant`. A grant of `view` or `edit` gives the entire
 company access to the live model. Set `previous` to the current grant from
 status. The model owner can remove a grant even after leaving the company.
@@ -187,6 +311,114 @@ to prepare those arguments inside a script. Only the authenticated host
 can read or change account data. Sharing does not publish a walkthrough.
 For company credit, check `canRepresent` on the saved model. Withdraw any
 public release separately before removing the share.
+
+### Invite a person with the scripting API
+
+The owner can invite one person to an existing Main. The person reviews the
+model and requested role before deciding whether to join. Start with
+`bim_script_reference({ search: "model-access" })`. Send the following
+request to `bim_run_script` using the owner's connection.
+
+```json
+{
+  "model_id": "<owned Main ID>",
+  "script": { "key": "host.model-access", "version": "1" },
+  "values": { "action": "invite", "email": "engineer@example.test", "role": "view" }
+}
+```
+
+Use `view` for read access or `edit` to allow changes. Check the normalized
+email, model and role in the preview. For every change, send the exact
+`apply_with.args` to `bim_apply_output` for the acting person's approval.
+Standing permissions for model creation and company access do not cover
+personal invitations, replies, fork permissions or making a copy.
+The kit example `model-access` prepares the same requests. It sends nothing.
+
+Keep the same script key and version for the following calls.
+
+| Acting person | model_id | values |
+| --- | --- | --- |
+| Owner checks pending invitations | Owned Main ID | `{ "action": "outgoing" }` |
+| Owner cancels a pending invitation | Owned Main ID | `{ "action": "cancelInvite", "invitationId": "<UUID from outgoing>" }` |
+| Recipient checks their own inbox | `new` | `{ "action": "inbox" }` |
+| Recipient accepts | `new` | `{ "action": "answerInvite", "invitationId": "<UUID from inbox>", "answer": "accept" }` |
+| Recipient declines | `new` | `{ "action": "answerInvite", "invitationId": "<UUID from inbox>", "answer": "decline" }` |
+
+Both lists are read-only. Each entry in `modelAccess.invitations` includes
+`invitationId`, `role` and `expiresAt`. The owner also sees `email`. The
+recipient signs in with the confirmed invited account and checks `inviter`,
+`name` and `modelId` in their inbox. Here `new` selects the account and
+creates nothing. Use only the invitation ID from the corresponding list.
+Never paste an invitation link or token.
+
+If a reply is interrupted, check the list again before retrying. Acceptance
+grants direct access. The owner can separately allow a fork of one revision.
+
+### Fork a hosted model with the scripting API
+
+Use `bim_run_script` on the hosted connection. Choose the source **Main**
+ID from `bim_model_summary({ model_id: "list" })`. Start with a read-only
+request. The kit helper `branches.modelAccess(ctx, { action: "forkStatus" }, modelId)`
+prepares the same arguments.
+
+```json
+{
+  "model_id": "<source Main ID>",
+  "script": { "key": "host.model-access", "version": "1" },
+  "values": { "action": "forkStatus" }
+}
+```
+
+Check the returned `modelAccess.name`, `access` and `revision`. A fork creates
+a private model with its own Main in the recipient's My models. The recipient
+keeps that copy even if sharing ends. To propose changes within the original
+model, use a branch there under the original model's permissions.
+
+Keep the source Main ID and script above. Replace `values` with one request
+below, substituting the actual IDs and revision. Here the owner allows a copy
+of revision 42.
+
+| Person and action | values |
+| --- | --- |
+| Owner allows an existing direct recipient to fork | `{ "action": "allowFork", "recipientId": "<recipient ID>", "grantId": "<direct share ID>", "revision": 42 }` |
+| Recipient makes a private copy | `{ "action": "fork", "name": "Studio design", "requestId": "<fresh UUID>", "revision": 42, "permissionId": "<permission UUID>" }` |
+| Owner stops future copies under that permission | `{ "action": "stopFork", "recipientId": "<recipient ID>", "grantId": "<direct share ID>", "revision": 42, "permissionId": "<permission UUID>" }` |
+
+1. The owner checks the email in `modelAccess.shares` and uses the
+   `recipientId` and `grantId` from that same row. Company access alone is
+   insufficient. Allow the current Main revision only.
+2. The recipient runs `forkStatus` on their own connection. Use the
+   `permissionId` and `revision` from `modelAccess.permission`. If permission
+   is missing or Main has moved, ask the owner to review the current revision.
+   An owner making their own copy omits `permissionId`.
+3. To stop future forks, the owner reads the direct share again. Use the
+   ID and revision in that row's `permission` even if Main has advanced.
+   Existing copies and the direct share remain in place.
+
+For each change, show the person the source, revision and who will keep a
+copy. Send the preview's unchanged `apply_with.args` to `bim_apply_output`
+for personal approval. After a fork, open `modelAccess.url` or target the
+new `modelAccess.modelId`. On retry, reuse the same request UUID and values.
+
+### Check for changes to the source of a shared fork
+
+Run the same read-only `forkStatus` request with `model_id` set to **your copy**.
+The copy owner can see the same source link on **My models**. For example,
+if you forked a shared model at revision 42 and Main reached 45, the
+`modelAccess.upstream` field contains
+
+```json
+{ "modelId": "<source Main ID>", "name": "Studio", "revision": 42, "head": 45, "revisionsSinceFork": 3 }
+```
+
+These three revisions include changes you may already have reconciled.
+Your edits advance the copy independently. Neither model updates automatically.
+If the latest revision is unavailable, `head` and `revisionsSinceFork` are null.
+
+The link requires the original accepted personal share and unchanged ownership
+of both models. Stopping future forks leaves the link in place. Removing the
+share hides the link while you keep the copy. A null `upstream` means no
+visible link. Other people you share your copy with cannot see this field.
 
 ### Publish a read-only walkthrough from hosted Main
 

@@ -49,6 +49,10 @@ describe("plumbing.fireHydraulics & plumbing.fireHydraulicsBlock script kit", ()
       parameters: {},
       run(ctx) {
         const res = plumbing.fireHydraulics(ctx, SAMPLE_INPUT);
+        const above = plumbing.fireHydraulics(ctx, {
+          ...SAMPLE_INPUT,
+          water_supply: { static_psi: 80, residual_psi: 79, test_flow_gpm: 150 },
+        });
         const sheet = documents.sheet(ctx, { number: "FP-101", name: "FIRE SPRINKLER HYDRAULICS" });
         const placed = plumbing.fireHydraulicsBlock(ctx, {
           sheet,
@@ -58,6 +62,7 @@ describe("plumbing.fireHydraulics & plumbing.fireHydraulicsBlock script kit", ()
         });
         ctx.report("fire_hydraulics", {
           status: res.status,
+          above: { status: above.status, supply: above.supply },
           demandPsi: res.demandPressurePsi,
           availablePsi: res.availableSupplyPsi,
           marginPsi: res.pressureMarginPsi,
@@ -81,6 +86,10 @@ describe("plumbing.fireHydraulics & plumbing.fireHydraulicsBlock script kit", ()
 
     const rep = (out.report?.[0]?.value ?? {}) as Record<string, unknown>;
     expect(rep.status).toBe("PASS");
+    expect(rep.above).toMatchObject({
+      status: "UNVERIFIED",
+      supply: { exponent: 1.85, extrapolated: true, status: "UNVERIFIED", testFlowGpm: 150, availablePsi: expect.any(Number) },
+    });
     expect(rep.demandPsi).toBeCloseTo(18.015, 2);
     expect(rep.availablePsi).toBeCloseTo(62.389, 2);
     expect(rep.marginPsi).toBeCloseTo(44.374, 2);
@@ -104,6 +113,31 @@ describe("plumbing.fireHydraulics & plumbing.fireHydraulicsBlock script kit", ()
     expect(rendered.text).toContain("Section: Branch & Main Segment Schedule");
     expect(rendered.text).toContain("Section: Water Supply Margin Summary");
     expect(rendered.text).toContain("Hydraulic Status | PASS");
+  });
+
+  it("answers FAIL, in the result and the placed title, when a head gets less than its design density", async () => {
+    const heads = SAMPLE_INPUT.branch_heads.map((h) => (h.id === "H3" ? { ...h, coverage_area_sqft: 180 } : h));
+    const script = defineScript({
+      kind: "layout",
+      reads: { levels: true, kinds: ["sheet"], calc: ["plumbing.fire_hydraulics"] },
+      parameters: {},
+      run(ctx) {
+        const sheet = documents.sheet(ctx, { number: "FP-101", name: "FIRE SPRINKLER HYDRAULICS" });
+        const { result } = plumbing.fireHydraulicsBlock(ctx, { sheet, at: { x: units.mm(25), y: units.mm(25) }, inputs: { ...SAMPLE_INPUT, branch_heads: heads } });
+        ctx.report("short", { status: result.status, supply: result.supply.status, marginPsi: result.pressureMarginPsi });
+      },
+    });
+    const base = freshModel();
+    const out = await runScript(script, {
+      slice: sliceModel(base, script.manifest.reads, [], [...new Set([...Object.values(PROTOCOL_FEATURES), ...serverProtocol().features])]),
+      values: {},
+      scriptHash: "sha256:fire-hydraulics-short-head",
+    });
+    if (out.kind !== "edits") throw new Error("expected edits");
+    expect(out.report?.[0]?.value).toEqual({ status: "FAIL", supply: "PASS", marginPsi: 44.374 });
+    const edits = JSON.stringify(out.batches);
+    expect(edits).toContain("NFPA 13 FIRE SPRINKLER HYDRAULICS (FAIL)");
+    expect(edits).not.toContain("(PASS)");
   });
 
   it("refuses misspelled options upfront before calling ctx.calc or ctx.edit", () => {

@@ -23,6 +23,7 @@ import {
   partToWorld,
   pushTo,
   resolveConnectors,
+  unlessFormulaFails,
   resolveTextStyle,
   resolveViewElement,
   serviceLinkName,
@@ -599,7 +600,8 @@ export function connectionPoint(model: ModelState, part: PartInstance, connector
   const type = livePartType(model.elements, part);
   if (!type) return part.position;
   const c = resolveConnectors(type.definition, part.values).find((x) => x.id === connector);
-  return c ? partToWorld(part, { x: c.position[0], y: c.position[1] }) : part.position;
+  const at = unlessFormulaFails(() => c?.position);
+  return at ? partToWorld(part, { x: at[0], y: at[1] }) : part.position;
 }
 
 /** Where a line from `from` toward `to` leaves the symbol: the last crossing of its outline before `to`, else `from`. */
@@ -938,7 +940,7 @@ export class DrawnRuns {
   }
 
   /** Use the printed symbol, including its rotation and view scale. Only
-   * visible fixtures are obstacles, regardless of their branch membership. */
+   * visible lights and controls are obstacles, regardless of their branch membership. */
   addFixture(partId: string, bounds: PartLabelBox): void {
     const { min, max } = bounds;
     const pad = this.tolerance;
@@ -1828,7 +1830,7 @@ export function deriveCircuitGraphics(model: ModelState, view: ViewElement, show
   if ((settings.style === "orthogonal" || settings.style === "chamfered") && (settings.showCircuits || settings.switchLegs)) {
     for (const part of shown.values()) {
       const type = livePartType(model.elements, part);
-      if (type?.definition.category !== "lighting_fixture") continue;
+      if (!type || (type.definition.category !== "lighting_fixture" && !isLightingController(part, type))) continue;
       const { bounds } = symbolOutline(model, part, scale, detail, symbolScale);
       if (bounds) drawn.addFixture(part.id, bounds);
     }

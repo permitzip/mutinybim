@@ -2,7 +2,8 @@
  * Automatic branch review submissions and updates (#4417).
  *
  * By default every `branches.proposeMerge` asks a person for confirmation,
- * even if unattended edits were enabled via `branches.setApprovals`. On Main
+ * including under `none`. The separate `none_including_merges` mode permits
+ * authorized explicit proposals and approvals into Main. On Main
  * a model manager can set an independent rule listing source branch names or
  * glob patterns (`*` and `?`) that may submit and update merge reviews
  * automatically.
@@ -16,7 +17,7 @@
  * Main all stay strictly enforced.
  *
  * Step "inspect" (the default) reports Main's rule. Step "set" configures
- * `patterns` (comma-separated, or blank to restore asking every time) on Main.
+ * `patterns` (comma-separated, or blank to clear patterns) on Main.
  *
  * Read-only start: npm run example -- branch-review-rules
  */
@@ -33,12 +34,14 @@ export default defineScript({
       default: "inspect",
       choices: [
         { value: "inspect", label: "Report the branch review submission rule" },
+        { value: "creation", label: "Allow creation and reconciliation by name (blank always asks)" },
+        { value: "inherit", label: "Follow branch work for creation and reconciliation" },
         { value: "set", label: "Set automatic review branch patterns (manager on Main)" },
       ],
     },
     patterns: {
       type: "text",
-      label: "Branch names or patterns (comma-separated; blank asks every time)",
+      label: "Branch names or patterns (comma-separated; blank clears patterns)",
       default: "agent/*, option-*",
     },
   },
@@ -47,25 +50,31 @@ export default defineScript({
       .split(",")
       .map((s) => s.trim())
       .filter((s) => s.length > 0);
+    if (step === "creation" || step === "inherit") {
+      branches.setReviewRules(ctx, { autoCreateBranches: step === "inherit" ? null : parsed });
+      ctx.label("Change approvals for branch creation and reconciliation");
+      return;
+    }
     if (step === "set") {
       branches.setReviewRules(ctx, { autoSubmitBranches: parsed });
       ctx.label(
         parsed.length > 0
           ? `Allow automatic review submissions for ${parsed.join(", ")}`
-          : "Require confirmation for every branch review submission",
+          : "Clear automatic review submission patterns",
       );
       return;
     }
     const rules = branches.reviewRules(ctx);
     ctx.report("Branch review submission rules", {
       autoSubmitBranches: rules.autoSubmitBranches,
+      autoCreateBranches: rules.autoCreateBranches ?? "Follow branch work",
       on: branches.current(ctx)?.name ?? "Main",
       scope: branches.current(ctx) ? "Branch snapshot only. Inspect Main for the current rule." : "Current model policy",
       independentOfUnattendedEdits: true,
       editApprovals: branches.approvals(ctx),
       meaning: rules.autoSubmitBranches.length > 0
         ? `Matching open development branches (${rules.autoSubmitBranches.join(", ")}) may submit and update reviews automatically. Approving or landing a merge still requires a separate decision.`
-        : "Every review submission asks for confirmation (default).",
+        : "No automatic submissions by branch name. Check the branch approval rule for explicit proposals into Main.",
     });
   },
 });

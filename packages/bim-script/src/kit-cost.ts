@@ -3,6 +3,8 @@ import { readRunInsulation, type RunInsulationSpec, type RunInsulationTakeoff } 
 import {
   auditPricingIntegrity,
   constructionCostSummary,
+  constructionEstimate,
+  type ConstructionEstimate,
   constructionAllowances,
   bidPackageLedger,
   bidPackageLedgerProblems,
@@ -61,6 +63,11 @@ import {
   repeatingAssemblyTakeoff,
   caseworkRuns,
   type CaseworkRuns,
+  billOfMaterials,
+  purchasePacks,
+  type PurchasePack,
+  type PurchasePacksSpec,
+  type PurchasePackTakeoff,
   layerPackageTakeoff,
   type LayerPackageTakeoff,
   type FinishAssemblyTakeoff,
@@ -206,6 +213,10 @@ export type {
   LayerSpace,
   LayerTakeoff,
   LayerTakeoffLine,
+  PurchasePack,
+  PurchasePackRow,
+  PurchasePacksSpec,
+  PurchasePackTakeoff,
   LayerPackages,
   LayerPackageTakeoff,
   LayerTakeoffOptions,
@@ -561,6 +572,8 @@ export interface LayerPackagesSpec {
   /** Only these elements. Left out: every wall, slab and roof. */
   readonly elementIds?: readonly string[];
 }
+const PACK_OPTIONS = knownOptionKeys<PurchasePacksSpec>({ products: true });
+const PACK_PRODUCT_OPTIONS = knownOptionKeys<PurchasePack>({ typeId: true, perPack: true, source: true, spares: true, onHand: true });
 const LAYER_PACKAGES_OPTIONS = knownOptionKeys<LayerPackagesSpec>({ products: true, elementIds: true });
 const LAYER_PRODUCT_OPTIONS = knownOptionKeys<LayerProductSpec>({ materialId: true, thickness: true, covers: true, waste: true });
 /** A tile laid in rows. Every size is yours. */
@@ -692,6 +705,10 @@ function checkElementIds(ids: readonly string[] | undefined, helper: string): vo
 export const cost = {
   /** Read-only construction discussion, grouped from the caller's priced takeoff. */
   constructionSummary: constructionCostSummary,
+  /** Private time and materials by 4D stage, with the same total as the discussion summary. */
+  constructionEstimate(ctx: ScriptContext, priced: PricedTakeoff): ConstructionEstimate {
+    return onWorking(ctx, "cost.constructionEstimate", (model) => constructionEstimate(model, priced));
+  },
   constructionAllowances,
   /** Apply a declared repeating pattern to one face, separately from model totals. */
   repeatingAssembly(ctx: ScriptContext, faceId: string, pattern: AssemblyPattern): AssemblyTakeoff {
@@ -898,6 +915,21 @@ export const cost = {
    */
   catalogMatch(ctx: ScriptContext, spec: CatalogMatchSpec): CatalogComponentReport {
     return readCatalogMatch(ctx, spec);
+  },
+  /** Whole packs of counted parts by type, from the new-work bill. Reads only. */
+  purchasePacks(ctx: ScriptContext, spec: PurchasePacksSpec): PurchasePackTakeoff {
+    const helper = "cost.purchasePacks";
+    if (spec) assertKnownOptions(spec, PACK_OPTIONS, helper);
+    if (Array.isArray(spec?.products as unknown)) {
+      for (const product of spec.products) if (product) assertKnownOptions(product, PACK_PRODUCT_OPTIONS, helper + ".products");
+    }
+    return onCompleteWorking(ctx, helper, (model) => {
+      try {
+        return purchasePacks(billOfMaterials(model.elements), spec);
+      } catch (error) {
+        throw new ScriptRunError(`${helper}: ${error instanceof Error ? error.message : String(error)}`);
+      }
+    });
   },
   /**
    * Whole boards, boxes or rolls for the material layers of walls, slabs and roofs: the net area of each layer, your

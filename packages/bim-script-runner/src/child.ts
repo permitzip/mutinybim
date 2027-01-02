@@ -11,17 +11,15 @@
  */
 import { scriptDefaultExport } from "@permitzip/bim-library";
 import * as kit from "@permitzip/bim-script";
-// The IFC and CAD writers register on the kernel's export point as they load, so `ifc.exportReport` and
-// `documents.exportReport` in a script read the same writers a host's export runs. They load with the kit (before any request), not per run.
-import "@permitzip/bim-ifc";
-import "@permitzip/bim-cad/export";
 import { addImportedBodyFallback, isStoredFile, meshFileBodies, meshFileDigestsOf, readSkinFile, shapeFileDigestsIn, type SkinFile } from "@permitzip/bim-kernel";
 import { z } from "zod";
 import { stripTypeScriptTypes } from "node:module";
 import { runInNewContext } from "node:vm";
 import { answerOnce, scriptErrorWords, scriptLineOf } from "./answer-once";
+import { ctxEntriesJson } from "./ctx-entries";
+import { starExports } from "./kit-export-map";
 import { OPT_IN_ADDONS } from "./opt-in-packs";
-import { CATALOG_LINE, type ChildLine } from "./protocol";
+import { CATALOG_LINE, CTX_ENTRIES_LINE, KIT_EXPORTS_LINE, type ChildLine } from "./protocol";
 
 const KIT_MODULE = "@permitzip/bim-script";
 
@@ -58,6 +56,7 @@ function isDefinition(value: unknown): value is kit.ScriptDefinition {
 
 async function runOnce(raw: string): Promise<ChildLine> {
   const request: unknown = JSON.parse(raw);
+  raw = ""; // The checked slice below is all a run needs; an async function would keep this text until it ends.
   if (typeof request !== "object" || request === null) throw new Error("The run request isn't an object.");
   const { source, scriptHash, values, slice } = request as { source?: unknown; scriptHash?: unknown; values?: unknown; slice?: unknown };
   if (typeof source !== "string" || typeof scriptHash !== "string") throw new Error("The run request needs source and scriptHash.");
@@ -89,10 +88,17 @@ async function runOnce(raw: string): Promise<ChildLine> {
   const addOns = parsedSlice.data.addOns;
   // The add-ons load only for a run whose slice names them: a run with none starts without their code in the heap the cap limits, and an opt-in add-on loads only when the slice pins it.
   const packs = addOns ? await (await import("./addons")).installRunAddOns(addOns) : undefined;
+  // Export writers register for any model run with add-ons (and also lazily when a script accesses `ifc` or `documents`).
+  if (addOns) await import("./export-writers");
   // Before any script text runs: the checks in a script then read modeled parts as the host's checks do.
   await (await import("./part-geometry")).loadPartGeometry();
   const exportsSlot: { default?: unknown } = {};
-  runInNewContext(scriptAsPlainCode(source), { __kit: kit, __exports: exportsSlot }, { filename: "script.ts" });
+  // esbuild adds a synthetic default for the lazy CommonJS barrel. Expose
+  // only the kit's named bindings, without evaluating its lazy getters.
+  const bindings = Object.getOwnPropertyDescriptors(kit);
+  Reflect.deleteProperty(bindings, "default");
+  const scriptKit = Object.defineProperties({}, bindings);
+  runInNewContext(scriptAsPlainCode(source), { __kit: scriptKit, __exports: exportsSlot }, { filename: "script.ts" });
   const definition = exportsSlot.default;
   if (!isDefinition(definition)) throw new Error("The script's default export isn't defineScript(...).");
   // A part script makes no edits, so no add-on decides it; every other kind's edits are decided under the model's add-ons.
@@ -130,6 +136,11 @@ export { scriptErrorWords, scriptLineOf };
 
 // Run as the bundled CommonJS entry only; an ES module import has no `require`.
 if (typeof require !== "undefined" && typeof module !== "undefined" && require.main === module) {
-  if (process.argv[2] === "--catalog") void import("./addons").then(async ({ lookupCatalog }) => process.stdout.write(`\n${CATALOG_LINE}${JSON.stringify(await lookupCatalog())}\n`));
-  else if (process.argv[2] !== "--warm-cache") answerOnce(runOnce, stoppedLine);
+  if (process.argv[2] === "--catalog") {
+    const kitExports = { stars: starExports(), names: Object.keys(kit) };
+    void import("./addons").then(async ({ lookupCatalog }) => {
+      const exportsLine = `${KIT_EXPORTS_LINE}${JSON.stringify(kitExports)}\n`;
+      process.stdout.write(`\n${CTX_ENTRIES_LINE}${ctxEntriesJson()}\n${exportsLine}${CATALOG_LINE}${JSON.stringify(await lookupCatalog())}\n`);
+    });
+  } else if (process.argv[2] !== "--warm-cache") answerOnce(runOnce, stoppedLine);
 }

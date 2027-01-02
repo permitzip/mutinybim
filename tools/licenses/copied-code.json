@@ -4,6 +4,11 @@
       "project": "shadcn/ui",
       "repository": "https://github.com/shadcn-ui/ui",
       "license": "MIT"
+    },
+    "detailcraft": {
+      "project": "DetailCraft",
+      "repository": "https://github.com/getcadcraft/detailcraft",
+      "license": "Apache-2.0"
     }
   },
   "files": [
@@ -446,6 +451,711 @@
       "notice": "packages/bim-editor/src/ui/LICENSE-shadcn.md",
       "sha384": "c50bead5695e36c5a0780ada036f04339d502a33399b420181b50160909d12b8095c8e90d97740c86e70de810e7104dc",
       "changed": "Import paths changed, and some components extended for the editor, before this record began. Not compared with upstream."
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/bend.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/bend.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "0a8d37038dcd9e958cdfd469fac4e1f632a5457557803117407573e4eb6be3b8435141084ca8c793ff26b6ec717b160e",
+      "changed": ""
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/bolt-limits.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/bolt-limits.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "47e87b3c18f2e782ae23dddeabe3559ca188ff26fa180690e4fa94ac4f1a701d3035574edef59d8e7eadd9379e3f8f5b",
+      "changed": ""
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/build.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/build.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "926fe5fd1f075aad19bf5a3a45a3fb1719f37548b1ee99d58372c7da5d39c6b67eba9f50f7e9507123b3673b2114cd84",
+      "changed": "A cope's stated corner radius goes with it onto the beam. A pair of clip angles can use an angle the caller gave the sizes of."
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/clash.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/clash.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "08684568a974d362740542a2c4fbe5d0f2ee6aa8d466bbf7b2436f7a19c2fb19c14f56a2b93ba46c61194e986bd7150b",
+      "changed": "Reports no running time, so it reads no clock."
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/connections.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/connections.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "84a47e84cb3f0683428962e599278d3cdbb39e8506d3f01eaada219ad051b022765115574489f84059c800c5ae607c17",
+      "changed": "A tab plate at a web keeps the width it was given instead of a rounded one, and its weld says when it is on both sides. A beam's top cope takes a stated length, depth and corner radius. Plate sizes are named to 0.01 mm, and a base's plate washers are loose pieces of their own. Clip angles, flange plates and splices take the bolt lengths and plate widths the design states, and splice plates can be loose pieces of their own. A tab plate can stand on a rectangular tube column's wall."
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/cope.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/cope.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "7f853fedc0e604f87a59edc26af8c9c2c10f970fb4d828e16826efe97cf8bf87ea1bba40cdca397519d9a8db48a9ff5a",
+      "changed": ""
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/csv.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/csv.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "e7907e0dcb369e4a3cda7dc1fa82e1fb7903f4c7ca27ec518303ce5788402e4de4b81ea037e1440d92be08a89bcbc35e",
+      "changed": ""
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/curve.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/curve.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "409802449793e1616555bef6909df5f802272f59d7d4e3d110048c790dfdb3b397eba2bc3a79ff97414b66313ac735c5",
+      "changed": ""
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/curved-words.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/curved-words.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "ce3c5bd08f01648e7b107dd0f68bab6448fdae1b91394ae2063d94c6ee944f83d839175f20d0b148b8a85d08d4ae6401",
+      "changed": ""
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/cutfile.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/cutfile.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "5ccd8af432950c49c5dd8eec242996cfd7ee3161c884e0116c0971fde207ebf21251ab7d675e9eda6f6d0066938f6899",
+      "changed": ""
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/dim-adjust.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/dim-adjust.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "6dcbc4803dcf8558333d6f89865bfb26ee1e890d15dc75caa322ddc51b17eb136f443fa15db0505da1eed1ecb6629524",
+      "changed": ""
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/dim-style.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/dim-style.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "242e3ca13028ac52298a99e14a98a7a14909f54522ed5232575c6902d5b8d86d672a64471d09ec48b98a2602677d1bc1",
+      "changed": "A setting, off by default, for figures kept clear of lines."
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/dimrows.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/dimrows.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "1a36ee9c28aa3234dd1de92281c2d3962769cd12990e5e465c7d64e73b4a174b547e6c52b1894de812a18d4619bab556",
+      "changed": "Dimension positions are rounded in the printed unit instead of to whole millimeters first. With the clear setting, extension lines break around figures, and one figure for many spaces stands clear of their marks."
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/drawings.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/drawings.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "03266a2bb174e158c808dc06d24a84c61ecc466bb01218ac524f5b55520b297d21e83cd0a231932f3861cd0605fd9179",
+      "changed": "Can draw one named assembly, or chosen kinds of sheet, alone, with the caller's drawing numbers. Marks, leaders and weld symbols keep off lines, plates and each other, holes are drawn first, and like plates on both sides of a web share one label and weld symbol, which can give the weld's length. Labels can have more than one line. Revision clouds go around words, those that mostly overlap become one, and their triangles stand where nothing is drawn. US scales on sheets in feet and inches. The paint area column is left out. An elevation too long to read goes on to more sheets, and so does the anchor rod plan, which gives the grout and says when places are from the model's origin. With no grid lines, plans are dimensioned from the lines the columns stand on. On a sheet whose template is the caller's, the views keep to the drawing's room, the bill and title block are the caller's, and the caller's own cuts, end views, notes, heights, match lines and hardware words are drawn in place of the ones here. 3D views keep to the caller's layout, and those that share a room are one size. Details show less of the members past the joint, with their notes under them. Field details turn to show each plate's face, mark an angle by both its legs, and give a member with no room beside it its mark on the member. A mark can stand next to a plate under the member. A member that is left out is marked WITHHELD."
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/dwgout.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/dwgout.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "f627830a456691d12416f6072a4629e3cb66eff496d28b2a1b2d1bd39cb0ab25f2cd23eaa0e2641e6aea9f6ec16cf4df",
+      "changed": ""
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/edge-weld.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/edge-weld.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "2045c856d3436920ac03f4a1b741181286ab52a61119474139fde503ca8dd1c00bd06605201f121ffbb427b31891db88",
+      "changed": ""
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/elevdepth.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/elevdepth.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "2456b502e508acb2dfc2666e622603bcfe669b4eae85394fa5d56688ef4f7cd6fca7accb5d0ff3656a5e171f8634d6d3",
+      "changed": ""
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/end-cut.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/end-cut.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "81b6baac50f3d9ba01cfee44298908e63bb6a1b30dad2e0531051101f233ab640b7d048766e5da8949a8c06e33805ea8",
+      "changed": ""
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/field-details.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/field-details.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "1c6ad4a6747e8af7cda867229ea78e93edd1216aa3f599717b490e3b9b2427b1031d26c44b8ac067350ed5efccbbdbc9",
+      "changed": "Each kind of joint also lists the beams it is at. On a sheet whose template is the caller's, the details take the sheet's whole height. The caller says how far past the joint a detail shows. A splice's place counts for the first of its two members. A beam's detail is set along the beam itself, so both of its ends count as one kind."
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/font.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/font.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "75eb8d0d2f3a7c12dba1ec57f3594aef814a6502bf62145e2774a4581b5a19b3f2121cc05a9e3ad9fdd182a18bde7347",
+      "changed": ""
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/freeroom.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/freeroom.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "8587c1fabc7dbe4cc89383854f28e4adf3b6f8890fe3074d837d396bb885bb3cbb426acbb854d353b40f2050d056ddff",
+      "changed": ""
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/geom-vec.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/geom-vec.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "1a3e1fb8ea629dc68b9e94eb2e1401e5870d980f7bf9b914de2fe0585d777fa964ae3897d833f62402eaf9115fffdc13",
+      "changed": ""
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/geom.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/geom.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "821b8c7cdf5c9038dc535739f4e3aa91091dc268954d29c0d3c41d922dbd4651a307b2b0e5366c1c7e1280e5f9267b63",
+      "changed": ""
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/geom2d.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/geom2d.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "05195e92820de4d68927c6e17152a1e8809d6c120ec22ae9a53b1252c698c9ad93cecde176da6689dd90c552a8820479",
+      "changed": ""
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/i18n.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/i18n.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "fba7392606df2baf40d1ced7759ac75324ce8cc121066b744f0b64a60747b0c8d3735d337f7b6bef95ff662be62ab230",
+      "changed": "Reads no page, cookie or network, and sets no global."
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/ifc.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/ifc.js",
+        "app/ifc/step.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "64c088906b4a14ec2a5d7f01ed8204747c08a466208beb204eb358d9ece84fda4182d4d7e890eb6c4db937da6091584d",
+      "changed": "Two upstream files in one, for steel only: footings, reinforcement, hand welds and stairs are left out. Welds are laid out by the caller and written as solids, a cope's inside corner keeps its radius, and IDs come from each element's own ID. A section the caller read has its own curves, and one with sloped flanges its own contour. It writes IFC 4.3: connections with what makes them, material profile sets, the bolt of each hole, and shop bolts and welds in their assembly."
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/issuelog/history.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/issuelog/history.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "c97e6a6d3ad80a91a4d2666e01715406e4794c99d0a1d02ce5cd9dac5f95ee41d6e56a3814ab062b3ee5894b6de3a4f2",
+      "changed": ""
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/issues.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/issues.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "dd11e9c08b68f6b48736d2de2116b75d70416bc8eecb50234ef0928d627b694d012249d3ae180e73aad00c2fae64b583",
+      "changed": ""
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/kept-marks.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/kept-marks.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "cdd10eedd965f9511bd66c8770abef2d8e70c957d817191724f86bbce77561fcddb3d19f857c5fe644f46e7e38f9b0ae",
+      "changed": ""
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/lang/en.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/lang/en.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "a5ef5b4bf5fa9251f68aee4b13ba5c08055b805b1690fb3a4669467e970b08a2b806428074966f845c9eb2d004431a26",
+      "changed": "The 974 English strings these files can ask for, as a module, values unchanged. Two are added for the anchor rod plan. The rest of the catalog is left out."
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/loose-joints.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/loose-joints.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "124cf59d1405e169a7a4ef71902727aa458901dd8cfdc1362e24bb3e3623b3461529bd94c4e157b705cf0f7bfc9ee102",
+      "changed": ""
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/marks.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/marks.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "73a47a6dfc6b33bb16fdbe00a75b75f63a25178528dde5c362056aa651322f5adc421da406cb0eb52d09b404d6bbfb00",
+      "changed": "One name for two of the caller's shapes is two marks."
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/nc1.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/nc1.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "b94e75679956c53ed382179a2ed37f24a1b6a5007060cfeccc4cafc3ed22253ba50f780d7092198865475aec4bbd4b2c",
+      "changed": "The file's comment line comes from the caller and has no product name. No machine file is made from a contour the caller says is simplified, and an angle's file gives the curve between its legs."
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/office.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/office.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "4c781b40505eeb01ea055cff67369ca71404068dd2f658bd7c96e89d865524c4e9664d8ee49c2fa7b5f681c5c671e092",
+      "changed": ""
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/paper.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/paper.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "c82bea84c14e93f056ae411451e10413ed0a7e2100b3ec0d1417b74da6bfd13cfb90e444bff4fbeede7f0a47367e6d96",
+      "changed": "Two sizes, 22 x 34 and 24 x 36 inches, laid out small and printed larger."
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/pdf.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/pdf.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "20e4880cda682740c008d6460de05188b178b674d671e6b32c1423be3ad412942e18bfba0c3776c551175a600363baa3",
+      "changed": "No font download. The date comes from the caller, never a clock. A synchronous writer with the built-in fonts was added, and the producer is MutinyBIM."
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/plantsteel/plantsteel.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/plantsteel/plantsteel.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "d36e62b0d0e5feb74c92648651972d0cc91327d7411dd03756b8c198f386976e612953dd484502214430bdeff606f7c2",
+      "changed": ""
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/plate.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/plate.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "dfaf72f488ea99bae57c3d42e237d8198f542b53ac7f9d3ae600ad3a0eeb9f8a84953cdeda34331bd89bd195ea0aa06e",
+      "changed": ""
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/prep-draw.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/prep-draw.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "a495b64f0ef3bc21529eb21aebe1c0028332b6ee086d2653309f14730b022fd79076948fb37e3bd3be42ca6e0223243f",
+      "changed": ""
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/prep.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/prep.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "3aff624cfdede98eb42e727f5ea6ff47c6b7374d28d090cd361c680446e006fb9181b0d866f09c72d0909cb98a74312a",
+      "changed": ""
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/profiles.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/profiles.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "f1fd574f447b3996795d005ee61530043a26a2ade3aec5cad02e1812346d43841ef8f6040f6ef3aabc60cfd8cd1d6d69",
+      "changed": "Sizes, contour, area and source that the caller read from its own model or catalogue win over the table here."
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/purlin.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/purlin.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "7def4b02836e377f1213eb71829715d481f8443bfc545edc47ac4d65c538f4620a21255e3ec7bc475b0b1ee50b264be1",
+      "changed": ""
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/rc/anchorage.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/rc/anchorage.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "51d48aa4ec416115f67b505c7bbaa5ae876cb34227ab8ccd50bb8b21f1fd530442534f81c14c8825de1de16324df906d",
+      "changed": ""
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/rc/barlaps.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/rc/barlaps.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "cd5dfef59936cdcbd1be4759886610355bc369c792d4b79cdac2d7623ba8cf5dc35435854394f918af448754240535f7",
+      "changed": ""
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/rc/bars.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/rc/bars.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "f489c021cc479ce41fd8463e6e16bbfbbf9499add441ee06855fab5b54025043ad1f76ee956373325e97cf6293727ee9",
+      "changed": ""
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/rc/crossties.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/rc/crossties.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "c21593405026cb9b5fd8048630d8ed0f0c80bffe2c88eaa341625f785e358777163f9b3689d53d095fd50f7ffc2a5585",
+      "changed": ""
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/rc/elements.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/rc/elements.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "88ff5438cd101cd9631780325ec85e2084e3dd277d3b4ecd30bc70c9e75b50325952ca8c1e284d6e12d0238ce72f7dff",
+      "changed": ""
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/rc/laps.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/rc/laps.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "9aae9960e465c732c52058825c020ae77d12873fbe29609a98379589acfb164f6269073cb5610f978c54e94b7ce38741",
+      "changed": ""
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/rc/mesh.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/rc/mesh.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "0a172313dd036e6946b7558c46ccfa53023f8815de27a19fa869c2bb7f9f13e0a60510b1c0bca6d320a3ae3394c59d9f",
+      "changed": ""
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/rc/placed.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/rc/placed.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "7532656e95abad8495f37c6dd8093ab975d8653ce87e0f232eea12931c5980946b1f441dace58f3445fe0899c7b1e55d",
+      "changed": ""
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/rc/setout.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/rc/setout.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "d6db78e20b30d82767acc3aa7b0a8b9b6161d74056bb4ac78a6b371a51c9bda60780b4c648ab7c55c16e082f445743c8",
+      "changed": ""
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/rc/sheets.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/rc/sheets.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "ae1f0f4b2aefbde2ce9ed842b4bdb6c359042ac20cf019cd90077a69649b227ddc6a91c0a86025ef9639d83f90b258e1",
+      "changed": ""
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/rebar.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/rebar.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "e58e00b7dccb83a3135eb20c7abd4c533a1b9b1ab733c25ff82eda7956bd9da8324177ccc57869342bf77cd000a16e35",
+      "changed": ""
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/report/pdf-font.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/report/pdf-font.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "82d877cfaa7dd6117287745bb09c036654b01d07f70f7105a1c6914a59ef3329e6869156866fb623a6b2da00fe351964",
+      "changed": ""
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/saddle.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/saddle.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "6429d873c4758eb8bfe09822e9f7bac6f33420ce84d9a78a6f3c823105fbc9d17152e0d2d67e0385e206b20227f109ea",
+      "changed": ""
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/shapes/sections.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/shapes/sections.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "33469557d638574b2e6f91df76866697963b9c8abd3f70f3976a913328c227225d172636aff76e96794c8ae16e17cd91",
+      "changed": ""
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/sheet-units.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/sheet-units.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "be3cc0128aadf37ca2fb6f593be1a1676e90565658f5fc58c54459fc676c838e0f9119cd422135149b4fa1a98485bc01",
+      "changed": "Heights above the datum are always signed and give their feet. Sheets in feet and inches use US scales and their wording. A plate's sizes can be written in inches alone, and a sheet's words in capitals."
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/shop.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/shop.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "360870f98cde1331ea2e872988beee4c5c047b44fc4cb775fb9a9cc9a7ef3d6a2d5d4c5f025cd2abc5594cb0c8c08dbf",
+      "changed": "Can draw chosen marks alone. With the clear setting, a column of vertical dimensions stands further from the piece. US scales on sheets in feet and inches. On a sheet whose template is the caller's, the view takes the room left of the bill, holes have center lines both ways, and the caller draws a plate's own view, a member's ends, section and notes, and the title block. The caller's ends, section and notes stand under the elevation, and the view hangs under its heading in the middle of its room. With the caller's ends drawn larger, the column of heights is of the holes between them."
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/sideblock.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/sideblock.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "b35cdc8895c61e120122896beb8b4022f2f190a002cdc26e5bdae329d9cc09cae42c4c0183a3c7d1ee8a8b052e17d315",
+      "changed": "With a template of the caller's, draws no block of its own."
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/slot.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/slot.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "ce23f373b0ccbe94664d1fde6ad38578ed37602e22b96275cadd2d16c6f5818db2a7567eb517da88008a332f503e4d3f",
+      "changed": ""
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/solidview.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/solidview.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "27c9471c48acf967339bfaee84cddbae50089caa6c4bde112e59d87279aa98f6b7abaee2124a9eaf468017e2adea928c",
+      "changed": ""
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/stair.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/stair.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "cbaae916f8c6283e6361925715a6592e49c86c85430206ec7d8be19e96a5f03f9dba0866caee214f63de646530da3caa",
+      "changed": ""
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/steelstair/steelstair.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/steelstair/steelstair.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "5774f6550ab476cccf5607c8862e7dd6f6278cab1220b219795123579622ed8a5d92000e71a6e352ea9aaef022dc5231",
+      "changed": ""
+    },
+    {
+      "path": "packages/bim-pack-structural/src/fabrication/third-party/app/zip.js",
+      "source": "detailcraft",
+      "revision": "9132fe3c600308cf76a6dc83385851f3b490d6df",
+      "upstream": [
+        "app/zip.js"
+      ],
+      "notice": "packages/bim-pack-structural/src/fabrication/third-party/LICENSE-DetailCraft.txt",
+      "sha384": "e0986508cae33ff31d5692a7690052226cb0ec07795eceffc45ca87fc4b24061b7fc39c22356cdaf72d5fe970e62c25f",
+      "changed": ""
     },
     {
       "path": "packages/bim-ui/src/ui/button.tsx",

@@ -29,7 +29,8 @@ export async function examineExchange(spec, adapters) {
   };
   try {
     let temperatures = surfaces.map(s => s.temperatureK);
-    let previous;
+    let previous, previousResidual;
+    let weight = relaxation;
     const history = [];
     for (let i = 0; i < iterations; i++) {
       const air = await trial(adapters.trialAir,{ surfaces: surfaces.map(({id},j) => ({ id, temperatureK: temperatures[j] })) });
@@ -54,16 +55,41 @@ export async function examineExchange(spec, adapters) {
       if (!Number.isFinite(residualW) || (deltaW !== null && !Number.isFinite(deltaW))) throw Error("Invalid heat balance.");
       if (performance.now() >= expires) throw Error("Exchange timed out.");
       history.push({ iteration: i+1, deltaK, deltaW, residualW });
-      if (deltaW !== null && deltaW <= toleranceW && deltaK <= toleranceK && residualW <= maxResidualW &&
-          (!adapters.converged || adapters.converged() === true)) {
+      const settled = deltaW !== null && deltaW <= toleranceW && deltaK <= toleranceK && residualW <= maxResidualW;
+      if (settled && (!adapters.converged || adapters.converged() === true)) {
         return { mode: "interface-test", qualified: false, history, stepId, surfaces: surfaces.map(({id},j) =>
           ({ id, temperatureK: temperatures[j], toAirW: heat[j] })) };
       }
       previous = heat;
-      temperatures = temperatures.map((v,j) => v + relaxation * (envelope[j].temperatureK - v));
+      // A small jump in the native surface iteration can keep driving a
+      // VAV cycle even after both wall tests have passed. Hold only the
+      // trial temperatures while the live air loop catches up. Every pass
+      // still recomputes both solvers and checks their raw measurements.
+      if (settled && spec.holdSettledWalls) {
+        previousResidual = undefined;
+        weight = relaxation;
+        continue;
+      }
+      // Bounded vector Aitken relaxation for low-inertia enclosures.
+      // Only change the next guess. Convergence above always uses the
+      // unrelaxed residual and independent consecutive heat measurements.
+      const residual = envelope.map((s,j)=>s.temperatureK-temperatures[j]);
+      if (spec.adaptiveRelaxation && previousResidual) {
+        const diff = residual.map((v,j)=>v-previousResidual[j]);
+        const norm2 = diff.reduce((sum,v)=>sum+v*v,0);
+        if (norm2>1e-20) {
+          const dot = diff.reduce((sum,v,j)=>sum+v*previousResidual[j],0);
+          weight = Math.max(0.1,Math.min(1,-weight*dot/norm2));
+        }
+      }
+      previousResidual = residual;
+      temperatures = temperatures.map((v,j)=>v+weight*residual[j]);
     }
-    return { ...unavailable("Iteration limit exceeded."), history };
+    return { ...unavailable("Iteration limit exceeded."), failureCode:"trial-limit", history };
   } catch (error) {
+    if (signal.aborted || performance.now() >= expires) {
+      return {...unavailable("Exchange timed out."),failureCode:"interval-timeout"};
+    }
     return unavailable(String(error));
   } finally {
     clearTimeout(timer);
