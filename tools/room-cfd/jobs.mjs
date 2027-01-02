@@ -57,7 +57,7 @@ export function createBoxQueue(solve, prepare = prepareBox) {
         record.status = "running";
         const result = structuredClone(await solve(structuredClone(input), controller.signal));
         controller.signal.throwIfAborted();
-        const { vectors } = result;
+        const { vectors, iterations, initialResiduals } = result;
         const mismatch = "Solver output mismatched the approved room.";
         if (result.spaceId !== input.spaceId || JSON.stringify(result.counts) !== JSON.stringify(counts) ||
             JSON.stringify(result.originM) !== JSON.stringify(input.originM) ||
@@ -66,6 +66,11 @@ export function createBoxQueue(solve, prepare = prepareBox) {
         for (const vector of vectors) {
           if (!Array.isArray(vector) || vector.length !== 3 ||
               !Number.isFinite(vector[0]) || !Number.isFinite(vector[1]) || !Number.isFinite(vector[2])) throw Error(mismatch);
+        }
+        if (iterations !== input.iterations || !initialResiduals || typeof initialResiduals !== "object" ||
+            !["Ux","Uy","Uz","p"].every(key => Object.hasOwn(initialResiduals, key) &&
+              typeof initialResiduals[key] === "number" && Number.isFinite(initialResiduals[key]) && initialResiduals[key] >= 0)) {
+          throw Error("Solver output needs matching iterations and finite, non-negative Ux, Uy, Uz and p residuals.");
         }
         record = { ...record, status: "succeeded", metrics: result, warnings: [result.warning] };
       } catch (err) {
