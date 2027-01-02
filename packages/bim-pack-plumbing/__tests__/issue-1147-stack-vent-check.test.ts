@@ -14,7 +14,8 @@
  */
 import { DEFAULT_SETTINGS, planCommit, withUpgradePolicy, type Command, type ModelState, type ParamDef, type PartTypeDefinition, type RunSize } from "@permitzip/bim-kernel";
 import { analyzeVentLayout } from "../src/checks/vent-layout";
-import { checkCircuitVenting, checkStackVenting, checkVentConnections } from "../src/checks/venting";
+import { checkCircuitVenting } from "../src/checks/circuit-venting";
+import { checkStackVenting, checkVentConnections } from "../src/checks/venting";
 import { checkTrapVenting } from "../src/checks/trap-venting";
 import { projectPlumbingSettings } from "../src/routing/pipe/plumbing-catalog";
 import { resolvePlumbingCodeRulesFromEntry } from "../src/routing/pipe/plumbing-settings";

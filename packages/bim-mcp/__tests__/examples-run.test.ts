@@ -5770,6 +5770,9 @@ export default defineScript({ kind: "layout", reads: { levels: true }, parameter
     // The lavatory's vent is joined, and the water closet and floor drain have none of their own: the branch vents them.
     const joined = (id: string) => runNeighbours(pass.model.elements, `${id}#v`).length > 0;
     expect([joined("venting-check-lav"), joined("venting-check-wc"), joined("venting-check-fd")]).toEqual([true, false, false]);
+    // Three more lavatories are vented off their own trap arms. The circuit vent rule ran and found no battery.
+    expect(value(pass).rules).toContain("circuit-vent-check");
+    expect(Object.keys(pass.model.elements).filter((id) => /^venting-check-row-vent-\d-s1$/.test(id))).toHaveLength(3);
 
     // The same script with the floor drain 10 ft from the branch: a 2 in. trap is allowed 8 ft (IPC Table 909.1), and 10 ft at 1/4 in. per ft falls 2-1/2 in.
     const far = await runExample((KIT_EXAMPLE_SOURCES["plumbing-venting-check"] ?? "").replace("default: ft(6)", "default: ft(10)"), { repoRoot: REPO_ROOT, modelId: "plumbing-venting-check-far" });

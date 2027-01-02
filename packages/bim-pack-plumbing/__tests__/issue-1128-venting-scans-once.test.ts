@@ -20,7 +20,19 @@ jest.mock("../src/checks/venting", () => {
     g.__scanCalls[name] = (g.__scanCalls[name] ?? 0) + 1;
     return actual[name](...args);
   };
-  return { ...actual, checkCircuitVenting: count("checkCircuitVenting"), checkStackVenting: count("checkStackVenting"), checkIslandVenting: count("checkIslandVenting") };
+  return { ...actual, checkStackVenting: count("checkStackVenting"), checkIslandVenting: count("checkIslandVenting") };
+});
+jest.mock("../src/checks/circuit-venting", () => {
+  const actual = jest.requireActual("../src/checks/circuit-venting");
+  return {
+    ...actual,
+    checkCircuitVenting: (...args: unknown[]) => {
+      const g = globalThis as { __scanCalls?: Record<string, number> };
+      g.__scanCalls ??= {};
+      g.__scanCalls.checkCircuitVenting = (g.__scanCalls.checkCircuitVenting ?? 0) + 1;
+      return actual.checkCircuitVenting(...args);
+    },
+  };
 });
 jest.mock("../src/checks/trap-venting", () => {
   const actual = jest.requireActual("../src/checks/trap-venting");

@@ -1,8 +1,8 @@
 import { elementsOfKind, resolveConnectors, type BimElement, type ModelState, type PartInstance } from "@permitzip/bim-kernel";
 import { closedVentOf, fullSizeStackVent, ownVentState, type ClosedVent } from "./capped-vents";
-import { canBeWetVented, canSupplyWetVent, wetVentClassOf, wetVentedFixtures, type FixtureClass } from "./vent-layout";
+import { checkCircuitVenting, circuitCheckedVents } from "./circuit-venting";
+import { canBeWetVented, canSupplyWetVent, cappedDrainVents, individualDrainVents, wetVentClassOf, wetVentedFixtures, type FixtureClass } from "./vent-layout";
 import {
-  checkCircuitVenting,
   checkIslandVenting,
   checkStackVenting,
   checkVentConnections,
@@ -68,6 +68,32 @@ function wetVentOf(els: Elements, part: PartInstance, branchFixtures: readonly P
   return capped;
 }
 
+/**
+ * The capped vent on this fixture's own drain, where no open vent on its branch is known to serve it. One on another
+ * fixture's own drain doesn't. A shared one could, as a circuit vent, but counts only where the circuit vent check reads
+ * this fixture with it: otherwise nothing checks its size.
+ */
+function cappedOwnDrainVent(els: Elements, part: PartInstance, openVentIds: readonly string[], rulesOverride: ResolvedPlumbingCodeRules | undefined): ClosedVent | null {
+  const capped = cappedDrainVents(els, rulesOverride).get(part.id);
+  if (!capped) return null;
+  const { individual, circuit } = ventRolesOf(els);
+  const checked = circuit.get(part.id);
+  return openVentIds.some((id) => !individual.has(id) && checked?.has(id)) ? null : capped;
+}
+
+interface VentRoles {
+  /** Vents on one fixture's own drain. */
+  readonly individual: ReadonlySet<string>;
+  /** By fixture: the vents the circuit vent check sizes for it. */
+  readonly circuit: ReadonlyMap<string, ReadonlySet<string>>;
+}
+const ventRolesCache = new WeakMap<object, VentRoles>();
+function ventRolesOf(els: Elements): VentRoles {
+  let roles = ventRolesCache.get(els);
+  if (!roles) ventRolesCache.set(els, (roles = { individual: new Set([...individualDrainVents(els).values()].flat()), circuit: circuitCheckedVents(els) }));
+  return roles;
+}
+
 /** The most elements a capped vent's finding lists; the rest stay in its `group`. */
 const CAPPED_LIST_MAX = 8;
 
@@ -118,6 +144,11 @@ export function checkTrapVenting(model: Pick<ModelState, "elements">, rulesOverr
   // Per vertical drain segment: the above-foot fixtures when the stack continues full-size as a vent.
   const stackVentFixtures = new Map<string, { readonly fixtures: ReadonlyMap<string, string>; readonly vent: "open" | ClosedVent } | null>();
   const onCapped = new Map<ClosedVent, PartInstance[]>();
+  const addCapped = (vent: ClosedVent, part: PartInstance): void => {
+    const parts = onCapped.get(vent);
+    if (parts) parts.push(part);
+    else onCapped.set(vent, [part]);
+  };
 
   for (const part of elementsOfKind(els, "part")) {
     if (part.planned !== undefined) continue;
@@ -143,7 +174,7 @@ export function checkTrapVenting(model: Pick<ModelState, "elements">, rulesOverr
     const seen = new Set<string>([part.id, ...drainSeeds]);
     const queue: string[] = [...drainSeeds];
     const sameBranchFixtures: PartInstance[] = [];
-    let hasBranchVent = false;
+    const openBranchVents: string[] = [];
     let joinedMultiStoryStack = false;
     let hasSingleStoryStackVent = false;
     let cappedBranchVent: ClosedVent | null = null;
@@ -174,7 +205,7 @@ export function checkTrapVenting(model: Pick<ModelState, "elements">, rulesOverr
         if (ventFlag) {
           const capped = closedVentOf(els, el.id);
           if (capped) cappedBranchVent ??= capped;
-          else hasBranchVent = true;
+          else openBranchVents.push(el.id);
           continue;
         }
         const drainFlag: boolean = isDrainSegment(els, el);
@@ -226,7 +257,11 @@ export function checkTrapVenting(model: Pick<ModelState, "elements">, rulesOverr
     }
 
     // Direct branch / circuit vent tapping this horizontal branch
-    if (hasBranchVent) continue;
+    if (openBranchVents.length > 0) {
+      const ownCapped = cappedBranchVent ? cappedOwnDrainVent(els, part, openBranchVents, rulesOverride) : null;
+      if (ownCapped) addCapped(ownCapped, part);
+      continue;
+    }
 
     // IPC 912 horizontal wet venting: a bathroom group fixture sharing the SAME horizontal
     // branch on the SAME floor with a bathroom fixture that has its own dry vent.
@@ -239,9 +274,7 @@ export function checkTrapVenting(model: Pick<ModelState, "elements">, rulesOverr
     // The vent it would have had is capped: reported once for that vent, with every fixture that relies on it.
     const capped = ownVent ?? cappedBranchVent ?? cappedStackVent ?? wetVent;
     if (capped) {
-      const parts = onCapped.get(capped);
-      if (parts) parts.push(part);
-      else onCapped.set(capped, [part]);
+      addCapped(capped, part);
       continue;
     }
 

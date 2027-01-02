@@ -10419,7 +10419,7 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseVentDeadLegTrim(m));
   m = runCmds(m, showcaseVentDeadLegSheet(m));
   // P-119: vents that end open below the roof, beside one that goes through it and one that is capped.
-  m = runCmds(m, showcaseVentOpenEndRuns());
+  m = runCmds(m, showcaseVentOpenEndRuns(m));
   m = runCmds(m, showcaseVentOpenEndSheet(m));
   m = runCmds(m, showcasePipeIsoSheet(m));
   m = runCmds(m, showcaseDoorClearance(m));

@@ -12,6 +12,9 @@
 //
 // With no roof modeled there, a building level above the open end is enough for the same rule to report it.
 //
+// Beside them, three lavatories drain into one 3 in. pipe. Each has its own vent off its own trap arm, so
+// they are not a circuit-vented battery and `circuit-vent-check` leaves them alone.
+//
 // Set `capVent` and the vent ends in a cap: no air reaches the lavatory, nor the two fixtures its drain
 // wet vents, and `unvented-fixture-trap` reports that one vent as an error that names all three.
 //
@@ -59,6 +62,16 @@ export default defineScript({
     const riser = (yMm: number, height: number) => ({ x: units.mm(units.in_(at(4, -3).x, "mm") - 55), y: units.mm(units.in_(at(4, -3).y, "mm") + yMm), height: ft(height) });
     routes.along(ctx, { id: "venting-check-lav-vent", level, domain: "pipe", size: routes.pipe(inch(1.5), "pvc"), system: vent, height: ft(7), from: routes.atConnector(lav.id, "v"), capEnd: capVent, points: [riser(205, 7), riser(205 - 914, 7), riser(205 - 914, units.in_(ventTop, "ft"))] });
 
+    // Three lavatories on one drain, each vented off the top of its own trap arm before the arm reaches that drain.
+    const shared = routes.along(ctx, { id: "venting-check-row", level, domain: "pipe", size: routes.pipe(inch(3), "pvc"), system: sanitary, height: inch(13), slope: { rise: inch(0.25), per: ft(1) }, flow: "with_points", points: [at(0, 14), at(16, 14)] });
+    building.roof(ctx, { id: "venting-check-row-roof", level, points: [at(1, 10), at(15, 10), at(15, 15), at(1, 15)], form: "flat", baseOffset: ft(10) });
+    for (const [i, x] of [3, 7, 11].entries()) {
+      // The waste is 20 mm behind the lavatory's centre, and its tailpiece drops to the trap arm.
+      const row = equipment.place(ctx, { id: `venting-check-row-lav-${i + 1}`, level, type: "builtin:plumbing-lavatory@1", at: { x: at(x, 11).x, y: units.mm(units.in_(at(x, 11).y, "mm") - 20) }, height: ft(2.5), mark: `VC-L${i + 2}` });
+      const arm = routes.along(ctx, { id: `venting-check-row-arm-${i + 1}`, level, domain: "pipe", size: routes.pipe(inch(1.5), "pvc"), system: sanitary, height: inch(13 - x * 0.25 + 0.75), slope: { rise: inch(0.25), per: ft(1) }, from: row.connector("w"), points: [at(x, 11), at(x, 14)], to: { kind: "run_branch", segmentId: shared.segment(1) } });
+      routes.branch(ctx, { id: `venting-check-row-vent-${i + 1}`, trunk: arm.segment(2), face: "top", level, domain: "pipe", size: routes.pipe(inch(1.5), "pvc"), system: vent, points: [at(x, 12.5), { ...at(x, 12.5), height: ft(12) }] });
+    }
+
     // The venting rules by name, and what each one checks.
     const rules = checks.rules(ctx, { search: "IPC 9" }).filter((rule) => rule.pack === "systems" && rule.scope === "system");
     // scope "touched": what this script drew. scope "all" checks every fixture in the model with the same rules.
@@ -72,7 +85,7 @@ export default defineScript({
       trapToVentMaxFtByTrapIn: limits.trapToVentMaxFtByTrapIn,
       wetVentMaxUpstreamFixtures: limits.wetVentMaxUpstreamFixtures,
     });
-    ctx.note({ publicNote: "Lay out a wet-vented bathroom group and check it against the plumbing venting rules by name." });
+    ctx.note({ publicNote: "Lay out a wet-vented bathroom group and three lavatories with their own vents, and check them against the plumbing venting rules by name." });
     ctx.label(report.total === 0 ? "Bathroom group on a wet vent: venting rules pass" : `Bathroom group on a wet vent: ${report.total} venting finding(s)`);
   },
 });

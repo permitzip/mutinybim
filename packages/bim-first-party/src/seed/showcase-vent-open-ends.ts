@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
-import { elementsOfKind, levelElevationOf, type Command, type LengthLabel, type LinkedSurfaceSource, type ModelState, type PartTypeDefinition } from "@permitzip/bim-kernel";
-import { analyzeVentLayout } from "@permitzip/bim-pack-plumbing";
+import { builtinPartType, elementsOfKind, frameShiftMm, levelElevationOf, type Command, type LengthLabel, type LinkedSurfaceSource, type ModelState, type PartTypeDefinition } from "@permitzip/bim-kernel";
+import { analyzeVentLayout, checkCircuitVenting } from "@permitzip/bim-pack-plumbing";
 import { SHOWCASE_BATHTUB_TYPE } from "./showcase-cleanouts";
 import { SHOWCASE_LAV_UNDERMOUNT, SHOWCASE_WC_COMMERCIAL } from "./showcase-parts";
 
@@ -28,6 +28,13 @@ export const VENT_CAPPED_LAV = "p119-lav-f";
 /** A bathtub with its own vent through the roof, and the water closet its drain wet vents. */
 export const VENT_WET_TUB = "p119-tub-g";
 export const VENT_WET_WC = "p119-wc-h";
+/** Three lavatories on one drain, each with a vent off its own trap arm, and where they stand along it, in feet. */
+export const VENT_ARM_LAVS = [
+  { id: "p119-lav-i", x: 3, mark: "LAV-I" },
+  { id: "p119-lav-j", x: 7, mark: "LAV-J" },
+  { id: "p119-lav-k", x: 11, mark: "LAV-K" },
+] as const;
+export const VENT_ARM_PLAN = "view-p119-arm-vents";
 export const VENT_OPEN_ENDS_SHEET = "sheet-p119";
 export const VENT_OPEN_ENDS_ELEVATION = "view-p119-vent-ends";
 export const VENT_LINKED_ROOF_SCHEDULE = "view-p119-linked-roof";
@@ -87,9 +94,10 @@ const cover = [pt(X0, Y0 - 3 * FT), pt(X0 + 16 * FT, Y0 - 3 * FT), pt(X0 + 16 * 
  * own vent is capped, which unvented-fixture-trap reports; bathtub G's vent goes
  * through a roof and its drain wet vents water closet H, which is fine. Synthetic, on its own systems, far outside the campus and hidden
  * in every other view. A table gives the same check with a linked model's roof
- * over them.
+ * over them. Lavatories I, J and K stand apart, on a plan of their own: each is
+ * vented off its own trap arm, so circuit-vent-check leaves them alone.
  */
-export function showcaseVentOpenEndRuns(): readonly Command[] {
+export function showcaseVentOpenEndRuns(model: ModelState): readonly Command[] {
   return [
     { type: "create_element", elementId: "p119-roof", levelId: "L1", kind: "architecture.roof", placement: { kind: "area", outline: cover }, size: { thicknessMm: ROOF_THICKNESS_MM }, values: { "architecture.base_offset_mm": Math.round(ROOF_BASE_FT * FT) } },
     { type: "create_ceiling", ceilings: [{ ceilingId: "p119-ceiling", levelId: "L1", outline: cover, heightMm: Math.round(CEILING_FT * FT) }] },
@@ -106,6 +114,40 @@ export function showcaseVentOpenEndRuns(): readonly Command[] {
       points: [pt(X0 + AT.noRoof * FT, Y0), { ...pt(X0 + AT.noRoof * FT, Y0), elevationMm: Math.round(VENT_E_TOP_FT * FT) }],
     },
     ...fixtureRuns(),
+    ...armVentRuns(model),
+  ];
+}
+
+/** The drain of lavatories I, J and K, north of the elevation's reach. */
+const ARM_DRAIN_Y = Y0 + 4_500;
+const ARM_FT = 3;
+/** How far along its arm each vent stands from the lavatory. */
+const ARM_VENT_FT = 1;
+
+/** Three lavatories on one 3" drain. Each has a 1-1/2" vent off the top of its own trap arm, up past the roof level. */
+function armVentRuns(model: ModelState): readonly Command[] {
+  const lavatory = builtinPartType("builtin:plumbing-lavatory@1");
+  if (!lavatory) throw new Error("showcase: missing built-in part type builtin:plumbing-lavatory@1");
+  const ventTop = frameShiftMm(model.elements, "ROOF", "L1") + Math.round(FT);
+  const drainZ = (xFt: number): number => Math.round(1.1 * FT - xFt * 0.25 * IN);
+  const south = ARM_DRAIN_Y - ARM_FT * FT;
+  return [
+    { type: "route_run", idPrefix: "p119-drain-i", levelId: "L1", domain: "pipe", size: pvc(3), system: DRAIN, elevationMm: drainZ(1), slopeInPerFt: 0.25, flow: "with_points", points: [pt(X0 + 1 * FT, ARM_DRAIN_Y), pt(X0 + 14 * FT, ARM_DRAIN_Y)] },
+    ...VENT_ARM_LAVS.flatMap(({ id, x, mark }): Command[] => {
+      const at = X0 + x * FT;
+      return [
+        // The waste is 20 mm behind the lavatory's centre.
+        { type: "place_part", partId: id, typeId: lavatory.id, partType: lavatory.definition, levelId: "L1", position: pt(at, south - 20), offsetMm: Math.round(2.5 * FT), rotationDeg: 0, mark },
+        {
+          type: "route_run", idPrefix: `${id}-d`, levelId: "L1", domain: "pipe", size: pvc(1.5), system: DRAIN, elevationMm: drainZ(x) + Math.round(ARM_FT * 0.25 * IN), slopeInPerFt: 0.25,
+          from: { kind: "part", partId: id, connectorId: "w" }, points: [pt(at, south), pt(at, ARM_DRAIN_Y)], to: { kind: "run_branch", segmentId: "p119-drain-i-s1" },
+        },
+        {
+          type: "route_run", idPrefix: `${id}-v`, levelId: "L1", domain: "pipe", size: pvc(1.5), system: VENT, elevationMm: ventTop,
+          from: { kind: "run_branch", segmentId: `${id}-d-s2`, face: "top" }, points: [pt(at, south + ARM_VENT_FT * FT)],
+        },
+      ];
+    }),
   ];
 }
 
@@ -215,7 +257,39 @@ function linkedRoofSchedule(model: ModelState): Command {
   };
 }
 
-/** The sheet, its elevation and its note, with every piece kept to that view. Run after `showcaseVentOpenEndRuns`. */
+/** The plan of lavatories I, J and K with their sizes, and what circuit-vent-check says of them. */
+function armVentPlan(model: ModelState, groupId: string): readonly Command[] {
+  const reported = checkCircuitVenting(model).filter((f) => f.elementIds.some((id) => id.startsWith("p119-"))).length;
+  return [
+    {
+      type: "create_view",
+      viewId: VENT_ARM_PLAN,
+      name: "Lavatories vented on their own trap arms",
+      viewType: "floor_plan",
+      crop: { min: pt(X0, ARM_DRAIN_Y - 3.95 * FT), max: pt(X0 + 15 * FT, ARM_DRAIN_Y + 1.4 * FT) },
+      props: { level: "Level 1", discipline: "plumbing", scale: 24, viewBottomMm: 0, viewDepthMm: 0, showLineCodes: false, groupDisplay: { [groupId]: "show" } },
+    },
+    ...VENT_ARM_LAVS.map(({ id, x }): Command => ({
+      type: "add_drawing_item", itemId: `tag-${id}`, ownerId: VENT_ARM_PLAN, shape: "tag", points: [pt(X0 + (x - 1.5) * FT, ARM_DRAIN_Y - ARM_FT * FT)],
+      tag: { elementId: id, template: "mark", leader: false },
+    })),
+    { type: "place_viewport", viewportId: "vp-p119-arm-vents", sheetId: VENT_OPEN_ENDS_SHEET, viewId: VENT_ARM_PLAN, center: { x: 330, y: 530 }, scale: 24 },
+    {
+      type: "create_text_note",
+      itemId: "note-p119-arm-vents",
+      ownerId: VENT_OPEN_ENDS_SHEET,
+      at: { x: 450, y: 500 },
+      width: 300,
+      paragraphs: [
+        { runs: [{ text: "VENTS ON THE TRAP ARMS (PLAN AT LEFT)", bold: true }] },
+        { runs: [{ text: "Lavatories I, J and K drain into one 3\" pipe. Each has its own 1-1/2\" vent off the top of its trap arm, before the arm reaches that pipe, so each is vented on its own." }] },
+        { runs: [{ text: `The circuit-vent-check rule reports ${reported === 0 ? "nothing" : `${reported} finding${reported === 1 ? "" : "s"}`} here. It is for three or more fixtures that share a vent on their drain. Fixtures with their own vents are not counted, and their vents are not sized as circuit vents.` }] },
+      ],
+    },
+  ];
+}
+
+/** The sheet, its elevation, its plan and its notes, with every piece kept to those views. Run after `showcaseVentOpenEndRuns`. */
 export function showcaseVentOpenEndSheet(model: ModelState): readonly Command[] {
   const groupId = "group-p119-vent-ends";
   const base = levelElevationOf(model.elements, "L1");
@@ -226,6 +300,7 @@ export function showcaseVentOpenEndSheet(model: ModelState): readonly Command[] 
     VENT_CAPPED_LAV,
     VENT_WET_TUB,
     VENT_WET_WC,
+    ...VENT_ARM_LAVS.map((lav) => lav.id),
     ...elementsOfKind(model.elements, "run_segment").map((el) => el.id),
     ...elementsOfKind(model.elements, "run_fitting").map((el) => el.id),
   ].filter((id) => id.startsWith("p119-"));
@@ -272,5 +347,6 @@ export function showcaseVentOpenEndSheet(model: ModelState): readonly Command[] 
         { runs: [{ text: "Run them: checks.clashes(ctx, { onlyRules: [\"vent-roof-review\", \"unvented-fixture-trap\"], scope: \"all\" }). The first compares heights with the highest roof over each vent, drawn in this model or in a linked one. Links are stored with the project, not in the model, so the table below carries what that check gives. It does not check how far a vent stands above the roof, or its distance from openings." }] },
       ],
     },
+    ...armVentPlan(model, groupId),
   ];
 }

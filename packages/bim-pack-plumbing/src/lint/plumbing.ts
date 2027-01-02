@@ -29,8 +29,9 @@ import { clip, feet, type RuleContext, type RuleDef } from "@permitzip/bim-lint"
 import { sizeGasSystem, type GasFindingCode } from "../calc/plumbing/gas-system";
 import { analyzeVentLayout, type VentLayoutFinding, type VentLayoutRule } from "../checks/vent-layout";
 import { closedVentOf } from "../checks/capped-vents";
+import { checkCircuitVenting } from "../checks/circuit-venting";
 import { checkTrapVenting } from "../checks/trap-venting";
-import { checkCircuitVenting, checkIslandVenting, checkStackVenting, checkVentConnections, type VentingFinding } from "../checks/venting";
+import { checkIslandVenting, checkStackVenting, checkVentConnections, type VentingFinding } from "../checks/venting";
 import { wetVentCheck, wetVentStretch } from "../checks/wet-vent";
 import { drainOutletSides, plumbingSourceRole } from "../connections/plumbing/adapter";
 import { missingCleanoutFindings } from "../drainage/cleanouts";

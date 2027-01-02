@@ -580,7 +580,8 @@ describe("WS-8 Flagship Showcase Plumbing Set & Cross-Stream Integration", () =>
     ]);
     // P-112 (#1304): the tub is vented past the in-line cleanout on its drain; the walk goes through the cleanout.
     // P-119: bathtub G's own vent wet vents water closet H. Lavatory F's vent is drawn at the fixture, but capped.
-    expect(Object.fromEntries(venting.fixtures.map((f) => [f.mark, f.ventedBy]))).toEqual({ "WC-1": "wet", "WC-2": "wet", "WC-3": "wet", "WC-4": "wet", "L-1": "own", "L-2": "own", "L-3": "own", "L-4": "own", "KS-1": "own", "KS-AAV": "dry", "LAV-AAV": "stack", "CW-P105": "stack", "LAV-P105": "stack", "WC-1A": "dry", "WC-1B": "dry", "WC-P112": "dry", "L-P112": "own", "BT-P112": "dry", "L-P119": "own", "BT-P119": "own", "WC-P119": "wet" });
+    // Lavatories I, J and K are each vented off their own trap arm.
+    expect(Object.fromEntries(venting.fixtures.map((f) => [f.mark, f.ventedBy]))).toEqual({ "WC-1": "wet", "WC-2": "wet", "WC-3": "wet", "WC-4": "wet", "L-1": "own", "L-2": "own", "L-3": "own", "L-4": "own", "KS-1": "own", "KS-AAV": "dry", "LAV-AAV": "stack", "CW-P105": "stack", "LAV-P105": "stack", "WC-1A": "dry", "WC-1B": "dry", "WC-P112": "dry", "L-P112": "own", "BT-P112": "dry", "L-P119": "own", "BT-P119": "own", "WC-P119": "wet", "LAV-I": "dry", "LAV-J": "dry", "LAV-K": "dry" });
     // The kitchenette sink joins the building drain downstream of the last wet-vented fixture on Level 1 (IPC 912.1): WC-1 at 4'-0", KS-1 at 3'-1".
     const drainJoint = (prefix: string) => Object.values(model.elements).find((el) => el.kind === "run_fitting" && el.id.startsWith(`${prefix}-`) && el.host?.segmentId === "san-main-s1");
     const ksJoint = drainJoint("san-ks1");

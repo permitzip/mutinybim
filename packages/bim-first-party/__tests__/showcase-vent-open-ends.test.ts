@@ -5,13 +5,14 @@
  * open below the roof are reported by vent-roof-review; the one through the
  * roof and the capped one are not. Beside them a vent with no roof over it ends
  * open below Level 2 (reported), a lavatory's own vent is capped (an error) and
- * a bathtub's vent wet vents a water closet (not reported).
+ * a bathtub's vent wet vents a water closet (not reported). Three lavatories,
+ * each vented off its own trap arm, are no circuit-vented battery.
  */
 import { placedConnectorProblems, validateModel, type ModelState } from "@permitzip/bim-kernel";
 import { DEFAULT_LINT_CONFIG, LintEngine } from "@permitzip/bim-lint";
-import { analyzeVentLayout } from "@permitzip/bim-pack-plumbing";
+import { analyzeVentLayout, checkCircuitVenting } from "@permitzip/bim-pack-plumbing";
 import { createShowcaseDemoModel } from "../src/seed";
-import { VENT_WET_TUB, VENT_CAPPED_LAV, VENT_END_ATTIC, VENT_END_NO_ROOF, VENT_END_ROOM, VENT_OPEN_ENDS_ELEVATION, VENT_OPEN_ENDS_SHEET, VENT_OPEN_ENDS_SYSTEM, ventLinkedRoofRows } from "../src/seed/showcase-vent-open-ends";
+import { VENT_ARM_LAVS, VENT_WET_TUB, VENT_CAPPED_LAV, VENT_END_ATTIC, VENT_END_NO_ROOF, VENT_END_ROOM, VENT_OPEN_ENDS_ELEVATION, VENT_OPEN_ENDS_SHEET, VENT_OPEN_ENDS_SYSTEM, ventLinkedRoofRows } from "../src/seed/showcase-vent-open-ends";
 import { withoutSheetLabels } from "../testing/showcase";
 
 describe("Showcase P-119: vents that end open below the roof", () => {
@@ -48,6 +49,14 @@ describe("Showcase P-119: vents that end open below the roof", () => {
       { vent: "C: OPEN IN ROOM", top: "8 ft", roof: "15 ft", measured: "Reported: ends open below the roof", bounds: "Reported: check by hand" },
       { vent: "D: CAPPED", top: "11 ft", roof: "17 ft", measured: "Nothing reported", bounds: "Nothing reported" },
     ]);
+  });
+
+  it("vents three lavatories off their own trap arms, and the circuit vent check reports nothing", () => {
+    const ids = VENT_ARM_LAVS.map((lav) => lav.id as string);
+    expect(analyzeVentLayout(m).fixtures.filter((f) => ids.includes(f.fixtureId)).map((f) => [f.ventedBy, f.armIds.length > 0])).toEqual([["dry", true], ["dry", true], ["dry", true]]);
+    expect(checkCircuitVenting(m)).toEqual([]);
+    const note = m.elements["note-p119-arm-vents"];
+    expect(JSON.stringify(note)).toContain("circuit-vent-check rule reports nothing here");
   });
 
   it("has no other venting finding on its own system, and its elements are valid", () => {
