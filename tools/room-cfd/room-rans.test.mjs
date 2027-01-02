@@ -46,7 +46,8 @@ test("require both transport solves per step and every wall in the endpoint y+ e
     "    patch face0 y+ : min = 2, max = 88, average = 41\n";
   assert.deepEqual(roomRansEvidence(log,2,["face0"]),{min:2,max:88});
   for (const bad of [log.replace(row("k"),""),log.replace(step,step+step),log.replace("1e-12","0.01"),
-    log.replace("1e-12","NaN"),log.replace("face0","face1"),log.replace("88","3")]) {
+    log.replace("1e-12","NaN"),log.replace("face0","face1"),log.replace("88","3"),
+    log.replace("Time = 2s","Time = 1s"),log.replace("Time = 2s","Time = NaN")]) {
     assert.throws(()=>roomRansEvidence(bad,2,["face0"]));
   }
 });
@@ -153,3 +154,13 @@ test("turbulent rectangular pressure solves retain the reviewed wall refinements
     }
     assert.ok(first[1]<first[0]);
   });
+
+test("read wall measurements only from the final verified turbulence step",()=>{
+  const row = field=>"DILUPBiCGStab:  Solving for "+field+", Initial residual = 0.1, Final residual = 1e-12, No Iterations 2\r";
+  const step = row("k")+row("epsilon");
+  const first = "Selecting RAS turbulence model realizableKE\nTime = 1s\r"+step;
+  const wall = "    patch face0 y+ : min = 2, max = 88, average = 41\r";
+  assert.throws(()=>roomRansEvidence(first+wall+"Time = 2s\r"+step,2,["face0"]),/wall/);
+  assert.deepEqual(roomRansEvidence(first+"Time=2s\r"+step+wall,2,["face0"]),{min:2,max:88});
+  assert.throws(()=>roomRansEvidence(first+row("k").replace("Iterations 2","Iterations ")+wall,1,["face0"]));
+});

@@ -54,26 +54,8 @@ export const wallMonitor = `
 // Check both transport equations on every physical step. A finite
 // endpoint alone cannot establish solver convergence during a restart.
 export function roomRansEvidence(log,steps,walls) {
-  verifyRans(log);
-  const rows = /^Time = |^\S+:\s+Solving for (k|epsilon), Initial residual = (\S+), Final residual = (\S+), No Iterations (\d+)$/gm;
-  let count = 0;
-  const fields = new Set();
-  for (const [,field,before,after,iterations] of log.matchAll(rows)) {
-    if (!field) {
-      if (count && fields.size!==2) throw Error("Missing turbulence solve.");
-      count++;
-      fields.clear();
-    } else {
-      if (!count || fields.has(field) || !(Number(before)>=0 && Number.isFinite(Number(before))) ||
-          !(Number(after)>=0 && Number(after)<=1e-10) || Number(iterations)>=1000) {
-        throw Error("Turbulence equation failed to converge.");
-      }
-      fields.add(field);
-    }
-  }
-  if (count!==steps || fields.size!==2) throw Error("Incomplete turbulence history.");
+  const last = verifyRans(log,{steps,room:true});
   const pending = new Set(walls);
-  const last = log.slice(log.lastIndexOf("\nTime = "));
   let min = Infinity, max = 0;
   for (const [,patch,lo,hi,mean] of last.matchAll(/patch (\S+) y\+ : min = (\S+), max = (\S+), average = (\S+)/g)) {
     const a = Number(lo), b = Number(hi), m = Number(mean);

@@ -121,6 +121,30 @@ test("a partial solve cannot reuse turbulence evidence from a previous timestep"
   assert.throws(() => verifyRans(log.replace("realizableKE","realizableKEOther")));
 });
 
+test("require both turbulence solves and increasing times on every timestep",()=>{
+  const k = "Solving for k, Initial residual = 0.1, Final residual = 0.001, No Iterations 2";
+  const e = "Solving for epsilon, Initial residual = 0.2, Final residual = 0.002, No Iterations 2";
+  const step = time => "Time = "+time+"\n"+k+"\n"+e+"\n";
+  const head = "Selecting RAS turbulence model realizableKE\n";
+  verifyRans(head+step("0.25s")+step("1.5e1s"));
+  const first = step("1s"), second = step("2s");
+  for (const bad of [
+    head+first.replace(e,"")+second,
+    head+first+second.replace(k,""),
+    head+first+second.replace("0.002","NaN"),
+    head+first+second.replace("0.002","-1"),
+    head+step("1s")+step("1s"),
+    head+step("2s")+step("1s"),
+    head+first+"  Time=NaN\n"+second,
+    head+first+"Time = 0 s\n"+second,
+    head+first.replace("0.002","0xF")+second,
+    head+step("1s")+step("NaN"),
+    head+step("1s")+step(""),
+  ]) {
+    assert.throws(()=>verifyRans(bad));
+  }
+});
+
 test("one connector may split over distinct ports with opposite transverse momentum",() => {
   const [supply,extract] = terminals;
   const ports = compilePorts([
@@ -139,4 +163,22 @@ test("one connector may split over distinct ports with opposite transverse momen
   assert.deepEqual(right.velocityMps,[1,1,0]);
   study.outlets[1].portId = "left";
   assert.throws(() => compileJets([study],ports,widths,292),/every supply/);
+});
+
+test("reject incomplete corrections even after both turbulence fields were solved",()=>{
+  const row = "Solving for k, Initial residual = 0.1, Final residual = 1e-12, No Iterations 2";
+  const log = "Selecting RAS turbulence model realizableKE\nTime = 1s\n"+row+"\n"+row.replace("for k","for epsilon")+"\n";
+  verifyRans(log+row);
+  for (const bad of [row.split(" No Iterations")[0],row+"x",row.replace("0.1","0x10"),"Solving for epsilon"]) {
+    assert.throws(()=>verifyRans(log+bad),/turbulence|k-epsilon/);
+  }
+});
+
+test("require the requested number of complete jet steps",()=>{
+  const row = "Solving for k, Initial residual = 0, Final residual = 0, No Iterations 0\n";
+  const step = time=>"Time = "+time+"s\n"+row+row.replace("for k","for epsilon");
+  const log = "Selecting RAS turbulence model realizableKE\n"+step(1)+step(3);
+  verifyRans(log,{steps:2});
+  assert.throws(()=>verifyRans(log,{steps:3}),/history/);
+  assert.throws(()=>verifyRans(log,{steps:1}),/history/);
 });

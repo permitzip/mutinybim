@@ -391,7 +391,7 @@ export async function thermalRoom({ domain, mapping, dimensionsM, maxCellM, init
       }
       const log = await execute("foamRun");
       if (grid.footprintM || turbulence) verifyClippedPressure(log,steps,algorithm);
-      if (jetModel) verifyRans(log);
+      if (jetModel) verifyRans(log,{steps});
       const wallYPlus = turbulence && roomRansEvidence(log,steps,walls);
       const series = await readFile(join(cwd,"postProcessing","heat",String(start),"wallHeatFlux.dat"),"utf8");
       const energyJ = integrateHeat(series,solidAreas,start,dt,steps);

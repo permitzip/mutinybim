@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { solverNumber, solverTime } from "./solver-history.mjs";
 // Host-owned Foundation 14 dictionaries. No dictionary fragments from the study.
 export const foamHeader = (object, kind="dictionary") =>
   `FoamFile { version 2.0; format ascii; class ${kind}; object ${object}; }\n`;
@@ -57,22 +58,45 @@ export function jetRans({ supplies, returns, walls, symmetry = [], wedges = [], 
   };
 }
 
-/** Check the actual model selection and both transport equations in the last solver step. */
-export function verifyRans(log) {
-  const last = log.slice(log.lastIndexOf("\nTime = "));
-  // A timestep may have several correctors. A valid first solve must
-  // not hide a later failed or truncated residual for the same field.
+/** Verify all transport solves and return just the final step for wall measurements. */
+export function verifyRans(log,{steps,room=false}={}) {
+  const transport = /^(?:(\S+:)[ \t]+)?Solving for (k|epsilon), Initial residual = (\S+), Final residual = (\S+), No Iterations (\d+)$/;
+  let count = 0, lastTime, lastIndex, selected = false;
   const solved = new Set();
-  for (const line of last.split("\n")) {
-    const field = /Solving for (k|epsilon),/.exec(line)?.[1];
-    if (!field) continue;
-    const residuals = /Initial residual = ([^,]+), Final residual = ([^,]+),/.exec(line);
-    if (!residuals || !residuals.slice(1).every(v => v.trim() && Number.isFinite(Number(v)) && Number(v)>=0)) {
+  for (const row of log.matchAll(/^.+$/gm)) {
+    const line = row[0].trim();
+    if (line.startsWith("Selecting RAS turbulence model ")) {
+      if (count || line!=="Selecting RAS turbulence model realizableKE") {
+        throw Error("Unexpected turbulence model selection.");
+      }
+      selected = true;
+      continue;
+    }
+    const time = solverTime(line, lastTime, "turbulence");
+    if (time !== undefined) {
+      if (!selected || (count && solved.size!==2)) throw Error("Missing realizable k-epsilon solution evidence.");
+      lastTime = time;
+      lastIndex = row.index;
+      count++;
+      solved.clear();
+      continue;
+    }
+    if (!/\bSolving[ \t]+for[ \t]+(?:k|epsilon)\b/.test(line)) continue;
+    const match = transport.exec(line);
+    if (!count || !match) throw Error("Incomplete turbulence solve.");
+    const [,solver,field,before,after,iterations] = match;
+    if (![before,after].every(v => solverNumber(v)>=0) ||
+        !Number.isSafeInteger(Number(iterations))) {
       throw Error("Invalid realizable k-epsilon solution evidence.");
+    }
+    // Jets may have several correctors. Room steps require one converged solve per field.
+    if (room && (!solver || solved.has(field) || Number(after)>1e-10 || Number(iterations)>=1000)) {
+      throw Error("Turbulence equation failed to converge.");
     }
     solved.add(field);
   }
-  if (!/Selecting RAS turbulence model realizableKE\s*$/m.test(log) || solved.size!==2) {
-    throw Error("Missing realizable k-epsilon solution evidence.");
+  if (!count || solved.size!==2 || ((room || steps!==undefined) && count!==steps)) {
+    throw Error("Incomplete turbulence history.");
   }
+  return log.slice(lastIndex);
 }

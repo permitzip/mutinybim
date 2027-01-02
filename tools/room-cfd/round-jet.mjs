@@ -79,7 +79,7 @@ export async function roundJetBenchmark(signal) {
     await run("blockMesh");
     const check = await run("checkMesh");
     if (!check.includes("Mesh OK.")) throw Error("OpenFOAM rejected the round jet mesh.");
-    verifyRans(await run("foamRun"));
+    verifyRans(await run("foamRun"),{steps:iterations});
     const sample = async n => measureRoundJet(velocityCells(await readFile(join(cwd,String(n),"U"),"utf8"),nx*(nj+nr)));
     const before = await sample(iterations-200);
     const after = await sample(iterations);
