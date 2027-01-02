@@ -184,6 +184,33 @@ test("listener failures surface without closing the socket or losing queued mess
   }
 });
 
+test("the same model after a reconnect keeps the page's objects, as it does over text", async () => {
+  const hub = await serve();
+  const onView = jest.fn();
+  const client = new SyncClient({ send: jest.fn(), close: jest.fn() }, actor, { onView });
+  async function join() {
+    let finish!: () => void;
+    const live = new Promise<void>(resolve => { finish = resolve; });
+    client.opened(true);
+    const { conn, frames } = line(data => client.receiveSocket(Uint8Array.from(data).buffer), raw => raw === "end" ? client.receiveSocket(raw, finish) : client.receiveSocket(raw));
+    hub.join(conn);
+    await hub.handle(conn, hello());
+    conn.send("end");
+    await live;
+    hub.leave(conn);
+    client.closed();
+    expect(frames.some(frame => typeof frame !== "string")).toBe(true);
+    return client.confirmedModel();
+  }
+  try {
+    const first = await join();
+    expect(first).toEqual(model);
+    const views = onView.mock.calls.length;
+    expect(await join()).toBe(first);
+    expect(onView).toHaveBeenCalledTimes(views);
+  } finally { client.dispose(); }
+});
+
 test("a shared revision keeps each reader's permissions and filtered content separate", async () => {
   const hub = await serve();
   async function read(id: string, canWrite: boolean, label?: string) {

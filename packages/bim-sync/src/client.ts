@@ -773,7 +773,7 @@ export class SyncClient implements SyncAdapter {
         return;
       }
       this.events.onModelArriving?.((part.index + 1) / part.count);
-      if (welcome && reads === this.reads) this.act(welcome);
+      if (welcome && reads === this.reads) this.act(welcome, true);
     }).catch(error => {
       // Surface listener failures like synchronous WebSocket callbacks. Keep
       // the read queue usable, since another download cannot fix a handler.
