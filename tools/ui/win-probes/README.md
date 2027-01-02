@@ -25,3 +25,9 @@ This folder is **never** imported by product code (`packages/`, `apps/`,
 4. Generate a normalized twin with `normalizeProbeCapture` so re-runs on the same OS diff empty and real UIA drift shows up cleanly.
 5. Validate the capture manifest with `validateProbeRunManifest` (missing, empty, invalid, or placeholder captures fail closed).
 6. Record measured observations in `ledger.json` and validate with `validateFindingsLedger`.
+
+## Citing the ledger, and committing captures (`ledger-checks.ts`)
+
+- Driver code cites the row it relies on in a comment: `// ledger: W2-1`, or a list such as `// ledger: W2-1, W3-1`. A test checks that every citation under `tools/ui/` names a row the ledger has, and that the row is measured, not `deferred`.
+- A measured row's `captureRef` names a redacted capture under `captures/` for the row's own probe, for example `captures/<run>/W2.json`. Its normalized twin sits beside it as `W2.normalized.json`, written with `serializeNormalizedTwin`.
+- Every JSON file under `captures/` is checked in CI, cited or not: the capture gate, the redaction check, and that the twin matches the capture. A `*.raw.json` there fails. `captures/raw/` is git-ignored scratch space and is skipped.

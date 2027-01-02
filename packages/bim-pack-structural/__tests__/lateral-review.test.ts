@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { lateralReviewSignatures, type LateralSegment } from "../src/lateral/lateral-from-model";
 
-function read({ x = 2000, reversed = false, typeId = "A", edition = "2022", sourceReference = "Project record" } = {}) {
+function read({ floorDepth = 0, x = 2000, reversed = false, typeId = "A", edition = "2022", sourceReference = "Project record" } = {}) {
   const segment: LateralSegment = {
     id: "s", wallId: "w", lineId: "l", typeId, a: { x: reversed ? 3000 : 0, y: 0 }, b: { x: reversed ? 0 : 3000, y: 0 },
     t0: 0, t1: 3000, lengthMm: 3000, effectiveMm: 3000, heightMm: 3000, baseZ: 0, topZ: 3000, aspect: 1, counted: true, share: 1, why: null, dead: { force: 0, moment: 0 }, base: [],
@@ -12,7 +12,10 @@ function read({ x = 2000, reversed = false, typeId = "A", edition = "2022", sour
   return lateralReviewSignatures({
     settings: { wallTypes, options: {}, basis: null, review: null, verified: [], lines: [], diaphragms: [] },
     diaphragms: [{ id: "d", kind: "roof", levelId: null, distribution: "rigid", z: 3000, areaMm2: 35e6, shape: { outline, holes } }],
-    segments: [segment], lines: [], chords: [],
+    segments: [segment], lines: [{
+      id: "l", dir: "x", diaphragmId: "d", position: 0, walls: ["w"], countedLengthMm: 3000, baseZ: 0, topZ: 3000, standsOn: { kind: "foundation" },
+      segments: [segment, { ...segment, id: "above", baseZ: 3000 + floorDepth, topZ: 6000 + floorDepth, base: [{ share: 1, on: { kind: "diaphragm", id: "d" } }] }],
+    }], chords: [],
   }, { status: "recorded", edition, sourceReference, adoptedAs: null });
 }
 
@@ -32,4 +35,9 @@ test("the reviewed force basis follows the recorded edition and its source", () 
 
 test("reversing a wall swaps the physical connections even when its sorted extents match", () => {
   expect(read({ reversed: true }).geometry).not.toBe(read().geometry);
+});
+
+test("a force review follows the shear lever arm through a deck, including a depth added to a previously flush seat", () => {
+  expect(read({ floorDepth: 250 }).forces).not.toBe(read().forces);
+  expect(read({ floorDepth: 250 }).forces).not.toBe(read({ floorDepth: 300 }).forces);
 });

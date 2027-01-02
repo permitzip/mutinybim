@@ -17,6 +17,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`checks.loadedHandover`](#checksloadedhandover): Check declared holder intervals and capacities in newtons.
 - [`checks.scissorLift`](#checksscissorlift): Check a declared symmetric scissor lift over the entire angle interval.
 - [`checks.momentBalance`](#checksmomentbalance): Check the opening moment of a hinged deck with a constrained lip over the declared angle and load ranges.
+- [`checks.wheelLoads`](#checkswheelloads): How hard each wheel of a placed vehicle presses on the ground, level or on a grade and cross slope together, and whether it tips.
 - [`checks.trailerHitch`](#checkstrailerhitch): Check how far a trailer folds at its hitch along a declared path, such as backing up to a dock.
 - [`checks.drivenMotion`](#checksdrivenmotion): Check a declared tree of rotating, sliding or plumb frames over ranges in metres and degrees.
 - [`checks.safetyZones`](#checkssafetyzones): Checks a move (steered vehicle, straight slide, turn/slew, or polyline path) or a standing position against live operational site-safety zones (`exclusion`, `pedestrian_route`, `swing_sector`, `fall_zone`, `reversing_path`) created with `civil.createSafetyZone`.
@@ -614,21 +615,96 @@ export default defineScript({
 
 </details>
 
-## checks.trailerHitch
+## checks.wheelLoads
 
-Check how far a trailer folds at its hitch along a declared path, such as backing up to a dock. The trailer has one unsteered axle and its hitch is over the middle of the towing vehicle's rear axle. Give up to 8 segments: signed length in metres (negative reverses, 40 m in all) and curvature in 1/m (0 is straight). Angles are radians. The start angle is a range, and the answer holds for every angle in it. Outside means the limit is passed somewhere on the way, even if the trailer comes back. Exactly at the limit reads not_proven. Pass { witness } to replay a receipt against the current declaration. This is the angle only: no swept path, clearance, tire slip, offset hitch or equipment rating.
+How hard each wheel of a placed vehicle presses on the ground, level or on a grade and cross slope together, and whether it tips. Wheel places and sizes come from the part's own model. Say which wheels are on which axle, and give its weight and center of mass as ranges: nothing is assumed for them. Each load is the lowest and the highest over every case of what you gave. Balance can't settle how four wheels share, so each gets a range, never an even split. `balanced` names wheels a linkage makes share alike, such as a tandem's two on one side. It is refused on a slope or under a pull, where that no longer holds: leave it out there. `springs` narrows it with spring rates on a stiff frame, if no wheel can leave the ground. `drawbar` adds a steady pull: it takes load off the front. `limits` answers met, short or not_proven. `mayLift` marks a wheel or axle that may carry nothing, and `tipping` says over which wheels it goes. Steady only: no sliding, braking, turning, bumps, tire squash or floor strength. Compare it with wheel scales.
 
 ```ts
-trailerHitch(input: TrailerHitchInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: TrailerHitchCheck }>
+wheelLoads(ctx: ScriptContext, spec: WheelLoadSpec): Promise<WheelLoadReport>
 ```
 
-Topics: trailer, hitch angle, jackknife, reversing, back up a trailer, checks.trailerHitch, G-477
+Topics: wheel load, axle load, center of mass, center of gravity, ramp, grade, cross slope, tip over, towing, drawbar, tandem, tire, forklift, floor load, checks.wheelLoads, G-480
+
+Search phrases: how much load is on each wheel, axle weight on a ramp, will the forklift tip, weight transfer when towing
 
 <details><summary>Example script</summary>
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
-/** The declared paths on G-477: how far a centered trailer folds at its hitch. The angle only, not what the trailer sweeps. */
+/**
+ * How hard each wheel of the two site dumpers on Showcase sheet G-480 presses on the ground.
+ *
+ * The wheels' places and sizes are read from the modeled dumper. The weights, centers of mass, pull and limits are
+ * samples typed here, no maker's: weigh the real machine and replace them. Loads are in kN, each the lowest and the
+ * highest it can be, rounded outward. Zero means that wheel may carry nothing. It changes nothing.
+ *
+ * Run it: `npm run example -- check-wheel-loads`.
+ */
+import { checks, defineScript, units, type WheelLoadSpec } from "@permitzip/bim-script";
+
+const meters = (low: number, high: number) => [units.m(low), units.m(high)] as const;
+const kN = (value: number) => units.of("force", value, "kN");
+const percent = (value: number) => units.of("slope", value, "%");
+
+const loaded: Omit<WheelLoadSpec, "part"> = {
+  axles: [
+    { id: "front", wheels: ["front_wheel_left", "front_wheel_right"] },
+    { id: "rear", wheels: ["rear_wheel_left", "rear_wheel_right"] },
+  ],
+  weight: [units.of("mass", 4200, "kg"), units.of("mass", 4600, "kg")],
+  // From the part's own middle: x to the right, y ahead, z up from the ground.
+  center: { x: meters(-0.05, 0.05), y: meters(0.2, 0.35), z: meters(0.85, 1) },
+  ground: "level",
+  // The most the front axle should carry, and the least the rear one should, since it steadies the machine.
+  limits: [{ axle: "front", max: kN(34) }, { axle: "rear", min: kN(9) }],
+};
+const cases: readonly { readonly label: string; readonly mark: string; readonly more: Partial<WheelLoadSpec> }[] = [
+  { label: "Level, loaded", mark: "WHEELS-1", more: {} },
+  { label: "Level, rear axle pivots at its middle", mark: "WHEELS-1", more: { balanced: [["rear_wheel_left", "rear_wheel_right"]] } },
+  { label: "Up 15%, left side high by 5%", mark: "WHEELS-1", more: { ground: { grade: percent(15), crossSlope: percent(5) } } },
+  { label: "Down 15%", mark: "WHEELS-1", more: { ground: { grade: percent(-15), crossSlope: percent(0) } } },
+  { label: "Level, towing 6 to 8 kN", mark: "WHEELS-1", more: { drawbar: { pull: [kN(6), kN(8)], down: [kN(0), kN(0.5)], at: { x: meters(0, 0), y: meters(-1.6, -1.5), z: meters(0.45, 0.55) } } } },
+  { label: "Skip raised, load still in it", mark: "WHEELS-2", more: { center: { x: meters(-0.05, 0.05), y: meters(0.95, 1.1), z: meters(1.2, 1.5) } } },
+];
+
+export default defineScript({
+  kind: "layout",
+  notes: { publicNote: "Worked out how hard each wheel of two dumpers presses." },
+  reads: { kinds: ["part"] },
+  parameters: {},
+  async run(ctx) {
+    const parts = ctx.model.ofKind("part");
+    for (const { label, mark, more } of cases) {
+      const part = parts.find((p) => p.mark === mark);
+      if (!part) {
+        ctx.report("Open Showcase", "Use the dumpers on G-480 for this check.");
+        return;
+      }
+      const { verdict, tips, sharing, wheels, axles, reasons } = await checks.wheelLoads(ctx, { ...loaded, ...more, part });
+      const loads = [...axles, ...wheels].map(({ id, load }) => [id, load && [Math.floor(units.in_(load[0], "kN") * 10) / 10, Math.ceil(units.in_(load[1], "kN") * 10) / 10]] as const);
+      ctx.report(label, { verdict, tips, sharing, kN: Object.fromEntries(loads), reasons });
+    }
+  },
+});
+```
+
+</details>
+
+## checks.trailerHitch
+
+Check how far a trailer folds at its hitch along a declared path, such as backing up to a dock. The trailer has one unsteered axle. Its hitch is over the towing vehicle's unsteered axle unless hitchSetBackM says how far behind it is (up to 5 m, negative for ahead, as on a fifth wheel). For a wagon or dolly whose front axle steers with its tongue, trailerAxleDistanceM is hitch to front axle and secondJoint gives the distance from there to the rear axle, its own start angle and its own limit. The verdict then covers both joints, with each joint's own under hitchVerdict and secondJoint. At the hitch the angle is towing heading minus trailer or tongue heading, and at the second joint tongue heading minus body heading, left turns positive. Give up to 8 segments: signed length in metres (negative reverses, 40 m in all) and curvature in 1/m (0 is straight). Angles are radians. The start angle is a range, and the answer holds for every angle in it. Outside means the limit is passed somewhere on the way, even if the trailer comes back. Exactly at the limit reads not_proven, and so does a range too wide to tell. With a set back or a second joint, a not_proven verdict comes with a reason. Pass { witness } to replay a receipt against the current declaration. Flat ground, no tire slip. Two fixed axles can be given as one midway between them only when they carry equal load. This is the angle only: no swept path, clearance, grip or equipment rating.
+
+```ts
+trailerHitch(input: TrailerHitchInput, replay?: { witness: unknown }): Promise<{ witness: unknown; check: TrailerHitchCheck }>
+```
+
+Topics: trailer, hitch angle, jackknife, reversing, back up a trailer, hitch offset, fifth wheel, wagon, dolly, checks.trailerHitch, G-477
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** The declared paths on G-477: how far a trailer folds at its hitch, and a wagon at both its joints. The angles only, not what the trailer sweeps. */
 import { checks, defineScript, type TrailerHitchInput } from "@permitzip/bim-script";
 
 export default defineScript({
@@ -641,15 +717,26 @@ export default defineScript({
       trailerAxleDistanceM: 8, initialAngleRad: [0.1, 0.1], limitRad: 0.3,
       segments: [{ signedLengthM: 10, curvaturePerM: 0 }],
     };
+    // 2.8 m around a 4 m radius is 40 degrees of turn.
+    const turn: TrailerHitchInput = { trailerAxleDistanceM: 4.5, initialAngleRad: [0, 0], limitRad: 0.6, segments: [{ signedLengthM: 2.8, curvaturePerM: 0.25 }] };
+    const wagon: TrailerHitchInput = {
+      trailerAxleDistanceM: 2, hitchSetBackM: 1, initialAngleRad: [0.05, 0.05], limitRad: 0.6,
+      secondJoint: { axleDistanceM: 3, initialAngleRad: [-0.05, -0.05], limitRad: 0.6 },
+      segments: [{ signedLengthM: -4.5, curvaturePerM: 0 }],
+    };
     const cases: readonly (readonly [string, TrailerHitchInput])[] = [
       ["Pull forward", forward],
       ["Back up, then pull forward", { ...forward, segments: [{ signedLengthM: -12, curvaturePerM: 0 }, { signedLengthM: 12, curvaturePerM: 0 }] }],
       ["Start at the limit", { ...forward, initialAngleRad: [0.3, 0.3] }],
+      ["Tight turn, hitch over the axle", turn],
+      ["Tight turn, hitch 2.2 m behind it", { ...turn, hitchSetBackM: 2.2 }],
+      ["Back up a wagon", wagon],
     ];
     for (const [name, input] of cases) {
       const { witness } = await checks.trailerHitch(input);
       const { check } = await checks.trailerHitch(input, { witness });
       ctx.report(name, check.status === "accepted" ? check.verdict : check.reason);
+      if (check.status === "accepted" && check.secondJoint) ctx.report(`${name}, second joint`, check.secondJoint.verdict);
     }
   },
 });

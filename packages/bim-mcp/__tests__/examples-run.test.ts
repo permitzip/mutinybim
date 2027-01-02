@@ -2362,10 +2362,16 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(result.report).toMatchObject([{ value: "met" }, { value: "short" }]);
   }, 120_000);
 
-  it("check-trailer-hitch tells the three declared paths apart without saving", async () => {
+  it("check-wheel-loads answers for both dumpers on G-480 without saving", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["check-wheel-loads"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(result.steps).toBe(0);
+    expect(result.report?.map((row) => (row.value as { verdict?: string }).verdict)).toEqual(["met", "met", "met", "not_proven", "met", "short"]);
+  }, 120_000);
+
+  it("check-trailer-hitch tells its declared paths apart, and a wagon's two joints, without saving", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["check-trailer-hitch"] ?? "", { repoRoot: REPO_ROOT });
     expect(result.steps).toBe(0);
-    expect(result.report?.map((row) => row.value)).toEqual(["within_declared_limit", "outside_declared_limit", "not_proven"]);
+    expect(result.report?.map((row) => row.value)).toEqual(["within_declared_limit", "outside_declared_limit", "not_proven", "within_declared_limit", "outside_declared_limit", "outside_declared_limit", "outside_declared_limit"]);
   }, 120_000);
 
   it("check-driven-arm independently replays the G-451 stick at the peg without saving", async () => {

@@ -4,6 +4,7 @@ import { ClientNotificationSchema, ClientRequestSchema } from "@modelcontextprot
 import { onTimedWork } from "@permitzip/bim-kernel";
 import { isOwnTool } from "@permitzip/bim-mcp";
 import { KNOWN_CLIENT_TYPES } from "@permitzip/bim-sync";
+import { elapsedWebTime, watchWebLatency } from "./web-latency";
 
 const PERIOD_MS = 1000;
 const WARN_LATE_MS = 2000;
@@ -27,7 +28,11 @@ function startDoing(name: string): () => void {
   if (!stopWatching) return notWatched;
   const one: Doing = { name, since: performance.now() };
   doing.add(one);
-  return () => { if (doing.delete(one)) done.push(one); };
+  return () => {
+    if (!doing.delete(one)) return;
+    done.push(one);
+    elapsedWebTime(one.name, one.since);
+  };
 }
 
 /** Only names the code itself lists: a method, message or tool name comes from outside and could hold anything. */
@@ -117,6 +122,7 @@ const kindOf = (entry: object) =>
 export function watchLoopDelay(): () => void {
   stopWatching?.();
   let last = performance.now();
+  const latency = watchWebLatency(last);
   let cpu = process.cpuUsage();
   let heap = process.memoryUsage().heapUsed;
   let work = new Map<string, Held>();
@@ -136,6 +142,7 @@ export function watchLoopDelay(): () => void {
   collections.observe({ entryTypes: ["gc"] });
   const timer = setInterval(() => {
     const now = performance.now();
+    latency.tick(now);
     const elapsed = now - last;
     last = now;
     const usage = process.cpuUsage();
@@ -180,6 +187,7 @@ export function watchLoopDelay(): () => void {
     clearInterval(timer);
     collections.disconnect();
     stopTiming();
+    latency.stop();
     doing.clear();
     done = [];
   }

@@ -76,7 +76,7 @@ const ratio = scaleText;
 const fmt = (v) => String(Math.round(v));
 const fmt1 = (v) => String(Math.round(v * 10) / 10);   // angles
 const wsz = (v) => (ftin() ? sizeText(v) : String(v));   // a weld's size as given in mm, or in inches
-const PLAN_BAND = 1000;   // an elevation's depth is a setting now (elevdepth.js, DC.132)
+export const PLAN_BAND = 1000;   // an elevation's depth is a setting now (elevdepth.js, DC.132)
 let AREA = { x0: 15, x1: 405, y0: 58, y1: 270 };        // drawing area above the title block band
 function usePaper(key, block) {
   const p = withStrip(paperOf(key), block);
@@ -84,6 +84,7 @@ function usePaper(key, block) {
   AREA = { x0: 15, x1: p.w - 15, y0: p.strip ? 16 : 58, y1: p.h - 27 };
 }
 
+const WITHHELD = 'WITHHELD';   // MutinyBIM change: a member that is left out has no mark
 const LEAST = 2.2;   // MutinyBIM change: no letters smaller than this on the caller's sheet
 const STYLE = {
   outline: { w: 0.35 }, thick: { w: 0.5 }, thin: { w: 0.18 },
@@ -109,13 +110,14 @@ function sheetBuilder() {
     C(c, r, o = {}) { items.push({ k: 'circle', c, r, w: o.w ?? 0.3, dash: o.dash || null, fill: !!o.fill }); },
     rect(x0, y0, x1, y1, o = {}) { S.P([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], { ...o, closed: true }); },
     /** Horizontal dimension from paper x1 to x2, dimension line at paper y, extension lines from `from`. */
-    dimH(x1, x2, y, from, value, view, out = 0, avoid = null) {
+    dimH(x1, x2, y, from, value, view, out = 0, avoid = null, inner = false) {   // MutinyBIM change: `inner`, a space between two others whose figure goes across the line when it has no room
       track.begin(view, 'h', from, 'd' + sigOf([value]));
       const sg = y < from ? -1 : 1, dim = ++nDim, thin = { ...STYLE.thin, dim };
       S.P([[x1, from], [x1, y + sg * 1.5]], thin); S.P([[x2, from], [x2, y + sg * 1.5]], thin);
       S.P([[x1, y], [x2, y]], { ...thin, dimRec: dimRec('h', from, value, x2 - x1) });
       for (const x of [x1, x2]) S.P([[x - 0.9, y - 0.9], [x + 0.9, y + 0.9]], { w: 0.35, dim });
       const H = dimStyle().h, label = lenText(value), tw = textWidth(label, H), fits = Math.abs(x2 - x1) >= tw + 1;
+      if (inner && !fits) out = 0;
       // too short for its figure: the figure goes outside the end nearer the chain's end
       const tx = fits || !out ? (x1 + x2) / 2 : out < 0 ? Math.min(x1, x2) - tw / 2 - 1.2 : Math.max(x1, x2) + tw / 2 + 1.2;
       let ty = y + (fits || out ? far(0.8) : -far(3.2));
@@ -125,15 +127,16 @@ function sheetBuilder() {
       dims.push({ dir: 'h', value: Math.round(value), view });
       track.end();
     },
-    dimV(y1, y2, x, from, value, view, out = 0, avoid = null) {
+    dimV(y1, y2, x, from, value, view, out = 0, avoid = null, inner = false) {   // MutinyBIM change: `inner`, as in dimH
       track.begin(view, 'v', from, 'd' + sigOf([value]));
       const sg = x < from ? -1 : 1, dim = ++nDim, thin = { ...STYLE.thin, dim };
       S.P([[from, y1], [x + sg * 1.5, y1]], thin); S.P([[from, y2], [x + sg * 1.5, y2]], thin);
       S.P([[x, y1], [x, y2]], { ...thin, dimRec: dimRec('v', from, value, y2 - y1) });
       for (const y of [y1, y2]) S.P([[x - 0.9, y - 0.9], [x + 0.9, y + 0.9]], { w: 0.35, dim });
       const H = dimStyle().h, label = lenText(value), tw = textWidth(label, H), fits = Math.abs(y2 - y1) >= tw + 1;
+      if (inner && !fits) out = 0;
       const ty = fits || !out ? (y1 + y2) / 2 : out < 0 ? Math.min(y1, y2) - tw / 2 - 1.2 : Math.max(y1, y2) + tw / 2 + 1.2;
-      let tx = x - far(0.8);
+      let tx = inner && !fits ? x + (sg < 0 ? -2.1 : 2.1 + H) : x - far(0.8);
       const o = { align: 'center', rot: Math.PI / 2, dim };
       if (avoid) { for (let i = 0; i < 3 && avoid.some((b) => overlap(b, textBox(label, tx, ty, H, o))); i++) tx += sg * far(2.8); avoid.push(textBox(label, tx, ty, H, o)); }
       S.T(label, tx, ty, H, o);
@@ -146,7 +149,8 @@ function sheetBuilder() {
       track.begin(view, 'h', from, 'c' + sigOf(vals));
       const mid = (vals[0] + vals[vals.length - 1]) / 2;
       const avoid = [];
-      if (vals.length > 2) for (let i = 1; i < vals.length; i++) S.dimH(X(vals[i - 1]), X(vals[i]), y, from, vals[i] - vals[i - 1], view, (vals[i - 1] + vals[i]) / 2 < mid ? -1 : 1, avoid);
+      if (vals.length > 2) for (let i = 1; i < vals.length; i++) S.dimH(X(vals[i - 1]), X(vals[i]), y, from, vals[i] - vals[i - 1], view, (vals[i - 1] + vals[i]) / 2 < mid ? -1 : 1, avoid, view === 'field' && i > 1 && i < vals.length - 1);
+      if (view === 'field' && vals.some((v, i) => i > 1 && i < vals.length - 1 && X(v) - X(vals[i - 1]) < textWidth(lenText(v - vals[i - 1]), dimStyle().h) + 1)) step += Math.sign(step) * 3.4;   // MutinyBIM change: clear of a figure under the line
       S.dimH(X(vals[0]), X(vals[vals.length - 1]), vals.length > 2 ? y + step : y, from, vals[vals.length - 1] - vals[0], view);
       track.end();
     },
@@ -155,7 +159,8 @@ function sheetBuilder() {
       track.begin(view, 'v', from, 'c' + sigOf(vals));
       const mid = (vals[0] + vals[vals.length - 1]) / 2;
       const avoid = [];
-      if (vals.length > 2) for (let i = 1; i < vals.length; i++) S.dimV(Y(vals[i - 1]), Y(vals[i]), x, from, vals[i] - vals[i - 1], view, (vals[i - 1] + vals[i]) / 2 < mid ? -1 : 1, avoid);
+      if (vals.length > 2) for (let i = 1; i < vals.length; i++) S.dimV(Y(vals[i - 1]), Y(vals[i]), x, from, vals[i] - vals[i - 1], view, (vals[i - 1] + vals[i]) / 2 < mid ? -1 : 1, avoid, view === 'field' && i > 1 && i < vals.length - 1);
+      if (view === 'field' && vals.some((v, i) => i > 1 && i < vals.length - 1 && Y(v) - Y(vals[i - 1]) < textWidth(lenText(v - vals[i - 1]), dimStyle().h) + 1)) step += Math.sign(step) * 3.4;   // MutinyBIM change: clear of a figure beside the line
       S.dimV(Y(vals[0]), Y(vals[vals.length - 1]), vals.length > 2 ? x + step : x, from, vals[vals.length - 1] - vals[0], view);
       track.end();
     },
@@ -191,13 +196,17 @@ function sheetBuilder() {
      * over the place, or beside it when side is −1 or 1 (a weld's arrow comes from the other side); further off where that spot is
      * taken. Away from its place a mark gets a leader line.
      */
-    marksAt(marks, { x, top, y = top, side = 0 }, h = 2.2, o = {}) {
+    marksAt(marks, { x, top, y = top, side = 0, beside = null }, h = 2.2, o = {}) {
       const s = marks.join(', '), opt = { align: 'center', ...o }, w = textWidth(s, h, opt.bold), x0 = x + side * (w / 2 + 1);
       const ats = [0, 1, 2, 3, 4].flatMap((i) => [0, 4, -4, 8, -8, 12, -12].map((dx) => [x0 + dx, y + 2 + i * (h + 1.4)]));
       const open = ats.filter((p) => S.open(textBox(s, p[0], p[1], h, opt)));
       const leads = (p) => p[0] === x0 && p[1] <= top + 2.1 || !S.marks.some((b) => crossesBox([x, top], [Math.min(Math.max(x, p[0] - w / 2), p[0] + w / 2), p[1] - 0.6], b));   // its leader not through another mark
-      const [lx, ly] = open.find((p) => leads(p) && !linesAt(S, s, p[0], p[1], h, opt)) || open.find(leads) || open[0] || ats[0];   // MutinyBIM change: off the lines drawn too, where there is such a place
-      if (lx !== x0 || ly > top + 2.1) {
+      // MutinyBIM change: off the lines drawn too, where there is such a place, then next to a plate under the member, with a short line to its edge
+      const clear = open.find((p) => leads(p) && !linesAt(S, s, p[0], p[1], h, opt, beside ? 0.6 : 0));
+      const next = clear || !beside ? null : [[beside.x0, -1], [beside.x1, 1]].map(([edge, d]) => ({ edge, d, p: [edge + d * (w / 2 + 3), beside.y] })).find(({ p }) => S.open(textBox(s, p[0], p[1], h, opt)) && !linesAt(S, s, p[0], p[1], h, opt));
+      const [lx, ly] = clear || next?.p || open.find(leads) || open[0] || ats[0];
+      if (next) S.P([[next.edge, ly + h * 0.35], [next.edge + next.d * 2.5, ly + h * 0.35]], { w: 0.18 });
+      else if (lx !== x0 || ly > top + 2.1) {
         const u = ly - 0.6, at = Math.min(Math.max(x, lx - w / 2), lx + w / 2);
         S.P([[x, top], [at, u]], { w: 0.18 });
         for (const f of [0.2, 0.4, 0.6, 0.8]) { const p = [x + (at - x) * f, top + (u - top) * f]; S.taken.push({ x0: p[0] - 0.3, x1: p[0] + 0.3, y0: p[1] - 0.3, y1: p[1] + 0.3 }); }   // MutinyBIM change: a weld symbol keeps off this leader
@@ -219,7 +228,7 @@ function sheetBuilder() {
      * says a groove. both: a fillet on the other side too; pending: PENDING in the tail; tail: more to say there; reach, lift: how far the reference line
      * stands from the arrow, more than usual.
      */
-    weldSymbol(tip, size, { allAround = false, both = false, pending = false, tail = '', cjp = null, pjp = null, length = '', reach = 5, lift = 0, dir: want = 1 } = {}) {
+    weldSymbol(tip, size, { allAround = false, both = false, pending = false, tail = '', cjp = null, pjp = null, length = '', reach = 5, lift = 0, dir: want = 1, under = 0 } = {}) {   // MutinyBIM change: `under`, how far below the arrow there is room too
       const g = [cjp, pjp].find((q) => q?.angle) || null, root = g && (cjp || g.root > 0) ? tenthText(g.root) : '', gw = g ? Math.max(4, (textWidth(root, 1.8) + 0.5) * 2.2) : 0;   // gw: how wide the bevel is drawn, its root opening inside it
       const se = pjp?.depth ? tenthText(pjp.depth) + '(' + (pjp.throat ? tenthText(pjp.throat) : '?') + ')' : '', sw = se ? textWidth(se, 2) + 1 : 0;
       const fillet = !cjp && !pjp && !(pending && !size), note = [cjp ? 'CJP' : '', pending ? t('sheet.weld.tbd') : '', tail].filter(Boolean).join(' ');
@@ -233,10 +242,11 @@ function sheetBuilder() {
       const cost = (d, u, r) => {
         const b = box(d, u, r), knee = [tip[0] + d * (reach + r), tip[1] + u];
         return (S.open(b) ? 0 : 1000) + (lines.some((q) => crossesBox(q.p, q.q, b)) ? 300 : 0) + (S.marks.some((m) => crossesBox(tip, knee, m)) ? 300 : 0)
-          + ([0.2, 0.4, 0.6, 0.8].some((f) => S.taken.some((t) => overlap(t, spot(f, d, u, r)))) ? 40 : 0) + (d === want ? 0 : 3) + u - lift + r * 1.5;
+          + ([0.2, 0.4, 0.6, 0.8].some((f) => S.taken.some((t) => overlap(t, spot(f, d, u, r)))) ? 40 : 0) + (d === want ? 0 : 3) + Math.abs(u - lift) + r * 1.5;
       };
       let best = null;
       for (const u of [...(g ? [] : [6]), 9.5, 13, 16.5, 20, 23.5, 27, 30.5, 34].map((v) => v + lift)) for (const r of [0, 4, 8, 12, 16]) for (const d of [want, -want]) { const c = cost(d, u, r); if (!best || c < best.c) best = { c, d, u, r }; }
+      if (best.c >= 300) for (const u of [-7, -9.5, -13, -16.5, -20].filter((v) => v - 3.2 > -under)) for (const r of [0, 4, 8, 12, 16]) for (const d of [want, -want]) { const c = cost(d, u, r); if (c < best.c) best = { c, d, u, r }; }
       const dir = best.d, up = best.u;
       reach += best.r;
       const kx = tip[0] + dir * reach, ky = tip[1] + up;                 // the leader's knee = the reference line's start
@@ -764,7 +774,7 @@ export function planSheet(state, built, marks, level, i) {
   tpl?.plan(S, { M, prims, level, area: AREA, part: state.part, frame: { x0: px0, y0: py0, x1: px1, y1: py1 }, named: { x: gx.length > 0, y: gy.length > 0 } });
   S.T(t('sheet.plan.title', { level: level.name }) + ' (' + levelText(level.z) + ')  ' + ratio(s), AREA.x0 + 2, AREA.y1 + 8, 3.5, { bold: true });
   S.T(t('sheet.plan.sub', { below: lenText(below), above: lenText(above) }), AREA.x0 + 2, AREA.y1 + 3.5, 2);
-  return { id: 'plan:' + level.name, kind: 'plan', title: t('sheet.plan.title', { level: level.name }), scale: ratio(s), per: s, S, sortKey: i, at: { M, lo: view.lo, hi: view.hi }, shows: prims.filter((p) => p.part && p.tag).map((p) => p.part.id) };   // MutinyBIM change: `shows`, the members drawn
+  return { id: 'plan:' + level.name, kind: 'plan', title: t('sheet.plan.title', { level: level.name }), scale: ratio(s), per: s, S, sortKey: i, at: { M, lo: view.lo, hi: view.hi }, shows: ((ids) => [...ids, ...(tpl?.carried?.(ids) ?? [])])(prims.filter((p) => p.part && p.tag).map((p) => p.part.id)) };   // MutinyBIM change: `shows`, the members drawn, and the columns named with the ones under them
 }
 
 /** MutinyBIM change: an elevation too long to be read on one sheet goes on to others: `span` is the part of it, from a to b along the line, the n-th `of` so many. */
@@ -943,8 +953,9 @@ export function assemblySheet(built, marks, row, i, edgeWelds = []) {
   const edges = DS.edges ? boxes : [], outline = DS.edges ? few(corners.map((q) => q[0])) : [];
   const all = uniq([ex[0], ex[1], ...edges.flatMap((b) => (ASM_DIMS === 'plates' ? edge(span(b)) : span(b))), ...across.map((h) => h.c[0]), ...outline], tol);
   const tight = spacings(all).slice(1, -1).some((s) => (s.b - s.a) / nx < textWidth(s.label, DS.h) + 1);
+  if (tpl && edges.length) for (const v of [0, L]) if (!all.some((q) => Math.abs(q - v) <= tol)) all.push(v), all.sort((a, b) => a - b);   // MutinyBIM change: the member's own end too, where something stands past it
   const rowsX = !tight ? [{ vals: all }] : [
-    { name: 'plates', vals: uniq([ex[0], ex[1], ...edges.flatMap((b) => edge(span(b))), ...outline], tol) },
+    { name: 'plates', vals: uniq([ex[0], ex[1], ...edges.flatMap((b) => edge(span(b))), ...outline, ...(tpl && edges.length ? [0, L] : [])], tol) },
     { name: 'holes', vals: uniq([ex[0], ex[1], ...across.filter((h) => h.part === main).map((h) => h.c[0])], tol) },
   ].filter((r) => r.vals.length > 2);
   // the connections a row of stations measures (dim-adjust.js using): the plates whose faces and the holes whose centres are on it
@@ -1001,7 +1012,7 @@ export function assemblySheet(built, marks, row, i, edgeWelds = []) {
     const top = Math.max(...pts.map((q) => q[1])), cx = pts.reduce((s, q) => s + q[0], 0) / pts.length;
     const at = places.find((q) => Math.abs(q.x - cx) < 1 && Math.abs(q.y - top) < (q.marks.includes(b.mark) ? 5 : 1));   // MutinyBIM change: like plates on the two sides of a web can stand a beam's web and a plate apart
       // a plate on each side of the web: one label for the two
-    if (!at) places.push({ x: cx, y: top, marks: [b.mark], ids: [b.part.id] }); else { at.ids.push(b.part.id); if (!at.marks.includes(b.mark)) at.marks.push(b.mark); }
+    if (!at) places.push({ x: cx, y: top, marks: [b.mark], ids: [b.part.id], beside: Math.max(...pts.map((q) => q[1])) < Yf(-h2) + 1 ? { x0: Math.min(...pts.map((q) => q[0])), x1: Math.max(...pts.map((q) => q[0])), y: (top + Math.min(...pts.map((q) => q[1]))) / 2 - 0.8 } : null }); else { at.ids.push(b.part.id); if (!at.marks.includes(b.mark)) at.marks.push(b.mark); }
   }
   // a plate inside the member's outline has its mark above the member, not over its lines; a welded one leaves the arrow's side free
   const welded = new Set(G.welds.flatMap((w) => w.between)), xMidPaper = (X(ex[0]) + X(ex[1])) / 2;
@@ -1011,7 +1022,7 @@ export function assemblySheet(built, marks, row, i, edgeWelds = []) {
   const views = tpl?.assembly && !face ? tpl : null;   // MutinyBIM change: the caller's own cuts and end details, in place of the end views and the notes here
   if (views && G.subs.length) views.cuts(S, G, X, Yf);
   for (const b of boxes) { const pts = projBox(b, 0, 2, X, Yf), at = (i) => pts.map((q) => q[i]); if (Math.max(...at(1)) > Yf(h2) + 1) S.taken.push({ x0: Math.min(...at(0)) + 0.3, x1: Math.max(...at(0)) - 0.3, y0: Math.max(Yf(h2), Math.min(...at(1))) + 0.3, y1: Math.max(...at(1)) - 0.3 }); }
-  for (const q of places.sort((a, b) => a.x - b.x)) S.marksAt(q.marks, { x: q.x, top: q.y, y: !face && q.y < Yf(h2) + 0.1 && q.y > Yf(-h2) ? Yf(h2) : q.y, side: !q.ids.some((id) => welded.has(id)) ? 0 : -opens(q.ids) || (q.x <= xMidPaper ? -1 : 1) });
+  for (const q of places.sort((a, b) => a.x - b.x)) S.marksAt(q.marks, { x: q.x, top: q.y, beside: q.beside, y: !face && q.y < Yf(h2) + 0.1 && q.y > Yf(-h2) ? Yf(h2) : q.y, side: !q.ids.some((id) => welded.has(id)) ? 0 : -opens(q.ids) || (q.x <= xMidPaper ? -1 : 1) });
   // a face-on main plate carries its mark inside its face (above it sits the flange's)
   if (face) { const a = main.outline ? corners.filter((q) => q[0] < 0.5).map((q) => q[1]) : [-h2, h2]; S.label(mainMark, X(L * 0.7), Yf((Math.min(...a) + (a.length ? Math.max(...a) : h2)) / 2), 2.6, { align: 'center', bold: true }); }
   else S.marksAt([mainMark], { x: X((ex[0] + ex[1]) / 2), top: Yf(ev[1]) + 0.5 }, 2.6, { bold: true });
@@ -1039,8 +1050,9 @@ export function assemblySheet(built, marks, row, i, edgeWelds = []) {
     const faced = w.open ? opens([b.part.id]) : 0, right = faced ? faced > 0 : tip[0] <= xMidPaper;
     if (faced) tip[0] = X(right ? bx1 : bx0);
     // the same weld at the same spot (a plate on each side of the web) is one symbol; the notes count the places
-    if (S.welds.some((q) => Math.abs(q.x - tip[0]) < 1 && Math.abs(q.y - tip[1]) < (q.mark === b.mark ? 5 : 1) && q.size === w.size && q.allAround === !!w.allRound && (!views || q.long === views.weldLength(w)))) continue;   // MutinyBIM change: as the marks above
-    S.weldSymbol(tip, w.size, { ...weldLook(w), tail: w.zone ? t('sheet.weld.typ') : '', length: views ? views.weldLength(w) : '', dir: right ? 1 : -1 });
+    if (S.welds.some((q) => Math.abs(q.x - tip[0]) < 1 && Math.abs(q.y - tip[1]) < (q.mark === b.mark ? 5 : 1) && q.size === w.size && q.allAround === !!w.allRound && (!views || q.long === views.weldLength(w)))) continue;
+    if (views && G.welds.length > 4 && S.welds.some((q) => Math.abs(q.x - tip[0]) < 1 && q.mark === b.mark && q.size === w.size && q.long === views.weldLength(w))) continue;   // MutinyBIM change: with many, like welds across the member have one symbol. The notes count the places
+    S.weldSymbol(tip, w.size, { ...weldLook(w), tail: w.zone ? t('sheet.weld.typ') : '', length: views ? views.weldLength(w) : '', dir: right ? 1 : -1, under: views && tip[1] < Yf(0) ? tip[1] - Yf(ev[0]) : 0 });
     S.welds[S.welds.length - 1].mark = b.mark; if (views) S.welds[S.welds.length - 1].long = views.weldLength(w);
   }
   // FX.1358: a fillet along a plate edge: the symbol at the middle of the weld
@@ -1346,7 +1358,7 @@ function fieldWeld(S, tip, size, dir, both = true) {
 }
 
 /** One view of a connection at (cx, cy) on the sheet, at 1:n: its lines, its members' marks, and the bolts' dimensions. */
-function detailView(S, g, v, cx, cy, n, marks, main) {
+function detailView(S, g, v, cx, cy, n, marks, main, room = Infinity) {   // MutinyBIM change: `room`, how far to the next view's dimensions
   const small = SHEET.template?.inInches ?? ((f) => f());   // MutinyBIM change: a joint's own figures are in inches alone
   const mx = (v.win[0] + v.win[1]) / 2, my = (v.win[2] + v.win[3]) / 2, X = (x) => cx + (x - mx) / n, Y = (y) => cy + (y - my) / n;
   const M = (p) => [X(p[0]), Y(p[1])], loc = (p) => { const q = sub(p, g.o); return [dot(q, v.R), dot(q, v.U)]; };
@@ -1361,12 +1373,12 @@ function detailView(S, g, v, cx, cy, n, marks, main) {
   }
   // bolts seen end on: their center lines, and the rows with the edges of the plate they go through
   const front = g.type === 'moment' && !main;   // the flange plate one looks at, not the one under it
-  const on = g.bolts.filter((b) => (front ? -dot(b.axis, v.N) : Math.abs(dot(b.axis, v.N))) > 0.99), faced = g.plates.filter((p) => Math.abs(dot(p.frame.v, v.N)) > 0.99 && (!front || dot(sub(p.start, g.o), v.N) > 0));
+  const on = g.bolts.filter((b) => (front ? -dot(b.axis, v.N) : Math.abs(dot(b.axis, v.N))) > 0.99), faced = g.plates.filter((p) => (Math.abs(dot(p.frame.v, v.N)) > 0.99 || (p.profile.kind === 'L' && Math.abs(dot(p.frame.u, v.N)) > 0.99)) && (!front || dot(sub(p.start, g.o), v.N) > 0));
   for (const b of on) { const [x, y] = M(loc(b.head)), r = Math.max(1.4, b.d / n + 0.6); S.P([[x - r, y], [x + r, y]], STYLE.center); S.P([[x, y - r], [x, y + r]], STYLE.center); }
   let low = Y(v.win[2]), left = X(v.win[0]);
   if (on.length && g.type !== 'gusset') {
-    const at = on.map((b) => loc(b.head)), near = faced.filter((p) => { const q = worldCorners(p).map(loc); return at.some(([x, y]) => x > Math.min(...q.map((c) => c[0])) && x < Math.max(...q.map((c) => c[0])) && y > Math.min(...q.map((c) => c[1])) && y < Math.max(...q.map((c) => c[1]))); });
-    const edge = near.flatMap((p) => worldCorners(p).map(loc));
+    const at = on.map((b) => loc(b.head)), cornersOf = (p) => (p.profile.kind === 'L' ? [0, p.length].flatMap((x) => [-1, 1].flatMap((i) => [-1, 1].map((j) => toWorld(p.frame, x, i * p.profile.width / 2, j * p.profile.depth / 2, p.voff)))) : worldCorners(p)), near = faced.filter((p) => { const q = cornersOf(p).map(loc); return at.some(([x, y]) => x > Math.min(...q.map((c) => c[0])) && x < Math.max(...q.map((c) => c[0])) && y > Math.min(...q.map((c) => c[1])) && y < Math.max(...q.map((c) => c[1]))); });
+    const edge = near.flatMap((p) => cornersOf(p).map(loc));   // MutinyBIM change: an angle by both its legs
     const xs = uniq([...at.map((q) => q[0]), ...(edge.length ? [Math.min(...edge.map((q) => q[0])), Math.max(...edge.map((q) => q[0]))] : [])], 1), ys = uniq([...at.map((q) => q[1]), ...(edge.length ? [Math.min(...edge.map((q) => q[1])), Math.max(...edge.map((q) => q[1]))] : [])], 1);
     const rows = (g.type !== 'moment' && g.type !== 'bolted') || new Set(at.map((q) => Math.round(q[0]))).size * new Set(at.map((q) => Math.round(q[1]))).size <= 2 * at.length;   // not for bolts along a slope: their pitch is on the part drawings
     if (rows && xs.length > 1) { small(() => S.chainH(xs, X, low - 4, low - 1, -5, 'field')); low -= xs.length > 2 ? 9 : 4; }
@@ -1382,8 +1394,15 @@ function detailView(S, g, v, cx, cy, n, marks, main) {
     const ks = [0, 1].flatMap((i) => [v.win[2 * i], v.win[2 * i + 1]].map((w) => (Math.abs(d[i]) > 1e-6 ? (w - a[i]) / d[i] : null))).filter((k) => k !== null && k > 0 && k < 1).map((k) => [a[0] + d[0] * k, a[1] + d[1] * k]).filter((q) => q[0] > v.win[0] - 1 && q[0] < v.win[1] + 1 && q[1] > v.win[2] - 1 && q[1] < v.win[3] + 1);
     if (!ks.length) continue;
     // beyond the cut: over it at the top, beside it on the right; on the left, over the member, clear of the dimensions
-    const text = (marks.partMark.get(p.id) || '') + ' ' + plateText(p.profileName), [x1, y1] = [X(v.win[1]), Y(v.win[3])];
-    const ends = ks.map(M), top = ends.find((q) => q[1] > y1 - 1), right = ends.find((q) => q[0] > x1 - 1), q = right && Math.abs(d[0]) > Math.abs(d[1]) ? right : top || right || ends[0];
+    const text = (marks.partMark.get(p.id) || WITHHELD) + ' ' + plateText(p.profileName), [x1, y1] = [X(v.win[1]), Y(v.win[3])];
+    const ends = ks.map(M), top = ends.find((q) => q[1] > y1 - 1), right = ends.find((q) => q[0] > x1 - 1), upright = Math.abs(d[1]) > Math.abs(d[0]), q = right && Math.abs(d[0]) > Math.abs(d[1]) ? right : top || right || ends[0];
+    if (right && !upright && textWidth(text, LEAST) + 3 > room) {   // MutinyBIM change: on the member itself, clear of every line, where it has no room beside it
+      const lines = S.items.filter((q) => q.k === 'path').flatMap((q) => q.pts.slice(1).map((c, i) => [q.pts[i], c])), half = p.profile.depth / 2 / n;
+      const spots = [text, text.replace(' ', '\n')].flatMap((s) => [2, 4, 7, 10, 14, 18].flatMap((back) => [0.45, 0.6, 0.3, 0.75, 0.15, 0, -0.2, -0.4, -0.6, -0.8].map((f) => [s, right[0] - back, right[1] + half * f, 2.2, { align: 'right' }])));
+      const free = spots.find((q) => { const b = textBox(...q); return S.open(b) && !lines.some(([a, c]) => crossesBox(a, c, b)); });
+      if (free) { S.label(...free); continue; }
+    }
+    if (SHEET.template && g.type === 'splice' && upright && !top) { S.label(text, ends[0][0] + p.profile.depth / 2 / n + 5, ends[0][1] + 1, 2.2); continue; }   // MutinyBIM change: the lower of two columns beside its own cut
     S.labelFree(text, q === right ? [[q[0] + 2, q[1] - 0.8, {}], [q[0] + 2, q[1] + 3, {}], [q[0] + 2, q[1] - 4.6, {}]] : q === top ? [[q[0], q[1] + 2.2, { align: 'center' }]] : [[q[0], Math.min(y1 + 2, q[1] + p.profile.depth / 2 / n + 4.5 + 18 * Math.abs(d[1] / d[0])), {}], [q[0], Y(v.win[2]) - 4, {}]]);
   }
   return { X, Y, loc, left, low };
@@ -1429,7 +1448,7 @@ export function fieldSheets(state, built, marks, types = fieldTypes(state, built
       const wide = views.reduce((w, v) => w + v.win[1] - v.win[0], 0), high = Math.max(...views.map((v) => v.win[3] - v.win[2]));
       const most = SHEET.template?.field ? notes.length : g.shopWelds.length ? 9 : 5, foot = 3.4 * Math.min(most, notes.length) + 5, n = scaleSteps(METRIC_SCALES).find((q) => wide / q <= cw - 10 - 18 * views.length && high / q <= ch - 26 - foot) || scaleSteps(METRIC_SCALES).at(-1);
       scales.add(n);
-      const name = 'D' + (k * per + i + 1), where = g.places.map((p) => p.a + '–' + p.b + (p.n > 1 ? ' ×' + p.n : ''));
+      const name = 'D' + (k * per + i + 1), where = g.places.map((p) => (p.a || WITHHELD) + '–' + (p.b || WITHHELD) + (p.n > 1 ? ' ×' + p.n : ''));
       let list = '', shown = 0;
       for (const w of where) { const next = list + (shown ? ', ' : '') + w; if (shown && textWidth(next, 2.1) > cw - 60) break; list = next; shown++; }
       if (shown < where.length) list += ' ' + t('sheet.field.more', { n: where.length - shown });
@@ -1442,7 +1461,7 @@ export function fieldSheets(state, built, marks, types = fieldTypes(state, built
       let under = cy - high / n / 2;
       views.forEach((v, j) => {
         x += free + 16;
-        const w = (v.win[1] - v.win[0]) / n, r = detailView(S, g, v, x + w / 2, cy, n, marks, j === 0);
+        const w = (v.win[1] - v.win[0]) / n, r = detailView(S, g, v, x + w / 2, cy, n, marks, j === 0, own && views.length > 1 ? free + 2 : Infinity);
         under = Math.min(under, r.low);
         if (j && v.cut) S.T(t('sheet.field.section'), x + w / 2, cy + (v.win[3] - v.win[2]) / 2 / n + 2, 2.1, { align: 'center', bold: true });
         else if (j) S.T(t(g.type === 'moment' && v.N[2] < 0.9999 ? 'sheet.view.normal' : 'sheet.view.top'), x + w / 2, cy + (v.win[3] - v.win[2]) / 2 / n + 2, 2.1, { align: 'center', bold: true });
@@ -1518,7 +1537,7 @@ export function anchorSheets(state, built, marks, i) {
   for (const g of groups) { if (!rodMark.has(rodKey(g))) rodMark.set(rodKey(g), 'R' + (rodMark.size + 1)); if (!patMark.has(patKey(g))) patMark.set(patKey(g), 'BP' + (patMark.size + 1)); }
   const gx = state.grids.x, gy = state.grids.y;
   const near = (list, v) => list.reduce((b, g) => (!b || Math.abs(g.at - v) < Math.abs(b.at - v) ? g : b), null);
-  const where = (g) => { const x = near(gx, g.col.start[0]), y = near(gy, g.col.start[1]); return x && y && Math.abs(x.at - g.col.start[0]) < 0.5 && Math.abs(y.at - g.col.start[1]) < 0.5 ? y.label + '/' + x.label : '(' + lenText(g.col.start[0]) + ', ' + lenText(g.col.start[1]) + ')'; };
+  const where = (g) => { const x = near(gx, g.col.start[0]), y = near(gy, g.col.start[1]); return x && y && Math.abs(x.at - g.col.start[0]) < 0.5 && Math.abs(y.at - g.col.start[1]) < 0.5 ? y.label + '/' + x.label : '(' + (SHEET.template?.columnName?.(g.col.id) ?? lenText(g.col.start[0]) + ', ' + lenText(g.col.start[1])) + ')'; };   // MutinyBIM change: `columnName`, off the grid lines a column goes by its own name
 
   // MutinyBIM change: as many sheets as the rows of the table need, with one set of rod and pattern marks
   const room = (list) => SHEET.template?.anchor ? Math.min(2 - new Set(list.map((g) => patKey(g) + rodKey(g))).size, 60 - list.length) : (AREA.y1 - AREA.y0 - 14 - 34.4 - 40 * new Set(list.map(patKey)).size) / 4.4 - 2 - new Set(list.map(rodKey)).size - list.length, pages = [];
@@ -1711,24 +1730,32 @@ function revisionClouds(S, prints, base) {
     if (base.parts[g.key] !== undefined && base.parts[g.key] === prints.get(g.key)) continue;
     (byKey.get(g.key) || byKey.set(g.key, []).get(g.key)).push(g);
   }
-  const clouds = [], words = S.items.filter((q) => q.k === 'text').map((q) => textBox(q.s, q.x, q.y, q.h, q));
-  for (const [key, list] of byKey) for (const g of list) {
-    const pad = 2.5;
-    const b = { x0: Math.max(AREA.x0, g.x0 - pad), y0: Math.max(11, g.y0 - pad), x1: Math.min(SHEET.w - 11, g.x1 + pad), y1: Math.min(SHEET.h - 11, g.y1 + pad) };
-    if (clouds.some((c) => c.key === key && c.x0 <= b.x0 + 0.1 && c.y0 <= b.y0 + 0.1 && c.x1 >= b.x1 - 0.1 && c.y1 >= b.y1 - 0.1)) continue;
-    // MutinyBIM change: the cloud goes round the words at its edge, and its triangle stands where nothing is drawn
-    for (let n = 0; n < 24; n++) {
-      const r = 1.6, hit = (side) => words.filter((t) => overlap(t, side));
+  // MutinyBIM change: every box first grows round the words at its edge, boxes that mostly lie on each other become one, and only then are the outlines drawn, and after them the triangles, each where nothing is drawn
+  const words = S.items.filter((q) => q.k === 'text').map((q) => textBox(q.s, q.x, q.y, q.h, q)), pad = 2.5, areaOf = (b) => Math.max(0, b.x1 - b.x0) * Math.max(0, b.y1 - b.y0);
+  const roundWords = (b) => {
+    for (let n = 0; n < 48; n++) {
+      const r = 1.6, hit = (side) => words.filter((t) => overlap(t, side)), was = { ...b }, still = () => ['x0', 'y0', 'x1', 'y1'].every((k) => was[k] === b[k]);
       const L = hit({ ...b, x0: b.x0 - r, x1: b.x0 + 0.4 }), R = hit({ ...b, x0: b.x1 - 0.4, x1: b.x1 + r }), D = hit({ ...b, y0: b.y0 - r, y1: b.y0 + 0.4 }), U = hit({ ...b, y0: b.y1 - 0.4, y1: b.y1 + r });
-      if (!L.length && !R.length && !D.length && !U.length) break;
-      const was = { ...b };
-      if (D.length) b.y0 = Math.max(11, Math.min(...D.map((t) => t.y0)) - 0.5);
-      if (U.length) b.y1 = Math.min(SHEET.h - 11, Math.max(...U.map((t) => t.y1)) + 0.5);
-      if (L.length && !D.length && !U.length) b.x0 = Math.max(AREA.x0, Math.min(...L.map((t) => t.x0)) - 0.5);
-      if (R.length && !D.length && !U.length) b.x1 = Math.min(SHEET.w - 11, Math.max(...R.map((t) => t.x1)) + 0.5);
-      if (['x0', 'y0', 'x1', 'y1'].every((k) => was[k] === b[k])) break;
+      if (D.length) b.y0 = Math.max(11, Math.min(b.y0, Math.min(...D.map((t) => t.y0)) - 0.5));
+      if (U.length) b.y1 = Math.min(SHEET.h - 11, Math.max(b.y1, Math.max(...U.map((t) => t.y1)) + 0.5));
+      if (still() && L.length) b.x0 = Math.max(AREA.x0, Math.min(b.x0, Math.min(...L.map((t) => t.x0)) - 0.5));
+      if (still() && R.length) b.x1 = Math.min(SHEET.w - 11, Math.max(b.x1, Math.max(...R.map((t) => t.x1)) + 0.5));
+      if (still()) return b;
     }
-    S.P(cloudPath(b), { w: 0.3, closed: true });
+    return b;
+  };
+  const clouds = [...byKey].flatMap(([key, list]) => list.map((g) => roundWords({ key, x0: Math.max(AREA.x0, g.x0 - pad), y0: Math.max(11, g.y0 - pad), x1: Math.min(SHEET.w - 11, g.x1 + pad), y1: Math.min(SHEET.h - 11, g.y1 + pad) })));
+  for (let again = true; again;) {
+    again = false;
+    for (let i = 0; i < clouds.length && !again; i++) for (let k = i + 1; k < clouds.length && !again; k++) {
+      const [a, b] = [clouds[i], clouds[k]], both = areaOf({ x0: Math.max(a.x0, b.x0), y0: Math.max(a.y0, b.y0), x1: Math.min(a.x1, b.x1), y1: Math.min(a.y1, b.y1) });
+      if (both < 0.3 * Math.min(areaOf(a), areaOf(b))) continue;   // two long members that cross keep a cloud each
+      clouds[i] = roundWords({ key: a.key, x0: Math.min(a.x0, b.x0), y0: Math.min(a.y0, b.y0), x1: Math.max(a.x1, b.x1), y1: Math.max(a.y1, b.y1) });
+      clouds.splice(k, 1); again = true;
+    }
+  }
+  for (const b of clouds) S.P(cloudPath(b), { w: 0.3, closed: true });
+  for (const b of clouds) {
     // the revision triangle at the cloud's top right corner, or the next clear place along its edges
     const wide = b.x1 - b.x0, spots = [b.y1 + 1.6, b.y0 - 6.8].flatMap((y) => [1, 0.97, 0.94, 0.9, 0.85, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1, 0].map((q) => [b.x0 + wide * q, y]));
     for (const x of [b.x1 + 4.6, b.x0 - 4.6]) for (let y = b.y1 - 5; y > b.y0; y -= 3) spots.push([x, y]);   // or beside it
@@ -1736,7 +1763,6 @@ function revisionClouds(S, prints, base) {
     words.push({ x0: tx - 2.8, x1: tx + 2.8, y0: ty - 0.2, y1: ty + 4.8 });
     S.P([[tx - 2.6, ty], [tx + 2.6, ty], [tx, ty + 4.5]], { w: 0.25, closed: true });
     S.T(base.rev, tx, ty + 0.9, 2, { align: 'center' });
-    clouds.push({ key, ...b });
   }
   return clouds;
 }
@@ -1786,7 +1812,7 @@ function detailRefs(r, joints) {
   const { M, lo, hi } = r.at, S = r.S, n0 = S.items.length;
   joints.forEach((g, i) => {
     for (const o of g.spots) {
-      if (o[2] < lo || o[2] > hi) continue;
+      if ((o[2] < lo || o[2] > hi) && !(SHEET.template && g.type === 'splice')) continue;   // MutinyBIM change: a column's splice on the plan it is nearest to
       const [x, y] = M([o[0], o[1]]), b = { bold: true };
       S.labelFree('D' + (i + 1), [1.5, 2.2, 3].flatMap((d) => [[x + d, y + d, b], [x - d, y + d, { ...b, align: 'right' }], [x + d, y - d - 2, b], [x - d, y - d - 2, { ...b, align: 'right' }]]), 2, [[x, y]], 0.4);   // MutinyBIM change: further off where the near places touch a line
     }

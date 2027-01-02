@@ -181,7 +181,7 @@ export function detailViews({ rowH, rowV, textWidth, wrapText, lenText, sizeText
   /** The member cut where pieces are welded on: each piece from the member's center lines and from the face it is welded to. */
   function cut(G, group, n) {
     const { section: s, main, holes } = G, look = group.at < main.length / 2 ? -1 : 1, foot = facts.foot(group.boxes[0].part);
-    return view(foot ? `VIEW ${group.letter}-${group.letter}, BASE PLATE` : `SECTION ${group.letter}-${group.letter}`, n, (p) => inInches(() => {
+    return view(foot ? `VIEW ${group.letter}-${group.letter}, ${facts.footName(group.boxes[0].part)}` : `SECTION ${group.letter}-${group.letter}`, n, (p) => inInches(() => {
       const U = (u) => (look * u) / n, V = (v) => v / n, mu = s.width / 2, mv = s.depth / 2;
       const plates = group.boxes.map((b) => ({ b, u: range(b.pts.map((q) => q[1])), v: range(b.pts.map((q) => q[2])), x: range(b.pts.map((q) => q[0])), holes: holes.filter((h) => h.part === b.part) }));
       const all = { u: range([-mu, mu, ...plates.flatMap((q) => q.u)]), v: range([-mv, mv, ...plates.flatMap((q) => q.v)]) }, left = Math.min(U(all.u[0]), U(all.u[1])), right = Math.max(U(all.u[0]), U(all.u[1]));
@@ -190,16 +190,19 @@ export function detailViews({ rowH, rowV, textWidth, wrapText, lenText, sizeText
       for (const loop of s.loops) p.P(loop.map(([u, v]) => [U(u), V(v)]), { ...LINE, closed: true });
       const line = { down: V(all.v[0]) - 8, up: V(all.v[1]) + 7, left: left - 8, right: right + 8 };
       for (const q of plates) {
-        const flat = q.x[1] - q.x[0] < Math.min(q.u[1] - q.u[0], q.v[1] - q.v[0]), size = facts.weldOf(q.b.part);
+        const legs = q.b.part.profile.kind === "L", flat = legs || q.x[1] - q.x[0] < Math.min(q.u[1] - q.u[0], q.v[1] - q.v[0]), size = facts.weldOf(q.b.part);
+        // Of an angle only the leg that faces along the member shows its holes round.
+        if (legs) q.holes = q.holes.filter((h) => Math.abs(h.a[0]) > 0.7);
         for (const h of q.holes) if (flat) p.hole([U(h.c[1]), V(h.c[2])], h.d / 2 / n);
         if (foot) {
           // From the plate's edges to its holes and the column's center line, each way.
-          const us = sorted([look * q.u[0], look * q.u[1], 0, ...q.holes.map((h) => look * h.c[1])]), vs = sorted([...q.v, 0, ...q.holes.map((h) => h.c[2])]);
+          // The center line has no figure of its own where a hole all but stands on it.
+          const past = (vals) => sorted(vals.some((v) => Math.abs(v) < 3) ? vals : [0, ...vals]), us = past([look * q.u[0], look * q.u[1], ...q.holes.map((h) => look * h.c[1])]), vs = past([...q.v, ...q.holes.map((h) => h.c[2])]);
           const low = rowH(p.row, { vals: us, at: (u) => u / n, line: line.down, from: V(q.v[0]) - 1, ord: "need" }), out = rowV(p.row, { vals: vs, at: V, line: line.left, from: left - 1, ord: "need" });
           p.dimH(us[0] / n, us[us.length - 1] / n, low - 4, low - 0.5, us[us.length - 1] - us[0]); p.dimV(V(q.v[0]), V(q.v[1]), out - 4, out - 0.5, q.v[1] - q.v[0]);
           const h = q.holes.reduce((best, one) => (!best || look * one.c[1] + one.c[2] > look * best.c[1] + best.c[2] ? one : best), null);
           if (h) p.leader([...sizesOf(q.holes), `IN ${q.b.mark}`], [U(h.c[1]) + (h.d / 2 / n) * 0.7, V(h.c[2]) + (h.d / 2 / n) * 0.7], [right + 4, V(q.v[1]) + 3], 1);
-          p.T("C.L. COLUMN", 1, V(all.v[1]) + 3.6, TEXT);
+          p.T(facts.footName(q.b.part) === "BASE PLATE" ? "C.L. COLUMN" : "C.L. BEAM", 1, V(all.v[1]) + 3.6, TEXT);
           continue;
         }
         // Which way it stands out from the member, and the face it is welded to.
@@ -212,7 +215,11 @@ export function detailViews({ rowH, rowV, textWidth, wrapText, lenText, sizeText
           rowH(p.row, { vals, at: (u) => u / n, line: line.down, from: V(q.v[0]) - 1, ord: "need" });
         }
         const side = (upward ? sg : sg * look) > 0;
-        if (flat) {
+        if (flat && upward) {
+          // On a flange, its face seen: its width and its rows of holes, from edge to edge past the center line.
+          const us = sorted([look * q.u[0], look * q.u[1], ...q.holes.map((h) => look * h.c[1])]), from = V(sg * tip) + sg;
+          us.slice(1).forEach((u, i) => p.dimH(us[i] / n, u / n, from + sg * 7, from, u - us[i], i + 1 < us.length / 2 ? -1 : 1));
+        } else if (flat) {
           // Its face is seen: how far down the member it stands, with its holes.
           const x = side ? line.right : line.left;
           const from = (side ? right : left) + (side ? 1 : -1), end = rowV(p.row, { vals: sorted([...q.v, ...q.holes.map((h) => h.c[2])]), at: V, line: x, from, ord: "need" });
@@ -232,8 +239,13 @@ export function detailViews({ rowH, rowV, textWidth, wrapText, lenText, sizeText
         // Its mark over it, or under it where the member's flange is just above.
         const under = Math.max(...q.v) < mv && V(mv - (main.profile.tf ?? 0)) - V(Math.max(...q.v)) < 5.5;
         // Beside it on the side away from the center line.
-        const leftOf = upward && cu < 0;
-        p.T(q.b.mark, upward ? U(cu) + (leftOf ? -3 : 3) : (U(sg * face) + U(sg * outs[1])) / 2, upward ? V(sg * tip) - sg * 4 : under ? V(Math.min(...q.v)) - 3.6 : (V(Math.max(...q.v)) > -6 && Math.max(...q.v) < 0 ? 0 : V(Math.max(...q.v))) + 1.6, TITLE, { bold: true, align: leftOf ? "right" : upward ? "left" : "center" });
+        const leftOf = upward && cu < 0, inside = V(sg * tip) - sg * 4, onTip = upward && !flat && q.holes.some((h) => Math.abs(V(h.c[2]) - inside - 1) < 2) ? (sg > 0 ? V(tip) + 1 : V(-tip) - 3) : inside;
+        if (flat && upward) { p.T(q.b.mark, Math.max(...q.u.map(U)) + 3, V(cv), TITLE, { bold: true }); continue; }
+        // Lines run down past a plate under the member: the center line, and those that dimension the plates at its sides.
+        const falls = upward && sg < 0 ? [0, ...plates.filter((o) => o !== q).flatMap((o) => [...o.u, ...o.holes.map((h) => h.c[1])]).map(U)] : [], wide = textWidth(q.b.mark, TITLE, true);
+        const beside = (d, away) => { const x = U(cu) + d * away, [from, to] = range([x, x + d * wide]); return falls.every((l) => l < from - 0.6 || l > to + 0.6) ? { x, d } : null; };
+        const spot = upward ? [3, 4.5, 6, 8, 10, 13, 16].flatMap((away) => (leftOf ? [-1, 1] : [1, -1]).map((d) => beside(d, away))).find(Boolean) ?? { x: U(cu) + (leftOf ? -3 : 3), d: leftOf ? -1 : 1 } : null;
+        p.T(q.b.mark, spot ? spot.x : (U(sg * face) + U(sg * outs[1])) / 2, upward ? onTip : under ? V(Math.min(...q.v)) - 3.6 : (V(Math.max(...q.v)) > -6 && Math.max(...q.v) < 0 ? 0 : V(Math.max(...q.v))) + 1.6, TITLE, { bold: true, align: spot ? (spot.d < 0 ? "right" : "left") : "center" });
       }
     }));
   }
@@ -257,8 +269,10 @@ export function detailViews({ rowH, rowV, textWidth, wrapText, lenText, sizeText
           S.P([[px, y], [px, end]], THICK);
           S.P([[px, end], [px + look * 3, end]], THIN);
           S.P([[px + look * 4.6, end], [px + look * 3, end + 0.55], [px + look * 3, end - 0.55]], { ...THIN, closed: true, fill: true });
-          S.T(g.letter, px - look, end - (sg > 0 ? 1.4 : 0.2), TITLE, { bold: true, align: look > 0 ? "right" : "left" });
-          const wide = textWidth(g.letter, TITLE, true) + 1.4, left = px - look - (look > 0 ? wide - 0.4 : 0.4);
+          // Under the view the letter goes to the first place no dimension's line would run through it: behind the cut, past its arrow, or farther out.
+          const wide = textWidth(g.letter, TITLE, true) + 1.4, places = [px - look - (look > 0 ? wide - 0.4 : 0.4), px + look * 5.4 - (look > 0 ? 0.4 : wide - 0.4), ...[1, 2, 3, 4, 5, 6].map((k) => px + look * (5.4 + k * 1.5) - (look > 0 ? 0.4 : wide - 0.4))];
+          const struck = (at) => !foot && sg < 0 && [0, G.main.length, ...G.boxes.flatMap((q) => range(q.pts.map((c) => c[0]))), ...G.ext[0]].some((x) => X(x) > at - 0.6 && X(x) < at + wide + 0.6), left = places.find((at) => !struck(at)) ?? places[0];
+          S.T(g.letter, left + 0.4, end - (sg > 0 ? 1.4 : 0.2), TITLE, { bold: true });
           S.marks.push({ x0: left, x1: left + wide, y0: end - (sg > 0 ? 2.2 : 1), y1: end + 3.2 });   // no weld's leader through the letter
           S.taken.push({ x0: px - 3.2, x1: px + 5, y0: Math.min(y, end) - 0.6, y1: Math.max(y, end) + 2.4 });
         }
@@ -291,7 +305,7 @@ export function detailViews({ rowH, rowV, textWidth, wrapText, lenText, sizeText
     /** A plate's own sheet: its face, its edge beside it, its welded edge, its top and its holes. */
     plate(items, part, { top, low, right, notes }) {
       const { length: L } = part, b = part.profile.b, t = part.profile.t, way = facts.lies(part), weld = facts.weldFor(part);
-      const face = (n) => view(way?.weld ? "PLATE, FACE" : "PLATE", n, (p) => inInches(() => {
+      const face = (n) => view(way?.weld || way?.end ? "PLATE, FACE" : "PLATE", n, (p) => inInches(() => {
         const X = (x) => x / n, Y = (y) => (y + b / 2) / n;
         p.P([[0, 0], [X(L), 0], [X(L), Y(b / 2)], [0, Y(b / 2)]], { ...THICK, closed: true });
         for (const h of part.holes) p.hole([X(h.x), Y(h.y)], h.d / 2 / n);
@@ -306,8 +320,15 @@ export function detailViews({ rowH, rowV, textWidth, wrapText, lenText, sizeText
         for (const y of ys.slice(1, -1)) p.P([[e0 - 2, Y(y)], [e0 + w + 2, Y(y)]], CENTER);
         p.dimH(e0, e0 + w, over + 6, over + 1, t);
         p.T("EDGE", e0 + w / 2, over + 11, TEXT, { align: "center" });
+        if (way?.end) {
+          // Welded at its end: hatched there, with the length of the weld across the plate.
+          const x = way.end > 0 ? X(L) : 0, sg = way.end;
+          for (let y = 1; y < over; y += 2.4) p.P([[x, y], [x - sg * 1.5, y - 1]], THIN);
+          p.T("WELDED END", x - sg * 5, over / 2, TEXT, { align: "center", bold: true, rot: Math.PI / 2 });
+          p.fillet([x, over], sg > 0 ? [X(L) - 7, over + 7] : [7, over + 7], { size: across(weld.size), length: inch(b), both: true, dir: -sg });
+        }
         const h = part.holes.reduce((best, q) => (!best || q.x < best.x || (q.x === best.x && q.y > best.y) ? q : best), null), up = way?.weld > 0;
-        if (h) { const r = h.d / 2 / n; p.leader(sizesOf(part.holes).map((s) => `${s} HOLE${part.holes.length > 1 ? "S" : ""}`), [X(h.x) - r * 0.7, Y(h.y) + (up ? -1 : 1) * r * 0.7], [-7, over / 2], -1); }
+        if (h) { const r = h.d / 2 / n; p.leader(sizesOf(part.holes).map((s) => `${s} HOLE${part.holes.length > 1 ? "S" : ""}`), [X(h.x) - r * 0.7, Y(h.y) + (up ? -1 : 1) * r * 0.7], [-7, way?.end < 0 ? over * 0.9 : over / 2], -1); }   // over the words at a welded end
         if (way?.weld) {
           const y = up ? over : 0, sg = up ? 1 : -1;
           for (let x = 1; x < X(L); x += 2.4) p.P([[x, y], [x - 1, y - sg * 1.5]], THIN);   // hatched where it is welded

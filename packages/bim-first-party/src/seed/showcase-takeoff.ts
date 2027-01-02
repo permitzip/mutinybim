@@ -3,6 +3,7 @@ import { ASSET_INTAKE } from "./showcase-asset-intake";
 import { OPENINGS_AT_ENDS } from "./showcase-openings-at-ends";
 import { NOZZLE_SIZE_GROUP } from "./showcase-nozzle-size";
 import { RUN_PARTS_GROUP } from "./showcase-run-parts";
+import { COMBINED_OPENINGS } from "./showcase-combined-openings";
 import { STRUCTURAL_PART_CLASH_GROUP } from "./showcase-structural-part-clashes";
 import { EMERGENCY_SOURCE_PORTS } from "./showcase-emergency-source-ports";
 import { METAL_DECK_GROUP } from "./showcase-metal-deck";
@@ -68,6 +69,7 @@ import { SERVICE_GROUP } from "./showcase-service";
 import { LADDER_GROUP } from "./showcase-ladder";
 import { SERVICE_CALL_GROUP } from "./showcase-service-call";
 import { SHOWCASE_INSIDE } from "./showcase-see-inside";
+import { WHEEL_LOADS_GROUP } from "./showcase-wheel-loads";
 import { YARD_GROUP } from "./showcase-yard";
 import { DIGGER_GROUP } from "./showcase-digger";
 import { EXCLUDE_PLAYABLE_PARTS } from "./showcase-playable-parts";
@@ -101,6 +103,7 @@ import { EXCLUDE_ANCHORAGE } from "./showcase-anchorage";
 import { MASSING_OPTIONS } from "./showcase-massing-options";
 import { SHEAR_PLATE_GROUP } from "./showcase-shear-plate-fabrication";
 import { STEEL_FRAME_GROUP } from "./showcase-steel-frame-fabrication";
+import { STEEL_SPLICES_GROUP } from "./showcase-steel-splices";
 import { OWN_SECTION_GROUP } from "./showcase-own-sections";
 import { SHOWCASE_STEEL_GROUP } from "./showcase-steel-connectivity";
 import { EXCLUDE_SECONDARY_GIRDER } from "./showcase-secondary-girder";
@@ -169,6 +172,7 @@ export const EXCLUDE_FRAMING_STUDIES = {
     OWN_SECTION_GROUP,
     SHEAR_PLATE_GROUP,
     STEEL_FRAME_GROUP,
+    STEEL_SPLICES_GROUP,
     SHOWCASE_STEEL_GROUP,
     EXCLUDE_SECONDARY_GIRDER.value,
     CONDUIT_ROUTES_GROUP,
@@ -235,6 +239,7 @@ export const SHOWCASE_STUDY_GROUPS = [
   MOVES_GROUP,
   VEHICLE_STEER_SHOWCASE.groupId,
   YARD_GROUP,
+  WHEEL_LOADS_GROUP,
   CARRY_GROUP,
   TIMED_VEHICLE_PAIR_GROUP,
   DIGGER_GROUP,
@@ -249,6 +254,7 @@ export const SHOWCASE_STUDY_GROUPS = [
   "group-g057-hall",
   OPENINGS_AT_ENDS.groupId,
   NOZZLE_SIZE_GROUP,
+  COMBINED_OPENINGS.groupId,
 ] as const;
 export const EXCLUDE_SHOWCASE_STUDIES = scheduleExclusions("group_id", SHOWCASE_STUDY_GROUPS);
 const studyGroups = new Set<string>(SHOWCASE_STUDY_GROUPS);
