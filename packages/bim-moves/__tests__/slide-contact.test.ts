@@ -1,7 +1,9 @@
 /** @jest-environment node */
 import { DEFAULT_SETTINGS, type BimElement, type ModelState } from "@permitzip/bim-kernel";
-import { boxConvex, loftConvex } from "@permitzip/bim-lint";
+import { boxConvex, loftConvex, p3 } from "@permitzip/bim-lint";
 import { checkStraightMove, linkedMoveBounds, slideContactInterval, type StraightMove } from "@permitzip/bim-moves";
+import { riseBy } from "../src/rigid-move";
+import { gapShut, landsOn, type Level } from "../src/slide-contact";
 
 test.each([0, 10_000_000])("G-440 crosses a post between clear endpoints at offset %i", (offset) => {
   const box = (lo: number, hi: number) => boxConvex({
@@ -98,4 +100,37 @@ test("a missing convex point set cannot be read as a clear slide", () => {
   const axis = { x: 1, y: 0, z: 0 };
   expect(() => slideContactInterval(empty, block, axis, 100)).toThrow(RangeError);
   expect(() => slideContactInterval(block, empty, axis, 100)).toThrow(RangeError);
+});
+
+it("shows a landing by the lowest of one and the top of the other, and by nothing wider", () => {
+  for (const x of [0, 1e5, 1e8]) for (const rise of [300, 1e-3]) {
+    // A foot 400 wide that comes to a line in the middle, 800 over a slab.
+    const ring = (y: number) => [p3(x, y, 1100), p3(x + 200, y, 1100 + rise), p3(x + 200, y, 1600), p3(x - 200, y, 1600), p3(x - 200, y, 1100 + rise)];
+    const foot = loftConvex(ring(-200), ring(200));
+    const slab = (from: number) => { const at = (z: number) => [p3(x + from, -300, z), p3(x + 300, -300, z), p3(x + 300, 300, z), p3(x + from, 300, z)]; return loftConvex(at(0), at(300)); };
+    const lands = (from: number, mm = 800, offMm = 0) => landsOn(foot, slab(from), p3(0, 0, -1), mm, offMm);
+    expect(lands(-300)).toBe(true);
+    expect(lands(-1, 800, 1e-3)).toBe(true);
+    // Its wing is over the slab, but the line is at the edge or just past it.
+    for (const from of [0, 2e-7]) expect(lands(from)).toBe(false);
+    expect(lands(-1, 800, 2)).toBe(false);
+  }
+});
+
+it("adds up what is left of a gap from every length moved, and loses nothing small", () => {
+  const at = (atMm: number, ...moves: readonly number[]): Level => ({ atMm, sizeMm: 500, offMm: 0, planOffMm: 0, rises: moves.map(mm => riseBy(1, mm)) });
+  const top = at(300);
+  expect(gapShut(at(1100, -800), top)).toBe(true);
+  for (const [lift, gap] of [[1e5, 7e-12], [1e6, 5e-11], [1e10, 9e-7]] as const) {
+    expect(gapShut(at(1100, gap, lift, -lift, -800), top)).toBe(false);
+    expect(gapShut(at(1100, gap, lift, -lift / 2, -lift / 2, -800), top)).toBe(false);
+    expect(gapShut(at(1100, lift, gap, -lift - 800), top)).toBe(false);
+    // The support went down by as much instead, in its own moves.
+    expect(gapShut(at(1100, -800), at(300, -gap, lift, -lift))).toBe(false);
+    // The same fraction up and down again adds no doubt.
+    expect(gapShut(at(1100, gap, lift + 0.1, -lift - 0.1, -800), top)).toBe(false);
+  }
+  // 912 in up, 923 in and 3 in down: written in millimetres they don't add up to the last digit.
+  expect(gapShut(at(25 * 25.4, 912 * 25.4, -923 * 25.4, -3 * 25.4), at(11 * 25.4))).toBe(true);
+  expect(gapShut({ ...at(1100, -800), planOffMm: 2e-9 }, top)).toBe(false);
 });

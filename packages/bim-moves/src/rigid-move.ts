@@ -1,10 +1,19 @@
 import { p3, type P3 } from "@permitzip/bim-lint";
 
 type Rows = readonly [P3, P3, P3];
+/** How far one move raised a part, and how far off that can be because the lengths given are written down in doubles.
+ * `planOffMm` is the doubt that comes from where the part stands in plan: tipping turns that into height. */
+export interface Rise { readonly mm: number; readonly offMm: number; readonly planOffMm: number }
 /** Where a part has got to, as a rigid move from where the model has it. Each move is added in the part's own frame, so
  * one that is undone cancels out, and rounding adds up from move to move but is never multiplied by the next. */
 export interface RigidMove {
   readonly point: (p: P3) => P3;
+  /** Every rise so far, one by one. Added into one height, a tall lift would swallow a small one before it. */
+  readonly rises: readonly Rise[];
+  /** The height of this point with `rises` left out. */
+  readonly unrisenMm: (p: P3) => number;
+  /** How far off that can be because of where the point stands in plan. Zero while the part is upright. */
+  readonly unrisenOffMm: (p: P3) => number;
   /** Directions turn and don't shift. */
   readonly vector: (v: P3) => P3;
   /** How far every point rose. Null once the part has tilted, when no one height describes it. */
@@ -27,6 +36,10 @@ const { EPSILON } = Number;
 /** Rounding in one turn, in radians: the angle, its sine and cosine, the axis, and one matrix product. Added up by hand it is under half this. */
 const TURN_ROUNDING = 256 * EPSILON;
 const size = (v: P3) => Math.hypot(v.x, v.y, v.z);
+/** A whole number of millimetres straight up or down is exact. Any other length is rounded once as it is written, and again for its units or slope. */
+export const riseBy = (upZ: number, mm: number): Rise => ({ mm: upZ*mm, offMm: Math.abs(upZ) === 1 ? Number.isSafeInteger(mm) ? 0 : 2*EPSILON*Math.abs(mm) : 4*EPSILON*Math.abs(upZ*mm), planOffMm: 0 });
+/** The farthest out in plan that isn't a whole number of millimetres. Whole ones are exact. */
+const unevenPlan = (...points: readonly P3[]) => Math.max(0, ...points.flatMap(p => [p.x, p.y]).filter(v => !Number.isInteger(v)).map(Math.abs));
 const minus = (a: P3, b: P3) => p3(a.x - b.x, a.y - b.y, a.z - b.z);
 const dot = (a: P3, b: P3) => a.x*b.x + a.y*b.y + a.z*b.z;
 const times = (m: Rows, v: P3) => p3(dot(m[0], v), dot(m[1], v), dot(m[2], v));
@@ -48,7 +61,7 @@ function turnRows({ x, y, z }: P3, deg: number): Rows {
 /** `about` is any point near the part. Everything is kept relative to it, so a part far from the origin loses no more than a near one.
  * A point p goes to p + shift + (rows − 1)(p − about). `skew` bounds the error in `rows`, `strayMm` the error in `shift` and, until the part
  * tilts, `strayUpMm` the error in its height. */
-function pose(about: P3, rows: Rows, shift: P3, skew: number, strayMm: number, strayUpMm: number, tiltOff: number, inexactTurn = false): RigidMove {
+function pose(about: P3, rows: Rows, shift: P3, skew: number, strayMm: number, strayUpMm: number, tiltOff: number, inexactTurn = false, rises: readonly Rise[] = []): RigidMove {
   const [rx, ry, rz] = rows, change: Rows = [p3(rx.x - 1, rx.y, rx.z), p3(ry.x, ry.y - 1, ry.z), p3(rz.x, rz.y, rz.z - 1)];
   const upright = rz.x === 0 && rz.y === 0 && rz.z === 1;
   const vector = (v: P3) => times(rows, v);
@@ -56,13 +69,15 @@ function pose(about: P3, rows: Rows, shift: P3, skew: number, strayMm: number, s
   const loses = (mm: number, extraMm: number) => strayMm + skew*mm + 16*EPSILON*(size(about) + size(shift) + mm + extraMm);
   const offMm = (p: P3) => strayMm + skew*size(minus(p, about)) + 16*EPSILON*(size(p) + size(about) + size(shift));
   return {
-    vector, riseMm: upright ? shift.z : null, offMm, tiltOff, inexactTurn,
+    vector, riseMm: upright ? shift.z : null, offMm, tiltOff, inexactTurn, rises,
+    unrisenMm: p => p.z + dot(change[2], minus(p, about)),
+    unrisenOffMm: p => upright ? 0 : 2*EPSILON*unevenPlan(p, about),
     heightOffMm: p => tiltOff ? offMm(p) : shift.z === 0 ? strayUpMm : strayUpMm + 2*EPSILON*(Math.abs(p.z) + Math.abs(shift.z)),
     point: p => { const by = times(change, minus(p, about)); return p3(p.x + (shift.x + by.x), p.y + (shift.y + by.y), p.z + (shift.z + by.z)); },
     slid: (along, mm) => {
       const way = vector(along), up = way.z*mm, z = shift.z + up;
       return pose(about, rows, p3(shift.x + way.x*mm, shift.y + way.y*mm, z), skew, loses(Math.abs(mm), 0),
-        up === 0 ? strayUpMm : strayUpMm + EPSILON*(Math.abs(up) + Math.abs(z)), tiltOff, inexactTurn);
+        up === 0 ? strayUpMm : strayUpMm + EPSILON*(Math.abs(up) + Math.abs(z)), tiltOff, inexactTurn, up === 0 ? rises : [...rises, riseBy(way.z, mm)]);
     },
     turned: (pivot, axis, deg) => {
       const quarter = deg % 90 === 0 && [axis.x, axis.y, axis.z].filter(v => v !== 0).length === 1;
@@ -71,7 +86,8 @@ function pose(about: P3, rows: Rows, shift: P3, skew: number, strayMm: number, s
       return pose(about, [times(columns, rx), times(columns, ry), times(columns, rz)],
         p3(shift.x + moved.x, shift.y + moved.y, shift.z + moved.z),
         skew + TURN_ROUNDING, loses(2*size(arm), size(pivot)) + TURN_ROUNDING*size(arm),
-        strayUpMm, tiltOff || axis.x !== 0 || axis.y !== 0 ? skew + TURN_ROUNDING : 0, inexactTurn || !quarter);
+        strayUpMm, tiltOff || axis.x !== 0 || axis.y !== 0 ? skew + TURN_ROUNDING : 0, inexactTurn || !quarter,
+        moved.z === 0 ? rises : [...rises, { mm: moved.z, offMm: 2*EPSILON*size(arm), planOffMm: EPSILON*unevenPlan(pivot, about) }]);
     },
   };
 }

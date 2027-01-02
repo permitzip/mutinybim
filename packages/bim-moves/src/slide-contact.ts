@@ -1,4 +1,5 @@
 import type { Convex, P3 } from "@permitzip/bim-lint";
+import type { Rise } from "./rigid-move";
 
 const { abs, min, max, hypot } = Math;
 const INF = Number.POSITIVE_INFINITY;
@@ -87,4 +88,65 @@ export function slideContactBounds(a: Convex, b: Convex, d: P3, stroke: number, 
     }
   }
   return { span: lo <= hi ? [lo, hi] : heightOffMm === undefined ? [from, to] : null, possible: [from, to] };
+}
+
+/** The sum with one rounding, at the end (Shewchuk's growing expansion). Nothing small is lost beside something large that cancels. */
+function exactSum(values: readonly number[]): number {
+  let parts: number[] = [];
+  for (let x of values) {
+    const next: number[] = [];
+    for (const y of parts) {
+      const sum = x + y, of = sum - x, lost = (x - (sum - of)) + (y - of);
+      if (lost) next.push(lost);
+      x = sum;
+    }
+    parts = [...next, x];
+  }
+  return parts.reduce((sum, part) => sum + part, 0);
+}
+
+/** A part left tipped takes its height from where it stands in plan. With more doubt than this (mm) from that, no touch is shown. */
+const PLAN_DOUBT_MM = 1e-9;
+/** Heights (mm) before any move: the lowest or highest point that meets, the size that bounds their rounding, any more
+ * doubt from how they were given, and any from plan. */
+export interface Level { readonly atMm: number; readonly sizeMm: number; readonly offMm: number; readonly planOffMm: number; readonly rises: readonly Rise[] }
+/** Whether what is at `low` has come all the way down to `top`. The gap is added up from the heights the model has and from
+ * each length moved, so nothing small is lost in a tall lift. It may be no wider than those numbers can round to, however far
+ * out in plan, or high up in between, the two were. The same length up and down again adds no doubt. */
+export function gapShut(low: Level, top: Level): boolean {
+  const left: Rise[] = [];
+  for (const rise of [...low.rises, ...top.rises.map(r => ({ ...r, mm: -r.mm }))]) {
+    const undone = left.findIndex(r => r.mm === -rise.mm && r.offMm === rise.offMm);
+    if (undone < 0) left.push(rise); else left.splice(undone, 1);
+  }
+  const planOff = left.reduce((sum, r) => sum + r.planOffMm, low.planOffMm + top.planOffMm);
+  if (planOff > PLAN_DOUBT_MM) return false;
+  const allowed = 16 * Number.EPSILON * max(low.sizeMm, top.sizeMm) + left.reduce((sum, r) => sum + r.offMm, planOff + low.offMm + top.offMm);
+  return exactSum([low.atMm, -top.atMm, ...left.map(r => r.mm)]) <= allowed;
+}
+
+/** Whether `a`, slid `stroke` along `d`, is shown to have come down on `b`. Call it only for a slide that touches nothing until
+ * its last moment, and only once `gapShut` says the heights leave no gap. In plan, the lowest of `a` and the top of `b` must
+ * overlap by more than rounding, and `offMm`, can hide. Edge to edge shows nothing. */
+export function landsOn(a: Convex, b: Convex, d: P3, stroke: number, offMm: number): boolean {
+  let size = abs(stroke);
+  for (const { points } of [a, b]) for (const p of points) {
+    const o = points[0] ?? p;
+    size = max(size, abs(p.z), abs(p.x - o.x), abs(p.y - o.y));
+  }
+  const level = 16 * Number.EPSILON * size;
+  const end = a.points.map(p => ({ x: p.x + stroke*d.x, y: p.y + stroke*d.y, z: p.z + stroke*d.z }));
+  const low = min(...end.map(p => p.z)), top = max(...b.points.map(p => p.z));
+  const foot = end.filter(p => p.z <= low + level), seat = b.points.filter(p => p.z >= top - level);
+  const slack = slideRoundoff([{ ...a, points: end }, b], 0) + offMm;
+  let lines = 0;
+  for (const ring of [foot, seat]) for (const [i, p] of ring.entries()) for (const q of ring.slice(i + 1)) {
+    const nx = p.y - q.y, ny = q.x - p.x, l = hypot(nx, ny);
+    if (l <= slack) continue;
+    lines += 1;
+    const along = (r: P3) => ((r.x - p.x) * nx + (r.y - p.y) * ny) / l;
+    const f = foot.map(along), s = seat.map(along);
+    if (!(min(max(...f) - min(...s), max(...s) - min(...f)) > slack)) return false;
+  }
+  return lines > 0;
 }

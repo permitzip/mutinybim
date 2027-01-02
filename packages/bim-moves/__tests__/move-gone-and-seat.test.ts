@@ -131,4 +131,139 @@ describe("seated: clear all the way, touching only its support at the very end",
       expect(run(m, down, slide("plinth", UP, 1)).state).toBe("blocked");
     }
   });
+
+  it("never turns a doubt from rounding into a landing", () => {
+    const away = slide("cart", EAST, 1500), back = slide("cart", EAST, -1500), down = (byMm: number) => slide("cart", DOWN, byMm, { restsOn: ["plinth"] });
+    // It stops a hair short, this far out. Out and back again leaves it just as short.
+    for (const [x, gap] of [[1e7, 1e-7], [1e8, 1e-6], [1e10, 1e-4]] as const) {
+      const m = over(800, [], { x });
+      expect(lower(m, 800 - gap)).toMatchObject({ state: "clear", contacts: [] });
+      expect(run(m, away, back, down(800 - gap))).toMatchObject({ state: "not-proven", firstNotClear: 2, blockedAt: null,
+        steps: [{ state: "clear" }, { state: "clear" }, { state: "not-proven", contacts: [], unresolved: ["plinth"], unresolvedEvidence: [{ obstacleId: "plinth", reason: "closer-than-rounding-in-earlier-moves" }] }] });
+      // Up and down as far as it is out.
+      expect(run(m, slide("cart", UP, x), slide("cart", DOWN, x), down(800 - gap)).state).toBe("not-proven");
+    }
+    // So short that the distance out hides it, though the heights don't.
+    const near = lower(over(800, [], { x: 1e8 }), 800 - 3e-7);
+    expect(near).toMatchObject({ state: "not-proven", contacts: [], unresolvedEvidence: [{ obstacleId: "plinth", reason: "landing-not-shown" }] });
+    expect(near).not.toHaveProperty("seatedOn");
+  });
+
+  it("doesn't call it a landing when it only comes down edge to edge, or may miss", () => {
+    const beside = (x: number, gapMm: number) => model(part("plinth", [box([0, 0, 150], [600, 600, 300])], { x: x + 500 + gapMm }), part("cart", CUBE, { x, offsetMm: 1100 }));
+    for (const [x, gapMm] of [[0, 0], [1e8, 2e-7]] as const) expect(lower(beside(x, gapMm), 800)).toMatchObject({ state: "not-proven", contacts: [], unresolved: ["plinth"] });
+    expect(run(beside(1e8, 1e-6), slide("cart", EAST, 1500), slide("cart", EAST, -1500), slide("cart", DOWN, 800, { restsOn: ["plinth"] })).state).toBe("not-proven");
+    expect(lower(beside(0, -1), 800).state).toBe("seated");
+    expect(lower(beside(0, 1), 800).state).toBe("clear");
+    // Not named, or pressed in, it is a hit as before.
+    expect(lower(beside(0, 0), 800, { restsOn: [] }).state).toBe("blocked");
+    expect(lower(beside(0, 0), 801).state).toBe("blocked");
+  });
+
+  it("still sees a real landing far out, down a slope and after a tall lift", () => {
+    const down = (byMm: number) => slide("cart", DOWN, byMm, { restsOn: ["plinth"] });
+    for (const x of [1e5, 1e7, 1e9, 1e11]) {
+      const m = over(254.1, [], { x, y: -x });
+      expect(lower(m, 254.1).state).toBe("seated");
+      expect(run(m, slide("cart", UP, 1000), slide("cart", EAST, 1500), slide("cart", EAST, -1500), slide("cart", DOWN, 1000), down(254.1)).state).toBe("seated");
+    }
+    // Up 30 m, across and back, down to just above, then the last bit slowly.
+    for (const [up, last] of [[30_000, 300], [29_870.4, 304.8], [30_000.1, 250.3]] as const)
+      expect(run(over(800, [], { x: 12_000 }), slide("cart", UP, up), slide("cart", EAST, 4000), slide("cart", EAST, -4000), slide("cart", DOWN, up + 800 - last), down(last)).state).toBe("seated");
+    // Tipped a quarter over and back.
+    const tip = (byDeg: number): MoveStep => ({ kind: "turn", partId: "cart", localAxis: [1, 0, 0], localPivotMm: [0, 0, 2000], byDeg });
+    expect(run(over(800), slide("cart", UP, 5000), tip(90), tip(-90), slide("cart", DOWN, 5000), down(800)).state).toBe("seated");
+    // 5 along for every 12 down.
+    expect(lower(over(120), 130, { localAxis: [5, 0, -12] }).state).toBe("seated");
+  });
+
+  it("finds a hair's gap that a taller lift would swallow", () => {
+    const up = (byMm: number) => slide("cart", UP, byMm), down = (byMm: number) => slide("cart", DOWN, byMm, { restsOn: ["plinth"] });
+    for (const [lift, gap] of [[1e5, 7e-12], [1e6, 5e-11], [1e8, 7e-9], [1e10, 9e-7]] as const) for (const back of [[lift], [lift / 2, lift / 2]])
+      expect(run(over(800), up(gap), up(lift), ...back.map(mm => slide("cart", DOWN, mm)), down(800))).toMatchObject({ state: "not-proven", blockedAt: null });
+    // The gap is where the model has it, and one long stroke takes back the lift as well.
+    expect(run(over(800 + 9e-10), up(1e7), down(1e7 + 800)).state).toBe("not-proven");
+    // Asked from partway down, only what is left of the way counts.
+    for (const fromMm of [300, -300]) expect(lower(over(800), 800, { fromMm })).toMatchObject({ state: "seated", contacts: [{ enterMm: 800 - fromMm }] });
+  });
+
+  it("sees a landing near height zero on a wide support, a hundred feet above its level", () => {
+    const inch = 25.4, elevationMm = -1200 * inch;
+    for (let n = 4; n <= 40; n += 1) {
+      const top = n * inch, offsetMm = -elevationMm - top, up = (400 + 7 * n) * inch;
+      const m = model(part("plinth", [box([0, 0, top / 2], [50_000, 50_000, top])], { offsetMm }), part("cart", CUBE, { offsetMm: offsetMm + top + n * inch }));
+      const low: ModelState = { ...m, elements: { ...m.elements, floor: rec("floor", "level", { name: "floor", elevationMm }) } };
+      expect(lower(low, n * inch).state).toBe("seated");
+      expect(run(low, slide("cart", UP, up), slide("cart", DOWN, up + (n - 3) * inch), slide("cart", DOWN, 3 * inch, { restsOn: ["plinth"] })).state).toBe("seated");
+      expect(run(low, slide("cart", UP, up), slide("cart", DOWN, up + (n - 3) * inch), slide("cart", DOWN, 3 * inch - 1e-10, { restsOn: ["plinth"] })).state).not.toBe("seated");
+    }
+  });
+
+  it("gives a wide support no more room for a gap than a small one", () => {
+    for (const wide of [600, 50_000, 200_000]) {
+      const m = model(part("plinth", [box([0, 0, 150], [wide, wide, 300])]), part("cart", CUBE, { offsetMm: 1100 }));
+      const after = (byMm: number) => run(m, slide("cart", EAST, 1500), slide("cart", EAST, -1500), slide("cart", DOWN, byMm, { restsOn: ["plinth"] })).state;
+      expect(after(800)).toBe("seated");
+      for (const gap of [1e-11, 1.3e-10, 5e-10]) for (const state of [after(800 - gap), lower(m, 800 - gap).state]) expect(["clear", "not-proven"]).toContain(state);
+    }
+  });
+
+  it("sees a small part land after a crane lift in inches and fractions", () => {
+    const inch = 25.4, small = (topMm: number, dropMm: number) => model(
+      part("plinth", [box([0, 0, topMm / 2], [600, 600, topMm])]), part("cart", [box([0, 0, 50], [150, 150, 100])], { offsetMm: topMm + dropMm }));
+    // The first is a top at 11 in, 14 in to come down, a lift of 912 in and a last 3 in.
+    for (const [unit, top, drop, lift, last] of [[inch, 11, 14, 912, 3], [inch / 16, 177, 211, 18_901, 33], [0.1, 2793, 3557, 299_873, 511], [1 / 3, 700, 1000, 89_999, 100]] as const) {
+      const m = small(top * unit, drop * unit), down = (n: number) => slide("cart", DOWN, n * unit, { restsOn: ["plinth"] });
+      const lifted = [slide("cart", UP, lift * unit), slide("cart", EAST, 2000), slide("cart", EAST, -2000), slide("cart", DOWN, (lift + drop - last) * unit)];
+      expect(run(m, ...lifted, down(last)).state).toBe("seated");
+      expect(run(m, ...lifted, slide("cart", DOWN, (last - 1) * unit, { restsOn: ["plinth"] })).state).toBe("clear");
+      expect(run(m, ...lifted, down(last + 1)).state).toBe("blocked");
+    }
+  });
+
+  it("calls a part left on its side landed only where its place in plan gives its height closely enough", () => {
+    // Tipped a quarter over about its own x, its -y points down. It starts 800 up, and lies with 200 of it below its pivot.
+    const onItsSide = (y: number, gapMm = 0) => run(
+      model(part("plinth", [box([0, 0, 150], [3000, 3000, 300])], { y }), part("cart", CUBE, { y, offsetMm: 1100 })),
+      slide("cart", UP, 2000), { kind: "turn", partId: "cart", localAxis: [1, 0, 0], byDeg: 90 }, slide("cart", [0, -1, 0], 2600 - gapMm, { restsOn: ["plinth"] })).state;
+    for (const y of [0, 50_000.3, 400_000.7, 1e8]) expect(onItsSide(y)).toBe("seated");
+    expect(onItsSide(1e8 + 0.3)).toBe("not-proven");
+    for (const y of [1e8, 1e8 + 0.3]) expect(onItsSide(y, 1e-8)).toBe("not-proven");
+  });
+
+  describe("on a support whose height is in its placement, on a level far from height zero", () => {
+    const R = [[-300, -300], [300, -300], [300, 300], [-300, 300]].map(([x, y]) => ({ x, y })), at = { x: 0, y: 0 };
+    const start = { x: -1000, y: 0 }, end = { x: 1000, y: 0 };
+    const area = (vertical: string, offsetMm: number, thickness = 300) => ["slab", { outline: R, thickness, placement: { kind: "area", levelId: "deep", offsetMm, vertical, outline: R } }] as const;
+    const beam = (vertical: string, offsetMm: number) => ["beam", { start, end, widthMm: 300, depthMm: 300.1, placement: { kind: "line", levelId: "deep", start, end, startOffsetMm: offsetMm, endOffsetMm: offsetMm, lateral: "center", vertical } }] as const;
+    const point = (offsetMm: number) => ({ kind: "point", levelId: "deep", position: at, offsetMm, rotationDeg: 0 });
+    it.each<[string, number, number, readonly [string, object]]>([
+      ["a slab by its top", -50000.3, 800.4, area("top", 50000.7)],
+      ["a deeper slab", -1000000.1, 800.1, area("top", 1000000.2)],
+      ["a slab by its underside", -50000.3, 800.4, area("bottom", 49700.6, 300.1)],
+      ["a slab by its middle", -50000.3, 800.4, area("center", 49850.7)],
+      ["a tall wall", -50000.3, 800.4, ["wall", { start, end, height: 50000.7, thickness: 300, placement: { kind: "line", levelId: "deep", start, end, startOffsetMm: 0, endOffsetMm: 0, lateral: "center", vertical: "bottom" } }]],
+      ["a wall on the level its partition names", -50000.3, 800.4, ["wall", { start, end, height: 50000.7, thickness: 300, partition: { level: "deep" } }]],
+      ["a column", -50000.3, 800.4, ["column", { material: "concrete", position: at, size: { x: 600, y: 600 }, height: 1000.1, placement: point(49000.6) }]],
+      ["a beam by its top", -50000.3, 800.4, beam("top", 50000.7)],
+      ["a beam by its underside", -50000.3, 800.4, beam("bottom", 49700.6)],
+      ["furniture", -50000.3, 800.4, ["component", { category: "furniture", typeName: "Plinth", position: at, size: { x: 600, y: 600 }, rotationDeg: 0, height: 1000.1, placement: point(49000.6) }]],
+    ])("sees a landing on %s, and no landing a hair short of it", (_, elevationMm, offsetMm, [kind, data]) => {
+      const m = model([rec("deep", "level", { name: "deep", elevationMm }), rec("plinth", kind, data)], part("cart", CUBE, { offsetMm }));
+      const after = (byMm: number) => run(m, slide("cart", EAST, 1500), slide("cart", EAST, -1500), slide("cart", DOWN, byMm, { restsOn: ["plinth"] })).state;
+      expect(after(800)).toBe("seated");
+      for (const gap of [2e-9, 1e-7]) expect(["clear", "not-proven"]).toContain(after(800 - gap));
+      expect(after(800.001)).toBe("blocked");
+    });
+
+    it("sees a landing on a typical's copy as it does on the original", () => {
+      const [kind, data] = area("top", 50000.7), copy = "bay#002/plinth";
+      const bay = rec("bay", "organization", { entry: { type: "group", name: "Bay", typical: { label: "Bay", mark: "001", basePoint: { x: 0, y: 0 }, copies: [{ id: "c", mark: "002", offset: { x: 5000, y: 0 }, rotationDeg: 0 }] } } });
+      const m = model([rec("deep", "level", { name: "deep", elevationMm: -50000.3 }), rec("plinth", kind, { ...data, groupId: "bay" }), bay], part("cart", CUBE, { x: 5000, offsetMm: 800.4 }));
+      const after = (byMm: number) => run(m, slide("cart", EAST, 1500), slide("cart", EAST, -1500), slide("cart", DOWN, byMm, { restsOn: [copy] })).state;
+      expect(after(800)).toBe("seated");
+      for (const gap of [2e-9, 1e-7]) expect(["clear", "not-proven"]).toContain(after(800 - gap));
+      expect(after(800.001)).toBe("blocked");
+    });
+  });
 });

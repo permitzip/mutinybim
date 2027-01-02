@@ -1,10 +1,10 @@
-import { slideContactBounds, slideContactInterval, slideRoundoff } from "./slide-contact";
+import { gapShut, landsOn, type Level, slideContactBounds, slideContactInterval, slideRoundoff } from "./slide-contact";
 import { linkedMoveBounds, type MoveLink } from "./linked-bounds";
 import { modelNamesLink } from "./model-names-link";
 import {
-  copyPlainData, isPlainData, copyPoint, copyVector, typicalOf, virtualCopyId, componentBaseMm, componentPlanOutline, keepsOwnHeight, storedComponentHeightMm, PART_MOUNTS, resolvedColumnSpan, resolvedModelPrisms, type TypicalCopy, type TypicalSpec,
+  copyPlainData, isPlainData, copyPoint, copyVector, typicalOf, parseVirtualCopyId, virtualCopyId, componentBaseMm, componentPlanOutline, keepsOwnHeight, storedComponentHeightMm, PART_MOUNTS, resolvedColumnSpan, resolvedModelPrisms, type TypicalCopy, type TypicalSpec,
   memberSectionOutline, readSlabEdgeThickenings, statedBeamDimensions, activeClassRegistry, canonicalJson, classSolidsFace, classSolidsOf, elementTypeValue, elementValues, hostedIds, importedBodyGeometryKey, joinsChangeNothing, kindRowOf, lineJoinsOf, mountedGeometry, mountPoint,
-  partBaseMm, partToWorld, runOuterSize, sha256HexOf, slabEdgeBodies, wallBodyProfile, type BimElement, type Component, type ModelState, type PartInstance, type ResolvedSlider, type Vec3,
+  partBaseMm, partToWorld, runOuterSize, sha256HexOf, slabEdgeBodies, slabTop, wallBodyProfile, type BimElement, type Component, type ModelState, type PartInstance, type ResolvedSlider, type Vec3,
 } from "@permitzip/bim-kernel";
 import { aabbOfPoints, aabbOverlap, boxConvex, growAabb, loftConvex, p3, type Aabb, type Convex, type P3 } from "@permitzip/bim-lint";
 import { moveCeilingEnvelope, moveClassEnvelope, movePassageLining, moveStairOuter, moveWallAroundOpenings, moveWallBinding, moveWallEnvelope } from "./move-building-envelope";
@@ -14,7 +14,7 @@ import { moveFittingEnvelope, moveRouteGeometry, moveRunEnvelope, moveSlopedDuct
 import { classSolidConvexes, elementShape, partPieces, partPrimitives, placedFloor } from "@permitzip/bim-lint";
 import { bodilessRecord } from "./bodiless-record";
 import { missesNumber, recordMissesNumber } from "./missing-number";
-import type { RigidMove } from "./rigid-move";
+import { riseBy, type Rise, type RigidMove } from "./rigid-move";
 
 /** Complete native model, one placed body; displacements from its parked pose in its own frame.
  * A move that starts away from that pose reads clear only if the straight way from there to the start is clear too.
@@ -23,7 +23,8 @@ export interface StraightMove {
   partId: string; kind: "slide" | "unsupported"; localAxis: Vec3; fromMm: number; toMm: number;
   /** Ids of what the part stands on. One is excused from a level slide only when all of it lies at or below the part's
    * lowest point, so touching it is standing on it. A slide that comes down on to one, and touches it at the very end only,
-   * is "seated". Any other stays in the way. This doesn't check that it holds the part up. */
+   * is "seated". If that touch is only edge to edge, or can't be told from rounding, it isn't proven. Any other stays in
+   * the way. This doesn't check that it holds the part up. */
   restsOn?: readonly string[];
 }
 /** Why a move that starts away from the parked pose isn't proven: the part may meet this obstacle on the way there. */
@@ -79,7 +80,9 @@ export type Body = { pieces: readonly Convex[]; grade: "exact" | "outer" | "unkn
   offMm?: number;
   inexactTurn?: boolean;
   /** The same for heights alone, and for the angle it may have tilted, in radians. */
-  heightOffMm?: number; tiltOff?: number };
+  heightOffMm?: number; tiltOff?: number;
+  /** Once it has moved: each piece's own heights with the rises left out, and those rises. */
+  unrisen?: { readonly rises: readonly Rise[]; readonly pieces: readonly { lowMm: number; topMm: number; planOffMm: number }[] } };
 const unknown = (reason: string, residency?: unknown): Body => ({pieces: [], grade: "unknown", reason, residency});
 export const finite = (v: P3) => [v.x,v.y,v.z].every(Number.isFinite);
 const valid = (c: Convex) => c.points.length >= 4 && c.normals.length >= 3 && c.edges.length >= 3 && [...c.points,...c.normals,...c.edges].every(finite);
@@ -361,7 +364,45 @@ function movedBody(source: Body, at: RigidMove | undefined, next?: RigidMove | n
   if (!pieces.every(valid)) return unknown("invalid-earlier-move");
   const { lowestMm, ...rest } = source;
   const most = (of: "offMm" | "heightOffMm") => Math.max(...source.pieces.flatMap(c => c.points.map(p => Math.max(at[of](p), next?.[of](p) ?? 0))));
-  return { ...rest, pieces, inexactTurn: at.inexactTurn, offMm: most("offMm"), heightOffMm: most("heightOffMm"), tiltOff: at.tiltOff, ...(lowestMm !== undefined && at.riseMm !== null ? { lowestMm: lowestMm + at.riseMm } : {}) };
+  const unrisen = { rises: at.rises, pieces: source.pieces.map(c => {
+    const heights = c.points.map(at.unrisenMm);
+    return { lowMm: Math.min(...heights), topMm: Math.max(...heights), planOffMm: Math.max(...c.points.map(at.unrisenOffMm)) };
+  }) };
+  return { ...rest, pieces, unrisen, inexactTurn: at.inexactTurn, offMm: most("offMm"), heightOffMm: most("heightOffMm"), tiltOff: at.tiltOff, ...(lowestMm !== undefined && at.riseMm !== null ? { lowestMm: lowestMm + at.riseMm } : {}) };
+}
+
+/** How low, or how high, `piece` is, the one at `i` in this body, and what adds up to that. */
+function levelOf(body: Body, piece: Convex, i: number, end: "low" | "top", offMm: number): Level {
+  const { min, max } = aabbOfPoints(piece.points), own = body.unrisen?.pieces[i] ?? { lowMm: min.z, topMm: max.z, planOffMm: 0 };
+  // How wide it is rounds its heights only if it slopes or was tipped. A wide slab's top is as sure as a small one's.
+  const acrossMm = body.tiltOff || piece.normals.some(n => n.z !== 0 && Math.abs(n.z) !== 1) ? Math.max(max.x - min.x, max.y - min.y) : 0;
+  return { atMm: end === "low" ? own.lowMm : own.topMm, offMm, planOffMm: own.planOffMm, rises: body.unrisen?.rises ?? [],
+    sizeMm: Math.max(Math.abs(own.lowMm), Math.abs(own.topMm), acrossMm) };
+}
+
+/** The level and the offset an element's height is added up from, as its solid reads them. A wall needs neither: its solid starts
+ * at its level, so its size shows both. */
+function heightTerms(els: ModelState["elements"], e: BimElement): readonly number[] {
+  const levelMm = (id: string) => { const level = els[id]; return level?.kind === "level" ? level.elevationMm : 0; };
+  if (e.kind === "part") return [levelMm(e.levelId), e.offsetMm];
+  if (e.kind === "run_segment") return [levelMm(e.levelId), e.start.z];
+  const p = "placement" in e ? e.placement : undefined;
+  if (e.kind === "slab" && p?.kind === "area") {
+    // Placed by its underside or middle, its top is added up first, and that sum is rounded too.
+    const { topMm } = slabTop(e);
+    return [levelMm(p.levelId), p.offsetMm, ...(topMm === p.offsetMm ? [] : [topMm])];
+  }
+  if (e.kind === "beam" && p?.kind === "line") return [levelMm(p.levelId), p.startOffsetMm];
+  if (e.kind === "column" && (p?.kind === "point" || p?.kind === "line")) return [levelMm(p.levelId), p.kind === "point" ? p.offsetMm : Math.min(p.startOffsetMm, p.endOffsetMm)];
+  return e.kind === "component" && p?.kind === "point" ? [levelMm(p.levelId), componentBaseMm(e)] : [];
+}
+
+/** How far off an element's height can be because its level and its offset are written down in doubles. Near height zero, a
+ * deep level and a tall offset leave more than the height shows. Whole millimetres are exact. */
+function heightWrittenOff(model: ModelState, id: string): number {
+  // A typical's copy keeps its original's heights.
+  const e = model.elements[id] ?? model.elements[parseVirtualCopyId(id)?.elementId ?? ""];
+  return (e ? heightTerms(model.elements, e) : []).reduce((sum, mm) => sum + (Number.isSafeInteger(mm) ? 0 : Number.EPSILON * Math.abs(mm)), 0);
 }
 
 /** Sorted, with spans that meet joined. */
@@ -569,6 +610,8 @@ export function moveScene(model: ModelState, spec: { readonly partId: string }, 
 
 export const UNRESOLVED_SUPPORT = "unresolved-resting-support";
 export const ROUNDING_OF_MOVES = "closer-than-rounding-in-earlier-moves";
+/** It may touch its support at the very end, but only at an edge, or closer than rounding can tell. */
+export const LANDING_NOT_SHOWN = "landing-not-shown";
 
 /** However shallow the slope a part comes down, it may touch its support only over this last bit of the way. */
 const SEAT_MM = 1e-3;
@@ -586,7 +629,7 @@ function checkTravel(model: ModelState, spec: StraightMove, links: readonly Move
   const measured=[spec.fromMm,spec.toMm,length].every(Number.isFinite);
   if(!dir || !measured || moving.grade==="unknown") return fail("invalid-or-unresolved-move");
   const delta=spec.toMm>=spec.fromMm?dir:p3(-dir.x,-dir.y,-dir.z);
-  const start=moving.pieces.map((c,i)=>({solid:translate(c,dir,spec.fromMm),exact:moving.grade==="exact" || moving.exactPieces?.[i]===true}));
+  const start=moving.pieces.map((c,i)=>({parked:c,solid:translate(c,dir,spec.fromMm),exact:moving.grade==="exact" || moving.exactPieces?.[i]===true}));
   // A swept AABB only excludes distant convex pairs. It cannot suppress
   // unknown records or turn an enclosing box into a contact.
   // A slide that starts away from the parked pose is also looked at from its start back to there.
@@ -623,18 +666,18 @@ function checkTravel(model: ModelState, spec: StraightMove, links: readonly Move
     }
     // Only an exact piece meeting an exact obstacle is a contact. Any other meeting is a doubt.
     const spans:[number,number][]=[], doubts:[number,number][]=[];
-    let onTheWay=false, justOff=false, nearMm=0;
+    let onTheWay=false, justOff=false, landed=false, nearMm=0;
     // Earlier moves can have left either body this far from its true place. A gap that small isn't one, and isn't a contact.
     const offMm=(moving.offMm ?? 0)+(o.offMm ?? 0);
     const needsWitness = moving.inexactTurn || o.inexactTurn;
     const heightOffMm = (moving.heightOffMm ?? 0) + (o.heightOffMm ?? 0);
-    for (const b of o.pieces) {
+    for (const [j, b] of o.pieces.entries()) {
       const box = aabbOfPoints(b.points);
       const near = Math.max(slack, slideRoundoff([b], reachMm)) + offMm;
       if (!aabbOverlap(growAabb(box, near), swept)) continue;
       rounding = Math.max(rounding, near);
       nearMm = Math.max(nearMm, near);
-      for (const a of start) {
+      for (const [i, a] of start.entries()) {
         const exact = o.grade==="exact" && a.exact;
         if (needsWitness) {
           const bounds = slideContactBounds(a.solid, b, delta, length, offMm, heightOffMm);
@@ -649,13 +692,20 @@ function checkTravel(model: ModelState, spec: StraightMove, links: readonly Move
           continue; // Steps in an order always start at the current pose.
         }
         const span = slideContactInterval(a.solid, b, delta, length);
+        // Rounding in a tall lift can hide a real touch as well as a gap, so this asks the heights themselves.
+        const lands = () => {
+          const from = levelOf(moving, a.parked, i, "low", heightWrittenOff(model, spec.partId));
+          return named && exact && !maybeUnder && landsOn(a.solid, b, delta, length, offMm) &&
+            gapShut({ ...from, rises: [...from.rises, riseBy(dir.z, spec.toMm)] }, levelOf(o, b, j, "top", heightWrittenOff(model, id)));
+        };
         if (span) {
           (exact && !maybeUnder ? spans : doubts).push(span);
           justOff = justOff || exact && maybeUnder;
+          landed = landed || lands();
         }
         else if (offMm) {
           const maybe = slideContactInterval(a.solid, b, delta, length, offMm);
-          if (maybe) { doubts.push(maybe); justOff = justOff || o.grade==="exact" && a.exact; }
+          if (maybe) { doubts.push(maybe); justOff = justOff || exact; landed = landed || lands(); }
         }
         // What the part only touches where it's parked comes at the very end of the way back. It isn't in the way of leaving.
         const met = wayMm && !onTheWay ? slideContactInterval(a.solid, b, back, wayMm) : null;
@@ -665,22 +715,26 @@ function checkTravel(model: ModelState, spec: StraightMove, links: readonly Move
         if (met && met[0] < wayMm) onTheWay = true;
       }
     }
-    const touching=unbroken(spans);
     // Two convex solids that end up pressed together by some depth have overlapped for at least that much of the travel. So a
     // first touch no more than rounding before the end leaves nothing deeper than rounding, and needs no other measure of depth.
     const met=Math.min(...spans.map(([enter])=>enter),...doubts.map(([enter])=>enter)), leftMm=length-met;
-    if(named && !onTheWay && (spans.length || justOff) && met>0 && leftMm<=SEAT_MM && leftMm*Math.abs(delta.z)<=2*nearMm &&
-      !moving.inexactTurn && !o.inexactTurn && isUnderfootAtEnd(o)!==false) {
+    const atTheEnd=named && !onTheWay && met>0 && leftMm<=SEAT_MM && leftMm*Math.abs(delta.z)<=2*nearMm &&
+      !moving.inexactTurn && !o.inexactTurn && isUnderfootAtEnd(o)!==false;
+    if(atTheEnd && landed) {
       seatedOn.push(id);
       contacts.push({obstacleId:id,enterMm:Math.min(met,length),exitMm:length});
       continue;
     }
+    // A landing that isn't shown is a doubt, like any other that rounding leaves. It is no hit either.
+    const unshown=atTheEnd && spans.length>0;
+    if(unshown) doubts.push(...spans.splice(0));
+    const touching=unbroken(spans);
     for(const [enterMm,exitMm] of touching) contacts.push({obstacleId:id,enterMm,exitMm});
     // A doubt inside a contact changes nothing. Any other is reported, even after a contact.
     const open=unbroken(doubts.filter(([lo,hi])=>!touching.some(([enter,exit])=>enter-rounding<=lo && hi<=exit+rounding)));
     if(open.length || onTheWay) unresolved.push(id);
     if(onTheWay) unresolvedEvidence.push({obstacleId:id,reason:WAY_NOT_CLEAR,earliestPossibleMm:0,possibleSpanMm:null});
-    for(const span of open) unresolvedEvidence.push({obstacleId:id,reason:o.grade!=="exact"?o.reason:justOff?ROUNDING_OF_MOVES:"moving-body-is-outer",
+    for(const span of open) unresolvedEvidence.push({obstacleId:id,reason:o.grade!=="exact"?o.reason:unshown?LANDING_NOT_SHOWN:justOff?ROUNDING_OF_MOVES:"moving-body-is-outer",
       earliestPossibleMm:span[0],possibleSpanMm:span});
   }
   // Landing on its support blocks nothing. With something unread nearby it isn't proven either.
