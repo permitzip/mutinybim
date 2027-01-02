@@ -354,7 +354,7 @@ const EXTRA_STRUCTURAL_ENTRIES: readonly KitEntry[] = [
   },
   {
     name: "structural.proposeHouseFraming",
-    summary: "Propose wood framing for a whole house from the lumber you state; changes nothing. floors: joistSize, spacing, maxSpan (the longest joist to accept, your own number), plies at openings and a girder to use where walls are too far apart. roofs: rafterSize, spacing, ridge (a beam with postSize and maxPostSpacing, or a board with ties), hipSize, valleySize or valleyPlateSize where roofs cross. walls: studSize, studSpacing, plates, headers, and others: how to class the walls nothing is found to stand on. It finds the walls and beams whose tops meet the framing, tries the arrangements with the same readers that draw and check framing, and returns an item per floor, group of crossing roofs and wall: action (frame: complete and ready; keep: framed already, left alone; manual: the closest attempt and what it lacks; leave: not wood framing), because (joist direction and the ones not chosen, interior walls taken as bearing, where posts go and which need a footing, what stands on each wall), findings and supports. only, except and levels narrow it. Nothing is sized and no span table is read: carry the loads with structural.gravityTransfer, then design the members.",
+    summary: "Propose wood framing for a whole house from the lumber you state; changes nothing. floors: joistSize, spacing, maxSpan (the longest joist to accept, your own number), plies at openings and a girder to use where walls are too far apart. roofs: rafterSize, spacing, ridge (a beam with postSize and maxPostSpacing, or a board with ties), hipSize, valleySize or valleyPlateSize where roofs cross. walls: studSize, studSpacing, plates, headers, and others: how to class the walls nothing is found to stand on. A wall under a floor or roof with no settled framing is \"manual\", with possibleLoads: frame that first, name the wall in bearing, or include it yourself. It finds the walls and beams whose tops meet the framing, tries the arrangements with the same readers that draw and check framing, and returns an item per floor, group of crossing roofs and wall: action (frame: complete and ready; keep: framed already, left alone; manual: the closest attempt and what it lacks; leave: not wood framing), because (joist direction and the ones not chosen, interior walls taken as bearing, where posts go and which need a footing, what stands on each wall), findings and supports. only, except and levels narrow it. Nothing is sized and no span table is read: carry the loads with structural.gravityTransfer, then design the members.",
     topics: ["structural", "wood", "house", "whole house", "setup", "automatic framing", "propose", "bearing wall", "joist direction", "girder", "ridge", "valley", "residential", "idempotent"],
     signature: "proposeHouseFraming(ctx: ScriptContext, spec: ProposeHouseFramingSpec): readonly HouseFramingItem[]",
     example: kitExampleSource("residential-house-setup"),
@@ -1667,6 +1667,14 @@ const EXTRA_THERMAL_ENTRIES: readonly KitEntry[] = [
     topics: ["thermal", "CFD playback", "velocity frames", "airflow animation"],
     searchPhrases: ["CFD playback", "velocity frames", "airflow animation", "time varying CFD", "play airflow", "velocity vectors", "scrub CFD", "openfoam time series", "vector playback", "airflow samples", "3D airflow", "orbit CFD", "3D velocity arrows"],
     signature: 'importVelocityFrames(ctx: ScriptContext, viewId: string, spec: { spaceId: string, solver: string, runId: string, ranAt: string, unit: "m/s", grid: { x0Mm: number, y0Mm: number, dxMm: number, dyMm: number, nx: number, ny: number, zMm: number[] }, frames: { seconds: number, vectors: ([number, number, number] | null)[] }[], printFrame: number, printLayer: number, watchedIds?: string[], replacesRunId?: string }): void',
+    example: kitExampleSource("sampled-airflow"),
+  },
+  {
+    name: "thermal.attachTemperatureCloud",
+    summary: "Show dynamic 3D temperature clouds and airflow arrows together in Thermal & loads → Airflow playback → Show in 3D. Attach external temperature samples once to a current thermal.importVelocityFrames plan with reads: { all: true }. Match its runId and every frame time in seconds. Give three increasing arrays of absolute cell boundaries (X,Y,Z in mm, 2–129 edges per axis) covering the arrows and within the floor and ceiling. Give 260–340 K or null per cell, X fastest, then Y then Z. Use one fixed air mask and at most 32768 samples across all frames. Read view.props.velocityPlayback.temperatureCloud for the saved samples. A new velocity run clears the volume. Printed arrows stay unchanged. This import does not run or certify CFD.",
+    topics: ["thermal", "temperature clouds", "airflow playback", "3D CFD"],
+    searchPhrases: ["temperature clouds", "combined airflow", "dynamic temperature cloud", "3D air temperatures", "temperature and airflow", "CFD temperature playback", "thermal volume"],
+    signature: 'attachTemperatureCloud(ctx: ScriptContext, viewId: string, spec: { runId: string, edgesMm: [number[], number[], number[]], frames: { seconds: number, temperaturesK: (number | null)[] }[] }): void',
     example: kitExampleSource("sampled-airflow"),
   },
   {
@@ -5894,7 +5902,7 @@ export interface ApplyHouseFramingOptions { readonly include?: readonly string[]
 export interface HouseFramingItem {
   readonly key: string; readonly kind: "floor" | "roof" | "wall"; readonly elementIds: readonly string[]; readonly action: "frame" | "keep" | "manual" | "leave"; readonly framingId: string | null;
   readonly because: readonly string[]; readonly findings: readonly { readonly severity: "error" | "warning" | "info"; readonly code: string; readonly message: string }[];
-  readonly supports: readonly string[]; readonly members: number; readonly values: Readonly<Record<string, string | number>> | null;
+  readonly supports: readonly string[]; readonly possibleLoads?: readonly string[]; readonly members: number; readonly values: Readonly<Record<string, string | number>> | null;
 }
 export interface SlopedMemberDesignInfo extends WoodMemberCheckInfo { readonly framing: string; readonly memberKey: string; readonly sloped: true; readonly missing: readonly string[]; readonly notes: readonly string[] }
 export interface PathMemberDesignInfo extends WoodMemberCheckInfo { readonly framing: string; readonly memberKey: string; readonly path: true; readonly missing: readonly string[]; readonly notes: readonly string[] }
@@ -33836,6 +33844,8 @@ export interface DesignValueDecisionInput {
   readonly to: "model" | ScenarioOverlay;
 }
 export interface WalkDeckOptions {
+  /** Preview the same report after changing a room's headcount on an isolated copy. */
+  readonly occupancy?: { readonly spaceId: string; readonly people: number };
   /** A captured view or selection. An empty selection must stay empty. */
   readonly ids?: readonly string[];
   readonly discipline?: string;

@@ -1734,6 +1734,7 @@ structural.woodShearWallCheck :: woodShearWallCheck(ctx: ScriptContext, spec: Wo
 structural.woodTakeoff :: woodTakeoff(ctx: ScriptContext, options: WoodHouseOptions): WoodTakeoffInfo
 thermal.allocateSeatingGains :: allocateSeatingGains(spec: AllocateSeatingGainsSpec): AllocateSeatingGainsResult
 thermal.applyScenario :: applyScenario(ctx: ScriptContext, overlay: ScenarioOverlay): ApplyScenarioResult
+thermal.attachTemperatureCloud :: attachTemperatureCloud(ctx: ScriptContext, viewId: string, spec: { runId: string, edgesMm: [number[], number[], number[]], frames: { seconds: number, temperaturesK: (number | null)[] }[] }): void
 thermal.checkCfdMeshes :: checkCfdMeshes(spec: CheckCfdMeshesSpec): CheckCfdMeshesResult
 thermal.compareEnergySystems :: compareEnergySystems(ctx: ScriptContext, options?: CompareEnergySystemScenariosOptions): EnergySystemScenarioComparison
 thermal.compareMeasured :: compareMeasured(ctx: ScriptContext, spec: CompareMeasuredSpec): MeasuredEnergyComparison

@@ -73,6 +73,24 @@ before interval averaging. Outdoor air and reheat are already included
 in the delivered supply. Never add either to room gains. Test hot and mild
 design days and review free cooling with actual reheat and sensible delivery.
 
+### Sensible heat capacity for the room
+
+With [zone humidity](humidity.md) enabled, the worker takes the zone
+humidity ratio W at the end of the first native EnergyPlus interval,
+before applying CFD loads. The reviewed method uses EnergyPlus 26.1
+`PsyCpAirFnW` to set the CFD reference specific heat per kilogram of dry
+air. For W in kg of water per kg of dry air, the value in J/(kg K) is
+`cp = 1004.84 + 1858.95 × max(W, 0.00001)`. For example, W = 0.013 gives
+1029.00635 J/(kg K). Missing or invalid humidity evidence stops the run.
+
+The reference stays fixed for that study across all intervals, restarts
+and refinements. It applies to air storage, port heat, incoming opening
+bands and the return adjustment. EnergyPlus continues to update zone
+humidity. Review changes in humidity and the resulting heat differences
+before using a field. The CFD calculation still uses a reference density
+of 1.2 kg/m³ and has no spatial humidity field. Dry studies, interzone
+loops and cavity checks retain 1005 J/(kg K).
+
 ### Return air in a turbulent room
 
 A high return can remove warmer air than the well-mixed EnergyPlus
@@ -81,7 +99,7 @@ computes a signed transfer for each handler in every CFD trial. For
 each outlet let M be its measured outward mass in kg, T the temperature
 in K derived from its integrated advective flux and R the mass-weighted
 native return temperature applied in the trial. The adjustment to the
-zone air in joules is the sum of `1005 × M × (R − T)`. For example, 1.2 kg
+zone air in joules is the sum of `cp × M × (R − T)`. In a dry study, 1.2 kg
 leaving 2 K above the native return removes an extra 2,412 J in a minute
 or 40.2 W. Only the advective part is adjusted. The diffusion, supply,
 opening and outdoor air terms remain independently measured.
@@ -130,7 +148,7 @@ To model turbulent discharge, provide the [measured operating points](jet-profil
 1. EnergyPlus meters supply and return temperature and mass flow at every system reporting step, plus the system's zone sensible heating and cooling rates. Require a contiguous clock across the zone interval and balanced, nonnegative flow. Divide integrated mass and net heating by zone duration. Use mass-weighted temperatures. For a fully off interval, report time averages for diagnostics and impose zero velocity and zero temperature gradient at both terminals.
 2. OpenFOAM restarts from the accepted fields with the previous trial's supply temperature and balanced mass flow. The first trial uses the native predictor after replaying accepted history. Use the Boussinesq reference density of 1.2 kg/m³ to express flow in m³/s. Measure actual terminal mass and sensible heat and return the wall rates to EnergyPlus. The native HVAC system responds to those rates. Imposing the complete terminal heat load again would double count its contribution and is refused. Only the detailed turbulent room uses the separate return adjustment described above.
 3. In addition to the wall and terminal convergence checks, require the applied and replayed flows to agree within 0.00001 kg/s, supply and return temperatures within 0.005 K, sensible delivery within 0.05 W and the on/off state to match. Keep the actual `appliedHVAC` and resulting `envelope.hvac` on each accepted interval. Compare flow and native sensible heat independently under mesh and time refinement.
-4. The ledger uses the measured CFD terminal heat for CFD storage. Each terminal records energy transported by mass flow (`advectiveJ`) and heat crossing the patch by diffusion (`diffusiveJ`). Both enter the CFD net and the comparison with EnergyPlus. Only the advective component determines the measured stream temperature. The off state requires zero flow and zero diffusive heat. It also records `hvac.nativeJ`, `hvac.differenceJ` (CFD minus EnergyPlus after any return adjustment) and `hvac.limitJ`. EnergyPlus uses mixed return conditions and its own air properties. CFD samples the local return and uses 1005 J/(kg K). Withhold the pair if the difference exceeds the larger of 5% of native sensible delivery or 0.1 W averaged over the interval. This numerical screening limit does not validate the physical model.
+4. The ledger uses the measured CFD terminal heat for CFD storage. Each terminal records energy transported by mass flow (`advectiveJ`) and heat crossing the patch by diffusion (`diffusiveJ`). Both enter the CFD net and the comparison with EnergyPlus. Only the advective component determines the measured stream temperature. The off state requires zero flow and zero diffusive heat. It also records `hvac.nativeJ`, `hvac.differenceJ` (CFD minus EnergyPlus after any return adjustment) and `hvac.limitJ`. EnergyPlus uses mixed return conditions and its own air properties. CFD samples the local return and uses the study's fixed reference specific heat. Withhold the pair if the difference exceeds the larger of 5% of native sensible delivery or 0.1 W averaged over the interval. This numerical screening limit does not validate the physical model.
 
 ## Outdoor air in the supply
 

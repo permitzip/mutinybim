@@ -1,11 +1,14 @@
 // SPDX-License-Identifier: Apache-2.0
+import { ANALYSIS_RESULT_KIND, analysisResultStatus, readAnalysisResult } from "../analysis/result-record";
 import { elementDiscipline } from "../categories/disciplines-in-use";
 import { livePartType } from "../parts";
-import { elementsOfKind } from "../store";
+import { elementsOfKind, recordsOfKinds } from "../store";
 import type { BimElement, ModelState } from "../types";
 import { modelBlocks, renderModelBlock } from "./placements";
 
 export interface WalkDeckOptions {
+  /** Preview the same report after changing a room's headcount on an isolated copy. */
+  readonly occupancy?: { readonly spaceId: string; readonly people: number };
   /** A captured view or selection. An empty selection must stay empty. */
   readonly ids?: readonly string[];
   readonly discipline?: string;
@@ -36,7 +39,7 @@ export interface WalkDeck {
  * A report uses its home sheet's renderer. A decision has to opt in with a
  * public note. In particular, never fall back to reasoning or private notes.
  */
-export function walkDeck(model: ModelState, options: WalkDeckOptions = {}): WalkDeck {
+export function readDeckPages(model: ModelState, options: WalkDeckOptions = {}): WalkDeck {
   const { elements, revision } = model;
   const scope = options.ids && new Set(options.ids);
   const disciplines = new Set<string>();
@@ -68,6 +71,20 @@ export function walkDeck(model: ModelState, options: WalkDeckOptions = {}): Walk
     if (subjectId && (!subject || ("deleted" in subject && subject.deleted))) continue;
     add({ id, section: "decisions", title: d.title || d.key, source: "Storybook · " + d.key,
       discipline: trade(subject), ...(subjectId && { subjectId }) }, () => ({ text: note }));
+  }
+  for (const el of recordsOfKinds(elements, [ANALYSIS_RESULT_KIND])) {
+    const result = readAnalysisResult(el);
+    if (!result || !inScope(result.id, result.subjectId)) continue;
+    const { id, analysis, subjectId, engine, engineVersion, ranAt } = result;
+    add({ id, subjectId, section: "reports", title: analysis, discipline: trade(elements[subjectId]),
+      source: engine + " " + engineVersion + " · " + ranAt.slice(0, 10) }, () => {
+      if (analysisResultStatus(model, result) !== "current") {
+        return { text: "Inputs changed since this run. Run the analysis again.", incomplete: true };
+      }
+      const lines = result.values.map(v => [v.key, v.mode, v.quantity,
+        v.value === null ? v.reason : v.value + " " + v.unit].join(" · "));
+      return { text: [...lines, ...result.notes].join("\n"), incomplete: result.values.some(v => v.value === null) };
+    });
   }
   for (const block of modelBlocks(model)) {
     const { blockId: id, sheetId, sheetNumber, sheetName, spec } = block;

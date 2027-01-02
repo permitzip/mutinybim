@@ -8401,7 +8401,7 @@ export default defineScript({
   },
   {
     name: "documents.walkDeck",
-    summary: "Read one Walk presentation slide from this revision with reads: { all: true }. Use ids for a view or selection, discipline for a trade, section for decisions, reports or parts, search for a title, source or ID. Advance index from zero to total minus one. Storybook uses recorded publicNote only. Reports render live sheet blocks. Check incomplete before presenting. Use ctx.decisions.record for new design intent.",
+    summary: "Read one Walk presentation slide from this revision with reads: { all: true }. Use ids for a view or selection, discipline for a trade, section for decisions, reports or parts, search for a title, source or ID. Advance index from zero to total minus one. Storybook uses recorded publicNote only. Reports render live sheet blocks and saved analysis values with units. Pass occupancy: { spaceId, people } to preview a live sheet report on an unsaved copy. For example, compare the ventilation schedule with and without occupancy: { spaceId: roomId, people: 18 } on Showcase. Check incomplete before presenting. Use ctx.decisions.record for new design intent.",
     signature: "walkDeck(ctx: ScriptContext, options?: WalkDeckOptions): WalkDeck",
     example: kitExampleSource("walk-deck"),
     searchPhrases: ["walk deck", "present design decisions", "walkthrough presentation", "meeting slides", "presentation deck", "design intent slides", "equipment slides", "present calculations"],

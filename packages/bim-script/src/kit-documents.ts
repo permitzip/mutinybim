@@ -5045,7 +5045,7 @@ export interface RetargetedTagReport {
 export const documents = {
   /** One Walk presentation slide, from this working revision. */
   walkDeck(ctx: ScriptContext, options: WalkDeckOptions = {}): WalkDeck {
-    assertKnownOptions(options, knownOptionKeys<WalkDeckOptions>({ ids: true, section: true, discipline: true, index: true, search: true }), "documents.walkDeck");
+    assertKnownOptions(options, knownOptionKeys<WalkDeckOptions>({ occupancy: true, ids: true, section: true, discipline: true, index: true, search: true }), "documents.walkDeck");
     if (options.index !== undefined && (!Number.isSafeInteger(options.index) || options.index < 0)) throw new ScriptRunError("Choose a slide index of zero or more.");
     return onCompleteWorking(ctx, "documents.walkDeck", model => walkDeck(model, options));
   },

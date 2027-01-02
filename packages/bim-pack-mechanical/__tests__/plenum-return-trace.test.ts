@@ -94,6 +94,17 @@ describe("return airflow through a ceiling plenum", () => {
     expect(returnAir.placementReads).toEqual([]);
   });
 
+  it("does not count fire areas as served rooms or as competing return systems", () => {
+    const model = run(open, [
+      place("rtu-2", "test:unit@1", unit, 16_000),
+      { type: "create_zone", zoneId: "fire-1", name: "Fire area 1", purpose: "fire_area", spaceIds: ["sp-c"], servedBy: "rtu" },
+      { type: "create_zone", zoneId: "fire-2", name: "Fire area 2", purpose: "fire_area", spaceIds: ["sp-b"], servedBy: "rtu-2" },
+    ]);
+    const { returnCfm, grilles } = review(model);
+    expect(returnCfm).toBeCloseTo(1700, 6);
+    expect(grilles.map(g => g.id).sort()).toEqual(["rg-a", "rg-b"]);
+  });
+
   it("gives no total when a second unit serves one of the rooms", () => {
     const shared = run(open, [
       place("rtu-2", "test:unit@1", unit, 16_000),

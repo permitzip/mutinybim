@@ -4,10 +4,10 @@ import {
   type ModelState, type PartInstance, type PartTypeDefinition,
 } from "@permitzip/bim-kernel";
 import { convert } from "@permitzip/bim-units";
-import { traceAirflow } from "../automation/airflow";
+import { isLiveAirZone, traceAirflow } from "../automation/airflow";
 import { CLEAR_DEPTH, CLEAR_WIDTH, EFFECTIVE_AREA, SUPPLY_TEMPERATURE } from "../fields/air-terminal";
 import { AIRFLOW_KEY } from "../kinds";
-import { unitDescription } from "../units/unit-description";
+import { returnOpensToPlenum, unitDescription } from "../units/unit-description";
 import type { RoomTerminalFace, RoomTerminalsResult } from "./room-terminals";
 
 interface ModelTerminal {
@@ -115,6 +115,10 @@ function roomHandlers(elements: Elements, spaceId: string, faces: readonly RoomT
     }
   }
   const boxes = new Set(inlets.values());
+  const zoneIds = new Set(zonesOfSpace(elements, asElementId(spaceId)).filter(isLiveAirZone)
+    .flatMap(z => z.servedBy ?? []).filter(id => devices.has(id)));
+  const byId = new Map(faces.map(f => [f.id, f]));
+  const plenum = new Map<string, Set<string>>();
   for (const {part,def} of devices.values()) {
     const paths = traceAirflow(elements, part, def);
     for (const node of paths.supply.visited) {
@@ -122,10 +126,18 @@ function roomHandlers(elements: Elements, spaceId: string, faces: readonly RoomT
       if (box && box !== part.id) add(box, part.id);
     }
     for (const id of paths.supply.terminals.keys()) add(id, part.id);
-    for (const id of paths.returnAir.terminals.keys()) add(id, part.id);
+    // An open plenum infers a grille from the served rooms, including child
+    // spaces. Keep that inference behind a duct or an explicit service link.
+    const inferred = returnOpensToPlenum(part, def);
+    for (const id of paths.returnAir.terminals.keys()) {
+      if (!byId.has(id)) continue;
+      if (inferred) {
+        const candidates = plenum.get(id) ?? new Set<string>(zoneIds);
+        plenum.set(id, candidates.add(part.id));
+      } else add(id, part.id);
+    }
   }
   const crossed = new Set<string>();
-  const byId = new Map(faces.map(f => [f.id, f]));
   for (const link of elementsOfKind(elements, "service_link")) {
     if (!isLiveElement(link) || link.phaseDemolished || linkAdapterId(link) !== "mechanical") continue;
     const unit = devices.get(link.source.elementId);
@@ -142,12 +154,10 @@ function roomHandlers(elements: Elements, spaceId: string, faces: readonly RoomT
       } else add(face.id, link.source.elementId);
     }
   }
-  const zoneIds = new Set(zonesOfSpace(elements, asElementId(spaceId)).filter(z => isLiveElement(z) && !z.phaseDemolished)
-    .flatMap(z => z.servedBy ?? []).filter(id => devices.has(id)));
   return (face: RoomTerminalFace): { handler: Device; box?: Device } | undefined => {
     if (face.kind === "exhaust") return undefined;
     if (crossed.has(face.id)) throw Error(face.id + " has a mismatched service port. Check the supply and return connections.");
-    const ids = direct.get(face.id) ?? zoneIds;
+    const ids = direct.get(face.id) ?? plenum.get(face.id) ?? zoneIds;
     if (ids.size > 1) throw Error(face.id + " has several possible handlers. Check its duct and service links.");
     const [id] = ids;
     if (!id) return;

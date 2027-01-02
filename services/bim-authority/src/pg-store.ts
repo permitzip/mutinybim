@@ -78,14 +78,14 @@ export function connect(dbUrl: string, max = 8): Sql {
   });
 }
 
-/** Someone else holds an unexpired lease on the model; connect to them instead. */
+/** Someone else holds an unexpired lease on the model; connect to them instead. With no expiry: this process lost it while opening the model. */
 export class LeaseHeldError extends Error {
   constructor(
     readonly modelId: string,
     readonly holderMachine: string | null,
     readonly expiresAt: Date | null,
   ) {
-    super(`Model ${modelId} is owned by machine ${holderMachine ?? "unknown"} until ${expiresAt?.toISOString() ?? "unknown"}`);
+    super(expiresAt ? `Model ${modelId} is owned by machine ${holderMachine ?? "unknown"} until ${expiresAt.toISOString()}` : `Model ${modelId} lost its lease while it was opening`);
     this.name = "LeaseHeldError";
   }
 }
@@ -199,7 +199,7 @@ export interface PgStoreOptions {
    * The detached event cannot change the cached or published changeset.
    */
   readonly beforeCommitWrite?: (tx: Tx, event: PgPendingCommit) => Promise<void>;
-  /** This process (config.owner): unique per start. */
+  /** The process owner plus this open’s unique lease id. */
   readonly owner: string;
   readonly ownerMachine: string | null;
   readonly leaseTtlMs: number;
@@ -386,7 +386,7 @@ export class PostgresCommitStore implements PipelinedCommitStore {
     if (!term) return false;
     const [row] = await this.sql<{ expires_at: Date | null }[]>`
       select bim.renew_model_lease(${this.opts.modelId}, ${term.owner}, ${term.generation}, ${this.opts.leaseTtlMs}) as expires_at`;
-    if (!row?.expires_at) return false;
+    if (!row?.expires_at || this.term !== term) return false;
     this.term = { ...term, expiresAt: row.expires_at };
     return true;
   }

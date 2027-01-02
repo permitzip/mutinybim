@@ -105,10 +105,17 @@ test("opposing handler errors cannot cancel in convergence, refinement or heat b
     {id:"S",kind:"supply",massKg:-0.6,heatJ:-1800},{id:"R",kind:"return",massKg:0.6,heatJ:0},
     {id:"S2",kind:"supply",massKg:-1.2,heatJ:2400},{id:"R2",kind:"return",massKg:1.2,heatJ:0},
   ];
+  for (const record of records) {
+    const temperatureK = record.kind==="return" ? 293.15 : record.id==="S" ? 290 : 300;
+    const advectiveJ = -1005*record.massKg*(temperatureK-293.15);
+    Object.assign(record,{temperatureK,advectiveJ,diffusiveJ:record.heatJ-advectiveJ});
+  }
   const ventilation = {records,netJ:600};
   assert.equal(hvacBalance(measured,measured,ventilation,60).airLoops.length,2);
   records[0].heatJ += 600;
+  records[0].diffusiveJ += 600;
   records[2].heatJ -= 600;
+  records[2].diffusiveJ -= 600;
   assert.throws(()=>hvacBalance(measured,measured,ventilation,60),/each air loop/);
   for (const mutate of [
     a=>a[0].handlerId="elsewhere",a=>a[0].returnNode=a[1].returnNode,a=>a[0].ports[0].share=0.5,
