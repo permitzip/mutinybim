@@ -1,4 +1,5 @@
 // SPDX-License-Identifier: Apache-2.0
+import { solverNumber, solverTime } from "./solver-history.mjs";
 // Host-owned Foundation 14 dictionaries. No dictionary fragments from the study.
 export const foamHeader = (object, kind="dictionary") =>
   `FoamFile { version 2.0; format ascii; class ${kind}; object ${object}; }\n`;
@@ -59,8 +60,6 @@ export function jetRans({ supplies, returns, walls, symmetry = [], wedges = [], 
 
 /** Verify all transport solves and return just the final step for wall measurements. */
 export function verifyRans(log,{steps,room=false}={}) {
-  const timeLine = /^Time[ \t]*=[ \t]*(.*)$/;
-  const decimal = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
   const transport = /^(?:(\S+:)[ \t]+)?Solving for (k|epsilon), Initial residual = (\S+), Final residual = (\S+), No Iterations (\d+)$/;
   let count = 0, lastTime, lastIndex, selected = false;
   const solved = new Set();
@@ -73,15 +72,10 @@ export function verifyRans(log,{steps,room=false}={}) {
       selected = true;
       continue;
     }
-    const time = timeLine.exec(line);
-    if (time) {
+    const time = solverTime(line, lastTime, "turbulence");
+    if (time !== undefined) {
       if (!selected || (count && solved.size!==2)) throw Error("Missing realizable k-epsilon solution evidence.");
-      const value = time[1].endsWith("s") ? time[1].slice(0,-1).trimEnd() : time[1];
-      const current = Number(value);
-      if (!decimal.test(value) || !Number.isFinite(current) || (lastTime!==undefined && current<=lastTime)) {
-        throw Error("Invalid or non-increasing turbulence time.");
-      }
-      lastTime = current;
+      lastTime = time;
       lastIndex = row.index;
       count++;
       solved.clear();
@@ -91,7 +85,7 @@ export function verifyRans(log,{steps,room=false}={}) {
     const match = transport.exec(line);
     if (!count || !match) throw Error("Incomplete turbulence solve.");
     const [,solver,field,before,after,iterations] = match;
-    if (![before,after].every(v => decimal.test(v) && Number.isFinite(Number(v)) && Number(v)>=0) ||
+    if (![before,after].every(v => solverNumber(v)>=0) ||
         !Number.isSafeInteger(Number(iterations))) {
       throw Error("Invalid realizable k-epsilon solution evidence.");
     }

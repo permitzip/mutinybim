@@ -135,6 +135,9 @@ test("require both turbulence solves and increasing times on every timestep",()=
     head+first+second.replace("0.002","-1"),
     head+step("1s")+step("1s"),
     head+step("2s")+step("1s"),
+    head+first+"  Time=NaN\n"+second,
+    head+first+"Time = 0 s\n"+second,
+    head+first.replace("0.002","0xF")+second,
     head+step("1s")+step("NaN"),
     head+step("1s")+step(""),
   ]) {
