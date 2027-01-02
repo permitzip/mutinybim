@@ -6,6 +6,13 @@
 -- The order links were made in. created_at can repeat, or go back with the clock.
 ALTER TABLE public.password_resets ADD COLUMN IF NOT EXISTS issue_order BIGINT GENERATED ALWAYS AS IDENTITY;
 
+-- A lock orders writers but cannot refresh a repeatable-read snapshot. A
+-- replacement missed by DELETE must still conflict. Already delivered legacy
+-- links and staged mail do not compete for the one replacement slot.
+ALTER TABLE public.password_resets ADD COLUMN IF NOT EXISTS replaces_prior BOOLEAN NOT NULL DEFAULT FALSE;
+CREATE UNIQUE INDEX IF NOT EXISTS password_resets_one_replacement
+  ON public.password_resets (user_id) WHERE replaces_prior;
+
 CREATE OR REPLACE FUNCTION public.web_create_password_reset(
   p_token_hash TEXT,
   p_user_id TEXT,
@@ -26,8 +33,12 @@ BEGIN
     SELECT r.token_hash FROM public.password_resets AS r
     WHERE r.expires_at <= pg_catalog.now() FOR UPDATE SKIP LOCKED
   );
-  INSERT INTO public.password_resets (token_hash, user_id, expires_at)
-  VALUES (p_token_hash, p_user_id, p_expires_at);
+  INSERT INTO public.password_resets (token_hash, user_id, expires_at, replaces_prior)
+  VALUES (p_token_hash, p_user_id, p_expires_at, p_replace)
+  ON CONFLICT (user_id) WHERE replaces_prior DO NOTHING;
+  IF NOT FOUND THEN
+    RAISE serialization_failure USING MESSAGE = 'A newer reset link was issued. Retry in a fresh transaction.';
+  END IF;
 END;
 $$;
 

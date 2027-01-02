@@ -511,8 +511,14 @@ export function openSupabaseStore(options: SupabaseStoreOptions): WebStore {
     },
 
     async createPasswordReset(tokenHash, userId, expiresAt) {
-      try { await rpc("web_create_password_reset", { p_token_hash: tokenHash, p_user_id: userId, p_expires_at: expiresAt.toISOString() }); }
+      const args = { p_token_hash: tokenHash, p_user_id: userId, p_expires_at: expiresAt.toISOString() };
+      try { await rpc("web_create_password_reset", args); }
       catch (error) {
+        // Only a serialization failure guarantees the transaction rolled back. Retry once with a fresh snapshot.
+        if (error instanceof RestError && error.code === "40001") {
+          await rpc("web_create_password_reset", args);
+          return;
+        }
         if (error instanceof RestError && error.code === "PGRST202") throw new Error("[mutinybim-web] the database can't make password reset links yet. Apply db/migrations/20270101100000_password_reset_create.sql first.", { cause: error });
         throw error;
       }
