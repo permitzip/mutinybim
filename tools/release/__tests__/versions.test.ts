@@ -9,7 +9,7 @@ import { execFileSync, spawnSync } from "node:child_process";
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
-import { publishableDirs, requiredPackageDirs } from "../packages.mjs";
+import { publishableDirs, readManifest, requiredPackageDirs } from "../packages.mjs";
 import { nextVersion } from "../versions.mjs";
 
 const SCRIPT = resolve(__dirname, "../next-version.mjs");
@@ -96,6 +96,24 @@ describe("publishableDirs", () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
+  });
+
+  it("includes the formal checks, MutinyBench and the IFC witnesses", () => {
+    expect(publishableDirs()).toEqual(expect.arrayContaining([
+      "packages/bim-formal", "packages/bim-bench", "packages/bim-ifc-witness",
+    ]));
+  });
+
+  it("no published package depends on a workspace package a release does not publish", () => {
+    const published = new Set(publishableDirs().map((dir) => readManifest(dir).name));
+    const unpublished: string[] = [];
+    for (const dir of publishableDirs()) {
+      const { name, dependencies, peerDependencies, optionalDependencies } = readManifest(dir);
+      for (const dep of Object.keys({ ...dependencies, ...peerDependencies, ...optionalDependencies })) {
+        if (dep.startsWith("@permitzip/") && !published.has(dep)) unpublished.push(`${name} -> ${dep}`);
+      }
+    }
+    expect(unpublished).toEqual([]);
   });
 });
 

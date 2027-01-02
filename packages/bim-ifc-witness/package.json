@@ -1,7 +1,6 @@
 {
   "name": "@permitzip/bim-ifc-witness",
   "version": "0.2.0",
-  "private": true,
   "license": "Apache-2.0",
   "repository": {
     "type": "git",

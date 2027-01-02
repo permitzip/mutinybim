@@ -36,7 +36,9 @@ npx mutinybench --agent my-agent --agent-command 'node my-agent.mjs --mcp-url {m
 It still runs from a checkout: it builds each request's model from the kit
 examples in `packages/bim-script/examples`, records the repository commit and
 package versions in the manifest, and serves the checkout's tool server. The
-package is private for now and is not published.
+package is no longer marked private, so a release can publish it, but an
+install from the registry cannot run a request on its own yet: run it from a
+checkout.
 
 The Station 9 benchmark (`benchmarks/station-9`) is a separate benchmark with
 its own CC BY 4.0 data licence. MutinyBench does not read it, and it is not in
