@@ -327,11 +327,26 @@ function digest(text: string): string {
 }
 const r1 = (v: number) => Math.round(v * 10) / 10;
 
+/** Extra lever arm from the wall top to the deck carrying the force, by segment. */
+function overturningOffsets(lines: readonly LateralLine[]): ReadonlyMap<string, number> {
+  // The deck of each diaphragm walls stand on: the lowest of their feet. Its shear goes in there, over the top of the walls below.
+  const decks = new Map<string, number>();
+  for (const l of lines) for (const s of l.segments) if (s.counted) for (const b of s.base) if (b.on.kind === "diaphragm") decks.set(b.on.id, Math.min(decks.get(b.on.id) ?? Infinity, s.baseZ));
+  const offsets = new Map<string, number>();
+  for (const line of lines) {
+    const deck = decks.get(line.diaphragmId);
+    if (deck === undefined) continue;
+    for (const s of line.segments) if (s.counted && deck > s.topZ) offsets.set(s.id, deck - s.topZ);
+  }
+  return offsets;
+}
+
 export function lateralReviewSignatures(
   { settings, diaphragms, lines, segments, chords }: Pick<LateralSystemRead, "settings" | "diaphragms" | "lines" | "segments" | "chords">,
   standard: Pick<StructuralLoadingStandardRead, "status" | "edition" | "sourceReference" | "adoptedAs">,
   supports?: { readonly byBase: ReadonlyMap<SegmentBase, readonly FrameFooting[]>; readonly pads: ReadonlyMap<string, FrameFooting> },
   sdpws?: CodeRecordRead | null,
+  deckOffsets = overturningOffsets(lines),
 ): LateralSystemRead["signatures"] {
   // A footing can move without losing the reaction. Record only receiving pads, independent of labels and model order.
   const point = (p: Vec2) => [r1(p.x), r1(p.y)];
@@ -352,6 +367,8 @@ export function lateralReviewSignatures(
     ...(pads.length ? [pads] : []),
   ]));
   const forcesSig = digest(JSON.stringify([standard.status, standard.edition, standard.sourceReference, standard.adoptedAs, settings.basis, settings.diaphragms.map((d) => [d.id, d.forces, d.eccentricity ?? null]), settings.options, segments.map((s) => [r1(s.dead.force), Math.round(s.dead.moment / 1000)]),
+    // Reviews made before shear was applied at the deck are stale where it changes the overturning arm.
+    ...(deckOffsets.size ? [["deck-offsets-mm", [...deckOffsets]]] : []),
     ...(settings.lines.some((l) => l.rigidity) ? [settings.lines.map((l) => [l.id, l.rigidity ?? null])] : [])]));
   const capSig = digest(JSON.stringify([settings.wallTypes, segments.map((s) => [s.id, s.typeId]), settings.diaphragms.map((d) => d.allowable ?? null),
     // Only what a system states: a review recorded before these existed keeps its digest.
@@ -744,9 +761,7 @@ function readSystem(elements: Elements, el: BimElement, units: UnitSystem): Late
   const unstated = linesWithoutRigidity(settings.lines);
   for (const m of unstated) findings.push({ code: "rigidity-unstated", severity: "error", ids: [el.id, m.supports], message: `Lines ${m.without.join(", ")} of diaphragm ${m.supports} state no rigidity and its other lines do. Every line is taken by its length. State a rigidity for each of them, or for none.` });
   const byRigidity = new Set(settings.lines.filter((l) => l.rigidity && !unstated.some((m) => m.supports === l.supports)).map((l) => l.supports));
-  // The deck of each diaphragm walls stand on: the lowest of their feet. Its shear goes in there, over the top of the walls below.
-  const decks = new Map<string, number>();
-  for (const l of lines) for (const s of l.segments) if (s.counted) for (const b of s.base) if (b.on.kind === "diaphragm") decks.set(b.on.id, Math.min(decks.get(b.on.id) ?? Infinity, s.baseZ));
+  const deckOffsets = overturningOffsets(lines);
   // Every live segment's ends, for chords landing from above.
   const ends = segments.filter((s) => liveIds.has(s.id)).flatMap((s) => [{ s, end: 0 as const, at: s.a }, { s, end: 1 as const, at: s.b }]);
   const wallHits: WallHit[] = elementsOfKind(elements, "wall").flatMap((w) => (w.kind === "wall" && (!w.placement || w.placement.kind === "line") ? [{ id: w.id, a: w.start, b: w.end, ...wallGeom(elements, w), half: w.thickness / 2 }] : []));
@@ -814,7 +829,7 @@ function readSystem(elements: Elements, el: BimElement, units: UnitSystem): Late
               dependsOn.add(pad.id);
             }
           }
-          const ot = segmentOverturning({ shear: v, heightMm: s.heightMm + Math.max(0, (decks.get(l.diaphragmId) ?? s.topZ) - s.topZ), lengthMm: s.lengthMm, offsetMm, dead: s.dead, deadFactor, ...(s.whole?.method === "perforated" ? { coupleArmMm: s.effectiveMm } : {}) });
+          const ot = segmentOverturning({ shear: v, heightMm: s.heightMm + (deckOffsets.get(s.id) ?? 0), lengthMm: s.lengthMm, offsetMm, dead: s.dead, deadFactor, ...(s.whole?.method === "perforated" ? { coupleArmMm: s.effectiveMm } : {}) });
           if (!ot.ok) {
             once({ code: "overturning-refused", severity: "error", ids: [el.id, s.wallId], message: `Segment ${s.id}: ${ot.why}. Its overturning is not worked out.` });
             continue;
@@ -956,7 +971,7 @@ function readSystem(elements: Elements, el: BimElement, units: UnitSystem): Late
   if (!refused && capacity.some((c) => c.status === "not_stated")) findings.push({ code: "capacity-unstated", severity: "warning", ids: [el.id], message: `${capacity.filter((c) => c.status === "not_stated").length} demands have no stated capacity to compare: they are not checked.` });
 
   // Review.
-  const { geometry, forces: forcesSig, capacities: capSig } = lateralReviewSignatures({ settings, diaphragms, lines, segments, chords }, std, { byBase, pads: receiving }, sdpws);
+  const { geometry, forces: forcesSig, capacities: capSig } = lateralReviewSignatures({ settings, diaphragms, lines, segments, chords }, std, { byBase, pads: receiving }, sdpws, deckOffsets);
   const rv = settings.review;
   const changed = rv ? ([["geometry", rv.geometry !== geometry], ["forces", rv.forces !== forcesSig], ["capacities", rv.capacities !== capSig]] as const).filter(([, x]) => x).map(([k]) => k) : [];
   const state = !rv ? "none" : changed.length ? "stale" : "current";
