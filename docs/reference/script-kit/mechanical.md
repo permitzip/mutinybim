@@ -4046,7 +4046,7 @@ export default defineScript({
 
 ## mechanical.hydronicPumpHead
 
-Sizes a closed-loop or open-loop hydronic index circuit and selects the pump head, motor power, and cavitation margin per ASHRAE Fundamentals Ch. 22 & Ch. 31, ASHRAE HVAC Systems and Equipment Ch. 13/44, and Crane Technical Paper No. 410. Supports water, propylene glycol, or ethylene glycol (0–50% wt) with temperature-interpolated density, specific gravity, viscosity, specific heat, and vapor pressure; ASME B36.10M / ASTM B88 / D1785 / F714 pipe inside diameters (`steel_sch40`, `copper_type_l`, `copper_type_k`, `pvc_sch80`, `hdpe_sdr11`); Colebrook-White Darcy friction (Swamee-Jain seed, laminar 64/Re below Re=2300); Crane TP-410 fitting K-factors and custom K entries; direct GPM or thermal load (`loadBtuh` + `deltaTF`); equipment pressure drops; open-loop static lift and explicit safety factor; WHP, BHP, motor input kW, next NEMA motor HP; and optional elevation-adjusted NPSHa vs NPSHr cavitation check. Put `mech.hydronic_pump_head` in reads.calc.
+Sizes a closed-loop or open-loop hydronic index circuit and selects the pump head, motor power, and cavitation margin per ASHRAE Fundamentals Ch. 22 & Ch. 31, ASHRAE HVAC Systems and Equipment Ch. 13/44, and Crane Technical Paper No. 410. Supports water, propylene glycol, or ethylene glycol (0–50% wt) with temperature-interpolated density, specific gravity, viscosity, specific heat, and vapor pressure; ASME B36.10M / ASTM B88 / D1785 / F714 pipe inside diameters (`steel_sch40`, `copper_type_l`, `copper_type_k`, `pvc_sch80`, `hdpe_sdr11`); Colebrook-White Darcy friction (Swamee-Jain seed, laminar 64/Re below Re=2300); Crane TP-410 fitting K-factors and custom K entries; direct GPM or thermal load (`loadBtuh` + `deltaTF`); equipment pressure drops; open-loop static lift and explicit safety factor; WHP, BHP, motor input kW, next NEMA motor HP; and optional elevation-adjusted NPSHa vs NPSHr cavitation check. `run.detail` gives `pumpEfficiencySource` and `motorEfficiencySource`: `given` or `assumed`. A run saved by version 1.0.0 had 0.75 and 0.90 filled in when they were left out, so rerunning its saved inputs reads both as `given`. Check those two against the product data. Put `mech.hydronic_pump_head` in reads.calc.
 
 ```ts
 hydronicPumpHead(ctx: ScriptContext, spec: HydronicPumpHeadSpec): RunResult
@@ -4065,6 +4065,7 @@ Search phrases: hydronic pump head calculation, size chilled water pipe and pump
  * Sizes a closed-loop chilled water index circuit (ASHRAE Fundamentals Ch. 22 / Crane TP-410),
  * compares 44 F water against 30% propylene glycol at 40 F, checks an elevation-derated open
  * cooling-tower circuit for NPSHa cavitation margin, and places a live calculation block on a sheet.
+ * Showcase has the same circuit on sheet M-224.
  */
 import { defineScript, documents, mechanical, units, type HydronicPumpHeadSpec } from "@permitzip/bim-script";
 
@@ -4082,8 +4083,7 @@ export default defineScript({
       glycolPct: 0,
       tempF: 44,
       pipeMaterial: "steel_sch40",
-      pumpEfficiency: 0.75,
-      motorEfficiency: 0.9,
+      // No pumpEfficiency or motorEfficiency yet, so the run assumes both and says so. Add them from the product data.
       safetyFactorPct: 10,
       segments: [
         {
@@ -4131,6 +4131,7 @@ export default defineScript({
       motorKw: val(chw.run, "motor_input_kw"),
       nemaMotorHp: val(chw.run, "recommended_motor_hp"),
       status: val(chw.run, "status"),
+      notes: chw.run.issues.map((issue) => issue.message),
     });
 
     const sheet = documents.sheet(ctx, { number: params.sheet, name: "HYDRONIC PUMP HEAD SCHEDULE" });
@@ -4165,6 +4166,7 @@ Search phrases: place hydronic pump head calculation block on sheet, hydronic pu
  * Sizes a closed-loop chilled water index circuit (ASHRAE Fundamentals Ch. 22 / Crane TP-410),
  * compares 44 F water against 30% propylene glycol at 40 F, checks an elevation-derated open
  * cooling-tower circuit for NPSHa cavitation margin, and places a live calculation block on a sheet.
+ * Showcase has the same circuit on sheet M-224.
  */
 import { defineScript, documents, mechanical, units, type HydronicPumpHeadSpec } from "@permitzip/bim-script";
 
@@ -4182,8 +4184,7 @@ export default defineScript({
       glycolPct: 0,
       tempF: 44,
       pipeMaterial: "steel_sch40",
-      pumpEfficiency: 0.75,
-      motorEfficiency: 0.9,
+      // No pumpEfficiency or motorEfficiency yet, so the run assumes both and says so. Add them from the product data.
       safetyFactorPct: 10,
       segments: [
         {
@@ -4231,6 +4232,7 @@ export default defineScript({
       motorKw: val(chw.run, "motor_input_kw"),
       nemaMotorHp: val(chw.run, "recommended_motor_hp"),
       status: val(chw.run, "status"),
+      notes: chw.run.issues.map((issue) => issue.message),
     });
 
     const sheet = documents.sheet(ctx, { number: params.sheet, name: "HYDRONIC PUMP HEAD SCHEDULE" });

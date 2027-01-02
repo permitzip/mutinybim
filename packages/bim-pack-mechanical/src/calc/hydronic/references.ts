@@ -2,7 +2,7 @@
 import type { CalcReferenceCase } from "@permitzip/bim-calc";
 
 /**
- * Hand-worked reference cases for `mech.hydronic_pump_head` (v1.0.0), verified
+ * Hand-worked reference cases for `mech.hydronic_pump_head` (v1.1.0), verified
  * against ASHRAE Handbook—Fundamentals Ch. 22 & Ch. 31, ASHRAE HVAC Systems and
  * Equipment Ch. 44, and Crane Technical Paper No. 410.
  */
@@ -10,7 +10,7 @@ import type { CalcReferenceCase } from "@permitzip/bim-calc";
 export const HYDRONIC_PUMP_HEAD_REFERENCES: readonly CalcReferenceCase[] = [
   {
     calc: "mech.hydronic_pump_head",
-    version: "1.0.0",
+    version: "1.1.0",
     label: "Closed-loop chilled water index circuit at 44 F (3 in Sch 40 main + 2 in Cu-L branch, PASS)",
     inputs: {
       mark: "CHWP-1 Index Circuit",
@@ -85,7 +85,7 @@ export const HYDRONIC_PUMP_HEAD_REFERENCES: readonly CalcReferenceCase[] = [
   },
   {
     calc: "mech.hydronic_pump_head",
-    version: "1.0.0",
+    version: "1.1.0",
     label: "30% propylene glycol cold loop at 40 F showing viscosity, friction & SG penalty (PASS)",
     inputs: {
       mark: "GLY-1 Cold Loop",
@@ -158,7 +158,7 @@ export const HYDRONIC_PUMP_HEAD_REFERENCES: readonly CalcReferenceCase[] = [
   },
   {
     calc: "mech.hydronic_pump_head",
-    version: "1.0.0",
+    version: "1.1.0",
     label: "Undersized 1.5 in Sch 40 branch at 45 GPM exceeding 4 fps and 4 ft/100 ft limits (FAIL)",
     edge: true,
     inputs: {
@@ -205,7 +205,7 @@ export const HYDRONIC_PUMP_HEAD_REFERENCES: readonly CalcReferenceCase[] = [
   },
   {
     calc: "mech.hydronic_pump_head",
-    version: "1.0.0",
+    version: "1.1.0",
     label: "Open condenser water loop at 85 F & 5280 ft elevation with static lift and NPSHa cavitation boundary (FAIL)",
     edge: true,
     inputs: {

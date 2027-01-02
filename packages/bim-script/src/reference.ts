@@ -25322,7 +25322,9 @@ export interface HydronicPumpHeadSpec {
   readonly pumpFlowGpm?: Measure | number;
   readonly staticHeadFt?: Measure | number;
   readonly safetyFactorPct?: number;
+  /** Pump efficiency, above 0 up to 1. Left out, 0.75 is assumed and \`run.issues\` says so. */
   readonly pumpEfficiency?: number;
+  /** Motor efficiency, above 0 up to 1. Left out, 0.90 is assumed and \`run.issues\` says so. */
   readonly motorEfficiency?: number;
   readonly maxVelocityFps?: number;
   readonly maxHeadLossFtPer100Ft?: number;

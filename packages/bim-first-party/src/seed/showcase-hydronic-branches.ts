@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { Command, ModelState, PartTypeDefinition } from "@permitzip/bim-kernel";
+import { HYDRONIC_PUMP_HEAD_SHEET_ID, hydronicPumpHeadSheetOptions } from "@permitzip/bim-pack-mechanical";
 
 const FT = 304.8;
 const IN = 25.4;
@@ -90,6 +91,24 @@ export function showcaseHydronicBranches(): readonly Command[] {
   ];
 }
 
+/** The chilled water circuit of the `hydronic-pump-head` example. Neither efficiency is given, so the sheet says both are assumed. */
+const PUMP_HEAD = hydronicPumpHeadSheetOptions({
+  mark: "CHWP-1 Index Circuit",
+  temp_f: 44,
+  pipe_material: "steel_sch40",
+  safety_factor_pct: 10,
+  segments: [
+    {
+      id: "S1", label: "Chiller plant supply & return main", flow_gpm: 120, length_ft: 160, nominal_size_in: 3, equipment_drop_ft: 14, equipment_label: "Chiller evaporator",
+      fittings: [{ type: "elbow_90_lr", count: 4 }, { type: "gate_valve", count: 2 }, { type: "swing_check_valve", count: 1 }, { type: "y_strainer", count: 1 }],
+    },
+    {
+      id: "S2", label: "AHU-1 index branch", load_btuh: 180_000, delta_t_f: 12, length_ft: 120, nominal_size_in: 2, pipe_material: "copper_type_l", equipment_drop_ft: 18, equipment_label: "AHU-1 cooling coil + control valve",
+      fittings: [{ type: "tee_branch", count: 2 }, { type: "elbow_90_std", count: 4 }, { type: "ball_valve", count: 2 }, { type: "balancing_valve", count: 1 }],
+    },
+  ],
+});
+
 export function showcaseHydronicBranchesSheet(model: ModelState): readonly Command[] {
   const ids = Object.values(model.elements)
     .filter((el) => (el.kind === "part" || el.kind === "run_segment" || el.kind === "run_fitting") && el.id.startsWith("m224-"))
@@ -127,6 +146,26 @@ export function showcaseHydronicBranchesSheet(model: ModelState): readonly Comma
         { runs: [{ text: "Script: mechanical.createSchematicView(ctx, { kind: \"hydronic_schematic\", systemScope })." }] },
         { runs: [{ text: "SYNTHETIC DEMO: NOT FOR CONSTRUCTION.", bold: true }] },
       ],
+    },
+    {
+      type: "create_text_note",
+      itemId: "note-m224-pump-head",
+      ownerId: HYDRONIC_BRANCHES_SHEET,
+      at: { x: 664, y: 55 },
+      width: 130,
+      paragraphs: [
+        { runs: [{ text: "PUMP HEAD: ASSUMED EFFICIENCIES ARE NAMED", bold: true }] },
+        { runs: [{ text: "A separate chilled water circuit, not the loop on this sheet. No pump or motor efficiency is given, so the table says it assumed both. Horsepower and kW depend on them. Once the product data gives the values, the table uses those." }] },
+        { runs: [{ text: "Script: mechanical.hydronicPumpHead and mechanical.placeHydronicPumpHeadBlock, example hydronic-pump-head." }] },
+      ],
+    },
+    {
+      type: "add_field_block",
+      itemId: "calc-m224-pump-head",
+      sheetId: HYDRONIC_BRANCHES_SHEET,
+      at: { x: 664, y: 92 },
+      textSize: 1.85,
+      block: { template: "Hydronic pump head", title: "HYDRONIC PUMP HEAD, EFFICIENCIES NOT GIVEN", graphics: { maxWidthMm: 134 }, calc: { template: HYDRONIC_PUMP_HEAD_SHEET_ID, options: PUMP_HEAD } },
     },
   ];
 }

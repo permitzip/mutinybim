@@ -101,6 +101,23 @@ describe("mechanical.hydronicPumpHead & mechanical.placeHydronicPumpHeadBlock", 
     expect((afterModel as ModelState | null)?.elements[blockId]).toMatchObject({ kind: "drawing_item" });
   });
 
+  it("refuses invalid efficiencies instead of printing an assumed value on the sheet", async () => {
+    for (const [key, value] of [["pumpEfficiency", null], ["motorEfficiency", false], ["pumpEfficiency", {}], ["motorEfficiency", "0.90"]] as const) {
+      const script = defineScript({
+        kind: "layout",
+        reads: { levels: true, kinds: ["sheet"], calc: ["mech.hydronic_pump_head"] },
+        parameters: {},
+        run(ctx) {
+          const sheet = documents.sheet(ctx, { number: "M-601", name: "TEST" });
+          mechanical.placeHydronicPumpHeadBlock(ctx, sheet, { x: units.mm(25), y: units.mm(25) }, { ...BASE_SPEC, [key]: value } as never);
+        },
+      });
+      await expect(
+        runScript(script, { slice: sliceModel(EMPTY_MODEL, script.manifest.reads, [], FEATURES), values: {}, scriptHash: "hydronic-invalid", packs }),
+      ).rejects.toThrow(key);
+    }
+  });
+
   it("refuses unknown nested options before calling the calc", async () => {
     const badSegment = defineScript({
       kind: "layout",

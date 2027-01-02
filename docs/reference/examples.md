@@ -8375,6 +8375,7 @@ Run it: `npm run example -- hydronic-pump-head`, or paste it to an assistant con
  * Sizes a closed-loop chilled water index circuit (ASHRAE Fundamentals Ch. 22 / Crane TP-410),
  * compares 44 F water against 30% propylene glycol at 40 F, checks an elevation-derated open
  * cooling-tower circuit for NPSHa cavitation margin, and places a live calculation block on a sheet.
+ * Showcase has the same circuit on sheet M-224.
  */
 import { defineScript, documents, mechanical, units, type HydronicPumpHeadSpec } from "@permitzip/bim-script";
 
@@ -8392,8 +8393,7 @@ export default defineScript({
       glycolPct: 0,
       tempF: 44,
       pipeMaterial: "steel_sch40",
-      pumpEfficiency: 0.75,
-      motorEfficiency: 0.9,
+      // No pumpEfficiency or motorEfficiency yet, so the run assumes both and says so. Add them from the product data.
       safetyFactorPct: 10,
       segments: [
         {
@@ -8441,6 +8441,7 @@ export default defineScript({
       motorKw: val(chw.run, "motor_input_kw"),
       nemaMotorHp: val(chw.run, "recommended_motor_hp"),
       status: val(chw.run, "status"),
+      notes: chw.run.issues.map((issue) => issue.message),
     });
 
     const sheet = documents.sheet(ctx, { number: params.sheet, name: "HYDRONIC PUMP HEAD SCHEDULE" });

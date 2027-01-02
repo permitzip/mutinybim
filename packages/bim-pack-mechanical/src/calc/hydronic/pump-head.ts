@@ -33,7 +33,7 @@ import { HYDRONIC_PUMP_HEAD_REFERENCES } from "./references";
  */
 
 export const HYDRONIC_PUMP_HEAD_CALC_ID = "mech.hydronic_pump_head";
-export const HYDRONIC_PUMP_HEAD_VERSION = "1.0.0";
+export const HYDRONIC_PUMP_HEAD_VERSION = "1.1.0";
 
 const CITE_ASHRAE_PIPE: Citation = methodCite(
   "ASHRAE Handbook—Fundamentals",
@@ -65,6 +65,10 @@ const CITE_ATMOS: Citation = methodCite(
   "Ch. 1 (Psychrometrics / Standard Atmosphere)",
   "barometric pressure adjusted for site elevation",
 );
+
+/** Assumed when an efficiency is left out. The run names each one it assumed. */
+const ASSUMED_PUMP_EFFICIENCY = 0.75;
+const ASSUMED_MOTOR_EFFICIENCY = 0.9;
 
 const trimmedText = (max: number) => z.string().trim().min(1).max(max);
 
@@ -141,8 +145,8 @@ export const hydronicPumpHeadInput = z
     pump_flow_gpm: z.number().finite().positive().max(1_000_000).optional().describe("Optional total pump flow in GPM; defaults to the maximum segment flow along the index circuit."),
     static_head_ft: z.number().finite().min(0).max(5_000).default(0).describe("Open-loop static elevation lift in ft (0 for closed hydronic loops)."),
     safety_factor_pct: z.number().finite().min(0).max(50).default(0).describe("Explicit transparent TDH safety factor in % (default 0%)."),
-    pump_efficiency: z.number().finite().gt(0).lte(1).default(0.75).describe("Pump hydraulic efficiency as a decimal in (0, 1] (default 0.75)."),
-    motor_efficiency: z.number().finite().gt(0).lte(1).default(0.9).describe("Motor efficiency as a decimal in (0, 1] (default 0.90)."),
+    pump_efficiency: z.number().finite().gt(0).lte(1).optional().describe("Pump hydraulic efficiency as a decimal in (0, 1] (default 0.75)."),
+    motor_efficiency: z.number().finite().gt(0).lte(1).optional().describe("Motor efficiency as a decimal in (0, 1] (default 0.90)."),
     max_velocity_fps: z.number().finite().positive().max(100).optional().describe("Optional global velocity limit override in ft/s (default ASHRAE Ch. 22: 4/6/8 fps by NPS)."),
     max_head_loss_ft_per_100ft: z.number().finite().positive().max(100).default(DEFAULT_MAX_FRICTION_FT_PER_100FT).describe("Design pipe friction gradient limit in ft/100 ft (default 4.0 ft/100 ft)."),
     suction: hydronicSuctionSchema.optional().describe("Optional pump suction parameters for atmospheric/elevation-adjusted NPSHa cavitation check."),
@@ -313,7 +317,9 @@ export interface HydronicPumpHeadDetail {
   readonly tdhDesignFt: number;
   readonly tdhDesignPsi: number;
   readonly pumpEfficiency: number;
+  readonly pumpEfficiencySource: "given" | "assumed";
   readonly motorEfficiency: number;
+  readonly motorEfficiencySource: "given" | "assumed";
   readonly whp: number;
   readonly bhp: number;
   readonly motorInputKw: number;
@@ -551,9 +557,28 @@ export function runHydronicPumpHead(input: HydronicPumpHeadInput): CalcOutput<Hy
   const tdhDesignPsi = (tdhDesignFt * fluid.densityLbFt3) / 144;
 
   const whp = (pumpFlowGpm * tdhDesignFt * fluid.specificGravity) / 3960;
-  const bhp = whp / input.pump_efficiency;
-  const motorInputKw = (bhp * 0.7457) / input.motor_efficiency;
+  const pumpEfficiency = input.pump_efficiency ?? ASSUMED_PUMP_EFFICIENCY;
+  const motorEfficiency = input.motor_efficiency ?? ASSUMED_MOTOR_EFFICIENCY;
+  const pumpEfficiencySource = input.pump_efficiency === undefined ? "assumed" : "given";
+  const motorEfficiencySource = input.motor_efficiency === undefined ? "assumed" : "given";
+  const bhp = whp / pumpEfficiency;
+  const motorInputKw = (bhp * 0.7457) / motorEfficiency;
   const recommendedMotorHp = nextNemaMotorHp(bhp);
+
+  if (pumpEfficiencySource === "assumed" || motorEfficiencySource === "assumed") {
+    const pump = pumpEfficiency.toFixed(2);
+    const motor = motorEfficiency.toFixed(2);
+    issues.push({
+      severity: "info",
+      message:
+        pumpEfficiencySource === "given"
+          ? `No motor efficiency is given, so ${motor} is assumed. The kW depends on it. Enter the value from the product data.`
+          : motorEfficiencySource === "given"
+            ? `No pump efficiency is given, so ${pump} is assumed. Horsepower, motor size and kW depend on it. Enter the value from the product data.`
+            : `No pump or motor efficiency is given, so ${pump} for the pump and ${motor} for the motor are assumed. Horsepower, motor size and kW depend on them. Enter the values from the product data.`,
+      cite: [],
+    });
+  }
 
   if (recommendedMotorHp === null) {
     issues.push({
@@ -565,7 +590,7 @@ export function runHydronicPumpHead(input: HydronicPumpHeadInput): CalcOutput<Hy
 
   steps.push({
     label: "System TDH and pump power",
-    detail: `TDH_calc = ${round(totalPipeHeadFt, 2)} pipe + ${round(totalFittingHeadFt, 2)} fittings + ${round(totalEquipmentHeadFt, 2)} equip + ${round(staticHeadFt, 2)} static = ${round(tdhCalculatedFt, 2)} ft; safety (${input.safety_factor_pct}%) = +${round(safetyHeadFt, 2)} ft -> TDH_design = ${round(tdhDesignFt, 2)} ft (${round(tdhDesignPsi, 2)} psi). At ${round(pumpFlowGpm, 2)} GPM & SG ${round(fluid.specificGravity, 4)}: WHP = ${round(whp, 3)} hp, BHP = ${round(bhp, 3)} hp (eta_p=${input.pump_efficiency}), Motor = ${round(motorInputKw, 3)} kW (eta_m=${input.motor_efficiency}), next NEMA motor = ${recommendedMotorHp !== null ? `${recommendedMotorHp} HP` : ">500 HP"}`,
+    detail: `TDH_calc = ${round(totalPipeHeadFt, 2)} pipe + ${round(totalFittingHeadFt, 2)} fittings + ${round(totalEquipmentHeadFt, 2)} equip + ${round(staticHeadFt, 2)} static = ${round(tdhCalculatedFt, 2)} ft; safety (${input.safety_factor_pct}%) = +${round(safetyHeadFt, 2)} ft -> TDH_design = ${round(tdhDesignFt, 2)} ft (${round(tdhDesignPsi, 2)} psi). At ${round(pumpFlowGpm, 2)} GPM & SG ${round(fluid.specificGravity, 4)}: WHP = ${round(whp, 3)} hp, BHP = ${round(bhp, 3)} hp (eta_p=${pumpEfficiency}), Motor = ${round(motorInputKw, 3)} kW (eta_m=${motorEfficiency}), next NEMA motor = ${recommendedMotorHp !== null ? `${recommendedMotorHp} HP` : ">500 HP"}`,
     cite: [CITE_PUMP, CITE_NEMA],
   });
 
@@ -660,8 +685,10 @@ export function runHydronicPumpHead(input: HydronicPumpHeadInput): CalcOutput<Hy
     safetyHeadFt,
     tdhDesignFt,
     tdhDesignPsi,
-    pumpEfficiency: input.pump_efficiency,
-    motorEfficiency: input.motor_efficiency,
+    pumpEfficiency,
+    pumpEfficiencySource,
+    motorEfficiency,
+    motorEfficiencySource,
     whp,
     bhp,
     motorInputKw,
