@@ -2644,6 +2644,31 @@ it("takes no long time over a damaged slab with walls along a deep zigzag and th
   expect(performance.now() - start).toBeLessThan(5_000);
 }, 60_000);
 
+it("takes no long time over a slab with 1,250 slots of different depths that lost a corner", () => {
+  const n = 1_250, wide = n * 40, shell = box([0, 0], [wide, 5_000]);
+  const slots = Array.from({ length: n }, (_, i) => 40 * (n - 1 - i)).flatMap((x) => [[30, 5_000], [30, 3_000 + x / 100], [10, 3_000 + x / 100], [10, 5_000]].map(([dx = 0, y = 0]) => ({ x: x + dx, y })));
+  const ring = [...shell.slice(0, 3), ...slots, { x: 0, y: 5_000 }, { x: 0, y: 2_000 }, {}, { x: 0, y: 1_900 }];
+  const model = bothStoredAs(build(slab("floor", [0, 0], [wide, 5_000]), slab("deck", [0, 0], [wide, 5_000], { levelId: "L2" }), ...shell.map((p, i) => wall(`w${i}`, p, shell[(i + 1) % 4] ?? p, 3_500))), "floor", ring);
+  const start = performance.now();
+  expect(withPackSet(SET, () => evaluateSiteStatistics(model).totalGfaSqFt)).toBe(0);
+  expect(performance.now() - start).toBeLessThan(15_000);
+}, 90_000);
+
+it("takes no long time over 25 detailed curved rooms with their own spaces in one that lost a corner", () => {
+  const n = 1_000, edge = (k: number): Vec2[] => Array.from({ length: n + 1 }, (_, i) => ({ x: 7_000 + 2_000 * k + (50_000 * i) / n + 3_000 * Math.sin((Math.PI * i) / n), y: 3_000 - 2_000 * k + (50_000 * i) / n }));
+  const plan = build({ type: "create_level", levelId: "B", name: "Basement", elevationMm: -800 } as Command, slab("pit", [4_000, 0], [7_400, 4_800], { levelId: "B" }), slab("deck", [0, 0], [5_000, 6_000], { offsetMm: 500 }),
+    { type: "create_space", spaces: [{ spaceId: "sp", number: "S", name: "S", levelId: "L1", outline: box([6_000, -60_000], [120_000, 55_000]) }] } as Command, room("rm", [6_500, 3_000], [8_000, 6_000]), { type: "make_spaces_from_rooms", roomIds: [asElementId("rm")] } as Command);
+  const { rm, "space:rm": own, ...rest } = withBounds(plan, "sp", box([6_000, -60_000], [120_000, 55_000]).with(0, {} as Vec2)).elements, els: Record<string, unknown> = { ...rest };
+  for (let k = 0; k < 25; k++) {
+    const outline = [...edge(k), ...edge(k + 1).reverse()].reverse();
+    els[`rm${k}`] = Object.assign({ ...rm }, { id: `rm${k}`, areaSqM: 0, outline, placement: { kind: "area", levelId: "L1", outline, offsetMm: 300 } });
+    els[`own${k}`] = Object.assign({ ...own }, { id: `own${k}`, bounds: { kind: "rooms", roomIds: [`rm${k}`] } });
+  }
+  const start = performance.now(), found = withPackSet(SET, () => evaluateSiteStatistics({ ...plan, elements: els as ModelState["elements"] }).totalGfaSqFt);
+  expect(performance.now() - start).toBeLessThan(10_000);
+  expect(found).toBe(498.6);
+}, 90_000);
+
 it("takes no longer than it has to over many detailed buildings without damage", () => {
   const n = 400, curve = (x: number, wide: number) => [...box([x, 0], [x + wide, 5_000]), ...Array.from({ length: n - 1 }, (_, i) => ({ x: x - 500 * Math.sin((Math.PI * (n - i - 1)) / n), y: (5_000 * (n - i - 1)) / n }))];
   const plan = build(slab("a", [0, 0], [5_000, 5_000]), room("r", [0, 0], [5_000, 5_000])), { a, r, ...rest } = plan.elements, els: Record<string, unknown> = { ...rest };

@@ -18,7 +18,7 @@ import {
   type Zone,
 } from "@permitzip/bim-kernel";
 import { defineCalc, type CalcOutput, type CalcValue, type RuleContext, type RuleDef } from "@permitzip/bim-pack/runtime";
-import { areaNoise, buildingSlabs, hasCoordinates, isBuildingSlab, isSiteSlab, isWholeOutline, lowestOf, mayLieWithin, MIN_OVERLAP_MM2, oncePer, oncePerRevision, readOr, sharedAreaMm2, whenSettled, type FloorInDoubt } from "./building-floors";
+import { areaNoise, buildingSlabs, hasCoordinates, isBuildingSlab, isSiteSlab, isWholeOutline, lowestOf, mayLieWithin, MIN_OVERLAP_MM2, oncePer, oncePerRevision, readOr, sharedAreaMm2, whenSettled, within, type Effort, type FloorInDoubt } from "./building-floors";
 import { isAnyFloor, leastTotal, MIN_FLOOR_SQFT, type RoomSizes, type Sizes } from "./least-totals";
 import { CIVIL_PACK_ID } from "./ids";
 import { containsOutline } from "./site-containment";
@@ -362,6 +362,8 @@ export function groundLevelOf(elements: ModelState["elements"]) {
 
 /** A room or space no larger than this isn't counted. */
 const MIN_ROOM_SQFT = 1;
+/** How many steps comparing rooms with damaged spaces and each other may take: a few seconds. */
+const ROOM_STEPS = 4e8;
 
 export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, parcel?: readonly Vec2[] | null): {
   readonly floorsWithinParcel: boolean;
@@ -611,8 +613,10 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
     }
   }
   const followersOf = (room: Room): readonly Space[] => followers.get(room.id) ?? [];
+  /** For which rooms a damaged space may hold. Past it, it may hold any of them and nothing of them is counted for sure. */
+  const comparing: Effort = { left: ROOM_STEPS };
   /** True when a room with a space of its own can lie in this drawn one on its level. Then the drawn space is at least as large. A room that was never drawn lies nowhere. */
-  const canBeIn = (room: Room, space: Space): boolean => readOr(() => space.bounds.kind === "outline" && (damaged.has(room) || room.outline?.[0] !== undefined) && followersOf(room).some((sp) => sp.levelId === space.levelId) && mayLieWithin(room.outline, space.bounds.outline), true);
+  const canBeIn = (room: Room, space: Space): boolean => within(comparing, () => readOr(() => space.bounds.kind === "outline" && (damaged.has(room) || room.outline?.[0] !== undefined) && followersOf(room).some((sp) => sp.levelId === space.levelId) && mayLieWithin(room.outline, space.bounds.outline), true), () => true);
   const isSuiteOf = (space: Space, room: Room): boolean => readOr(() => followersOf(room).some((sp) => ancestorsOf(model.elements, sp).includes(space)), true);
   /** True when a room adds nothing once all is repaired: it follows a space of its own, and lies in a drawn one or in a suite. */
   const mayLieIn = (room: Room, space: Space): boolean => canBeIn(room, space) || isSuiteOf(space, room);
@@ -641,7 +645,7 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
       for (let k = i + 1, b = boxes[k]; b && b.min.x < a.max.x; b = boxes[++k]) {
         const other = b;
         if (b.min.y >= a.max.y || b.max.y <= a.min.y || !a.spaces.some((space) => other.spaces.includes(space))) continue;
-        shared.set(b.room, (shared.get(b.room) ?? 0) + readOr(() => sharedAreaMm2(a.room.outline, other.room.outline) + areaNoise(a.room.outline) + areaNoise(other.room.outline), Infinity));
+        shared.set(b.room, (shared.get(b.room) ?? 0) + within(comparing, () => readOr(() => sharedAreaMm2(a.room.outline, other.room.outline) + areaNoise(a.room.outline) + areaNoise(other.room.outline), Infinity), () => Infinity));
       }
     });
     return shared;

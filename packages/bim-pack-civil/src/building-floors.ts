@@ -1,10 +1,10 @@
 import {
-  areaConvexPieces,
+  areaConvexPieces as convexPiecesOf,
   boundingElementRow,
-  clipConvexHalfPlane,
-  convexIntersectionArea,
+  clipConvexHalfPlane as clipHalfPlane,
+  convexIntersectionArea as areaShared,
   detectRoomsFromWalls,
-  distanceToOutline,
+  distanceToOutline as distanceTo,
   elementKeys,
   elementLevel,
   elementValues,
@@ -13,15 +13,15 @@ import {
   isLiveElement,
   notingReads,
   outlineAreaMm2,
-  pointInOutline,
+  pointInOutline as isPointIn,
   polygonBounds,
   previewRoomFromWalls,
   readingKinds,
   recordSlots,
   resolveElementMaterial,
   roomBody,
-  segmentsProperlyCross,
-  selfIntersects,
+  segmentsProperlyCross as doCross,
+  selfIntersects as crossesItself,
   signedPolygonArea,
   slabTop,
   slabTopAt,
@@ -91,6 +91,49 @@ export function isWholeOutline(stored: readonly Vec2[]): boolean {
   return true;
 }
 
+/**
+ * Steps left for questions that are only asked because something is damaged. Their number grows with the corners, pieces, rooms and walls, in too
+ * many ways to limit one by one. So the geometry they use is counted here, in steps of about 5 ns on a laptop.
+ */
+export interface Effort {
+  left: number;
+}
+let effort: Effort | undefined;
+const TOO_LONG = new Error("This takes too long to work out.");
+function work(steps: number): void {
+  if (effort && (effort.left -= steps) < 0) throw TOO_LONG;
+}
+/** What `read` gives, or `otherwise` once this effort is used up. */
+export function within<T>(limit: Effort, read: () => T, otherwise: () => T): T {
+  const outer = effort;
+  effort = limit;
+  try {
+    return read();
+  } catch (error) {
+    if (error !== TOO_LONG) throw error;
+  } finally {
+    effort = outer;
+  }
+  return otherwise();
+}
+
+// The kernel's geometry, counted.
+const pointInOutline: typeof isPointIn = (p, outline) => { work(outline.length); return isPointIn(p, outline); };
+const distanceToOutline: typeof distanceTo = (p, outline) => { work(4 * outline.length); return distanceTo(p, outline); };
+const segmentsProperlyCross: typeof doCross = (a, b, c, d) => { work(2); return doCross(a, b, c, d); };
+const selfIntersects: typeof crossesItself = (outline) => { work(20 * outline.length + outline.length ** 2 / 8); return crossesItself(outline); };
+const clipConvexHalfPlane: typeof clipHalfPlane = (ring, side, crossing) => { work(4 * ring.length); return clipHalfPlane(ring, side, crossing); };
+const convexIntersectionArea: typeof areaShared = (a, b) => { work(4 * (a.length + 2) * b.length); return areaShared(a, b); };
+/** It goes through the sides at each height where a corner is. */
+function areaConvexPieces(outline: readonly Vec2[]): Vec2[][] {
+  if (effort) {
+    const heights = Float64Array.from(outline, (p) => p.y).sort(), placeOf = (y: number): number => firstWhere(heights.length, (i) => (heights[i] ?? 0) >= y);
+    const places = outline.map((p) => placeOf(p.y));
+    work(10 * places.reduce((sum, place, i) => sum + 10 + Math.abs(place - (places[(i + 1) % places.length] ?? place)), 0));
+  }
+  return convexPiecesOf(outline);
+}
+
 type Pieces = readonly (readonly Vec2[])[];
 interface Shape {
   readonly outline: readonly Vec2[];
@@ -141,7 +184,7 @@ function shapeOf(stored: readonly Vec2[]): Shape {
 /** The area two outlines share, mm². */
 export function sharedAreaMm2(a: readonly Vec2[], b: readonly Vec2[]): number {
   const [p, q] = [shapeOf(a), shapeOf(b)];
-  return p.pieces.reduce((sum, one) => sum + q.pieces.reduce((all, other) => all + Math.abs(convexIntersectionArea(one, other)), 0), 0);
+  return p.pieces.reduce((sum, one) => sum + piecesNear(one, q.pieces).reduce((all, { ring }) => all + Math.abs(convexIntersectionArea(one, ring)), 0), 0);
 }
 
 function overlaps(a: Shape, b: Shape): boolean {
@@ -476,7 +519,7 @@ export function mayLieWithin(inner: unknown, outer: unknown): boolean {
   // Where a list with no gap lost its corners isn't known, so none of its sides is either.
   const sidesOf = (corners: readonly (Vec2 | undefined)[]) => corners.length < 3 ? [] : corners.flatMap((a, i): (readonly [Vec2, Vec2])[] => { const b = corners[(i + 1) % corners.length]; return a && b ? [[a, b]] : []; });
   const room = cornersOf(inner), space = cornersOf(outer), points = room.filter((p) => p !== undefined), around = space.filter((p) => p !== undefined);
-  if (around.length === space.length && space.length > 2) return points.every((p) => pointInOutline(p, around) || distanceToOutline(p, around) <= INSIDE_MM) && sidesOf(room).every((side) => containsOutline(around, side));
+  if (around.length === space.length && space.length > 2) return points.every((p) => pointInOutline(p, around) || distanceToOutline(p, around) <= INSIDE_MM) && sidesOf(room).every((side) => { work(4 * around.length); return containsOutline(around, side); });
   return points.every((p) => mayHold(p, outer, INSIDE_MM)) && (points.length < room.length || points.length < 3 || !sidesOf(space).some((side) => runsThrough(side, points)));
 }
 
@@ -811,7 +854,9 @@ export interface BuildingSlabs {
 export function readOr<T>(read: () => T, otherwise: T): T {
   try {
     return read();
-  } catch {
+  } catch (error) {
+    // Whatever asked for it has to stop as a whole, so that no half answer is kept.
+    if (error === TOO_LONG) throw error;
     return otherwise;
   }
 }
@@ -1015,8 +1060,10 @@ interface Found {
 }
 /** How much tracing one sort does, in walls looked at per trace: a few seconds. Past that, where walls enclose a space isn't known. */
 const MAX_TRACING = 120_000;
-/** How many corners one sort looks for the middles of damaged slabs in: a few seconds, as each slab is tried in many shapes. Past that, a middle isn't known. */
-const MAX_CORNERS = 20_000;
+/** How many steps one sort takes to look for the middles of damaged slabs: a few seconds, as each slab is tried in many shapes. Past that, a middle isn't known. */
+const MIDDLE_STEPS = 6e8;
+/** And for all else it asks because something is damaged. Past that, every slab that isn't damaged is in doubt. */
+const DOUBT_STEPS = 6e8;
 /** Counts that down. Throws once it is used up. */
 type Spend = (walls: number) => void;
 
@@ -1165,12 +1212,9 @@ function enclosedUses(all: Elements, walls: readonly StoreyWall[], lost: readonl
   };
   const uses: Use[] = [];
   const known = new Map<unknown, readonly Box[] | undefined>();
-  let corners = MAX_CORNERS;
+  const looking: Effort = { left: MIDDLE_STEPS };
   const middlesOf = (stored: unknown): readonly Box[] | undefined => {
-    if (!known.has(stored)) {
-      corners -= Array.isArray(stored) ? stored.length : 0;
-      known.set(stored, corners < 0 ? undefined : possibleMiddles(stored));
-    }
+    if (!known.has(stored)) known.set(stored, within(looking, () => possibleMiddles(stored), () => undefined));
     return known.get(stored);
   };
   // A damaged wall stops the tracer, and the kernel keeps what it had worked out by then. So leave those out, in copies only this uses.
@@ -1674,5 +1718,5 @@ function sortSlabs(elements: Elements, slabs: readonly Floor[], shapeless: reado
       links: sound.map((s) => ({ slab: s.slab, because, ...ANYTHING })),
     };
   };
-  return { ...sorted, ...(alone ? doubts() : readOr(doubts, undefined) ?? unknown()) };
+  return { ...sorted, ...within({ left: DOUBT_STEPS }, () => (alone ? doubts() : readOr(doubts, undefined) ?? unknown()), unknown) };
 }
