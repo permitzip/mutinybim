@@ -1,10 +1,12 @@
 // SPDX-License-Identifier: Apache-2.0
 import type { CalcSheetBuildRequest, CalcSheetInput, CalcSheetSpec, CalcSheetTemplateRow } from "@permitzip/bim-kernel/calc-sheets";
-import { round } from "@permitzip/bim-calc";
+import { roundAsPrinted as round } from "./erv-round";
 import {
   ERV_INPUTS_NOTE,
   ERV_PSYCHROMETRIC_SIZING_CALC_ID,
   ERV_SCOPE_NOTE,
+  ervDecimals,
+  ervRecoveryCopText,
   ervPsychrometricSizingInputSchema,
   runErvPsychrometricSizing,
   type ErvPsychrometricSizingInput,
@@ -68,6 +70,9 @@ const ALLOWED_SHEET_OPTIONS = new Set<string>([
 
 const fmt = (v: number, places = 2) =>
   round(v, places).toLocaleString("en-US", { minimumFractionDigits: places, maximumFractionDigits: places });
+
+/** As `fmt`, with more decimals for a small number, so the parts of the COP never print as 0. */
+const small = (v: number, places: number) => fmt(v, ervDecimals(v, places));
 
 /** Clean sheet text: ASCII-safe printable glyphs and never a pipe character (`|`). */
 const clean = (s: string) =>
@@ -203,11 +208,13 @@ export function ervPsychrometricSheetSpec(request: CalcSheetBuildRequest): CalcS
     typed("supply_cfm", "Total AHU supply airflow", "cfm", d.supply_cfm, `OA fraction = ${fmt(d.oa_fraction_pct, 1)}%; net fresh OA = ${fmt(d.net_oa_cfm, 0)} cfm`, 0),
     typed("elev_ft", "Site elevation", "ft", d.elevation_ft, `P_atm = ${fmt(d.barometric_pressure_psia, 3)} psia; rho_da = ${fmt(primary.oa.rho_da_lb_ft3, 4)} lb/ft3`, 0),
     typed("eps_s", "Sensible effectiveness", "1", d.sensible_effectiveness, `Latent = ${fmt(d.latent_effectiveness, 2)}, EATR = ${fmt(d.eatr_pct, 1)}%, OACF = ${fmt(d.oacf, 2)}`, 3),
-    typed("oa_pd", "OA core static resistance", "in_wc", d.fan_balance.oa_pd_inwg, `EA core static resistance = ${fmt(d.fan_balance.ea_pd_inwg, 2)} in. w.g.`, 2),
-    typed("ea_pd", "EA core static resistance", "in_wc", d.fan_balance.ea_pd_inwg, `Fan eff = ${fmt(d.fan_balance.fan_efficiency * 100, 0)}%, motor eff = ${fmt(d.fan_balance.motor_efficiency * 100, 0)}%`, 2),
-    typed("eta_tot", "Combined fan-motor efficiency", "1", round(d.fan_balance.fan_efficiency * d.fan_balance.motor_efficiency, 4), `fan ${fmt(d.fan_balance.fan_efficiency, 2)} x motor ${fmt(d.fan_balance.motor_efficiency, 2)}`, 4),
+    typed("oa_pd", "OA core static resistance", "in_wc", d.fan_balance.oa_pd_inwg, `EA core static resistance = ${small(d.fan_balance.ea_pd_inwg, 2)} in. w.g.`, ervDecimals(d.fan_balance.oa_pd_inwg, 2)),
+    typed("ea_pd", "EA core static resistance", "in_wc", d.fan_balance.ea_pd_inwg, `Fan eff = ${fmt(d.fan_balance.fan_efficiency * 100, 0)}%, motor eff = ${fmt(d.fan_balance.motor_efficiency * 100, 0)}%`, ervDecimals(d.fan_balance.ea_pd_inwg, 2)),
+    typed("eta_fan", "Fan efficiency", "1", d.fan_balance.fan_efficiency, "Fan total efficiency", 4),
+    typed("eta_motor", "Motor efficiency", "1", d.fan_balance.motor_efficiency, `Combined with the fan = ${fmt(d.fan_balance.fan_efficiency * d.fan_balance.motor_efficiency, 4)}`, 4),
     typed("ea_cfm", "Exhaust airflow", "cfm", d.ea_cfm, "Core exhaust stream flow", 0),
-    typed("peak_kw", "Peak recovered thermal demand", "kW", round(d.fan_balance.peak_recovered_kw_th, 2), `${fmt(d.fan_balance.peak_recovered_tons, 2)} tons equivalent`, 2),
+    // Full values, rounded only in print: the COP step divides these and must give the solver's own COP.
+    typed("peak_kw", "Peak recovered thermal demand", "kW", d.fan_balance.peak_recovered_kw_th, `${fmt(d.fan_balance.peak_recovered_tons, 2)} tons equivalent`, ervDecimals(d.fan_balance.peak_recovered_kw_th, 4)),
   ];
 
   const stateRows: string[][] = [];
@@ -273,8 +280,8 @@ export function ervPsychrometricSheetSpec(request: CalcSheetBuildRequest): CalcS
     ],
     [
       "Core Fan Penalty & Balance",
-      `OA ${fmt(d.fan_balance.oa_fan_penalty_kw, 3)} kW + EA ${fmt(d.fan_balance.ea_fan_penalty_kw, 3)} kW = ${fmt(d.fan_balance.fan_penalty_kw, 3)} kW`,
-      `Peak recovered ${fmt(d.fan_balance.peak_recovered_kw_th, 2)} kW_th (${fmt(d.fan_balance.peak_recovered_tons, 2)} tons); COP = ${fmt(d.fan_balance.recovery_cop, 1)}`,
+      `OA ${small(d.fan_balance.oa_fan_penalty_kw, 3)} kW + EA ${small(d.fan_balance.ea_fan_penalty_kw, 3)} kW = ${small(d.fan_balance.fan_penalty_kw, 3)} kW`,
+      `Peak recovered ${small(d.fan_balance.peak_recovered_kw_th, 2)} kW_th (${fmt(d.fan_balance.peak_recovered_tons, 2)} tons); ${ervRecoveryCopText(d.fan_balance)}`,
       d.status,
     ],
   ];
@@ -284,11 +291,15 @@ export function ervPsychrometricSheetSpec(request: CalcSheetBuildRequest): CalcS
     title: clean(`ERV/HRV Psychrometric Sizing${mark ? ` - ${mark}` : ""}`),
     inputs,
     lookups: [],
+    // The steps work in the solver's own order at full precision, so the sheet shows the solver's fan power and COP, not near copies.
+    retainStepPrecision: true,
     steps: [
       { key: "oa_pct", label: "Outdoor air fraction = 100 x OA / Supply", formula: "100 * {oa_cfm} / {supply_cfm}", unit: "%" },
-      { key: "fan_kw", label: "Core static fan power penalty (OA + EA)", formula: "({oa_cfm} * {oa_pd} + {ea_cfm} * {ea_pd}) * 0.7457 / (6356 * {eta_tot})", unit: "kW" },
-      ...(d.fan_balance.fan_penalty_kw > 0
-        ? [{ key: "cop_th", label: "Thermal recovery to fan penalty COP", formula: "{peak_kw} / {fan_kw}", unit: "1" }]
+      { key: "oa_fan_kw", label: "OA core static fan power", formula: "({oa_cfm} * {oa_pd} * 0.7457) / (6356 * {eta_fan} * {eta_motor})", unit: "kW", maximumFractionDigits: ervDecimals(d.fan_balance.oa_fan_penalty_kw, 5) },
+      { key: "ea_fan_kw", label: "EA core static fan power", formula: "({ea_cfm} * {ea_pd} * 0.7457) / (6356 * {eta_fan} * {eta_motor})", unit: "kW", maximumFractionDigits: ervDecimals(d.fan_balance.ea_fan_penalty_kw, 5) },
+      { key: "fan_kw", label: "Core static fan power penalty (OA + EA)", formula: "{oa_fan_kw} + {ea_fan_kw}", unit: "kW", maximumFractionDigits: ervDecimals(d.fan_balance.fan_penalty_kw, 5) },
+      ...(d.fan_balance.recovery_cop_applicable
+        ? [{ key: "cop_th", label: "Thermal recovery to fan penalty COP", formula: "{peak_kw} / {fan_kw}", unit: "1", maximumFractionDigits: 2 }]
         : []),
     ],
     checks: [],

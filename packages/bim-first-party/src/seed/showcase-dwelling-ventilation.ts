@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: Apache-2.0
 import { builtinCalcRegistry } from "@permitzip/bim-calc";
 import { executeCommand, type Command, type ModelState } from "@permitzip/bim-kernel";
-import type { DwellingVentilationResult } from "@permitzip/bim-pack-mechanical";
+import { ERV_PSYCHROMETRIC_SHEET_ID, ervPsychrometricSheetOptions, type DwellingVentilationResult, type ErvPsychrometricSizingInput } from "@permitzip/bim-pack-mechanical";
 import { showcaseTable } from "./showcase-table";
 
 /**
@@ -64,6 +64,21 @@ function row(label: string, r: DwellingVentilationResult): string {
   return `${label} | ${r.unitSystem === "si" ? "Metric: m², L/s" : "U.S.: ft², cfm"} | ${r.floorArea?.toFixed(1) ?? "-"} | ${r.bedroomsGiven ?? "not given"} | ${r.people ?? "-"} | ${airflow}`;
 }
 
+/** A small unit for the apartment's airflow. Small units are where rounding before dividing shows most. */
+export const SHOWCASE_ERV: ErvPsychrometricSizingInput = {
+  mark: "ERV-2A", device_type: "enthalpy_core", oa_cfm: 60, sensible_effectiveness: 0.75, latent_effectiveness: 0.5,
+  cooling: { oa_db_f: 95, oa_wb_f: 75, ea_db_f: 75, ea_rh_pct: 50 }, heating: { oa_db_f: 15, oa_rh_pct: 70, ea_db_f: 70, ea_rh_pct: 35 },
+};
+
+function ervBlock(itemId: string, x: number, title: string, input: ErvPsychrometricSizingInput): Command {
+  const built = ervPsychrometricSheetOptions(input);
+  if ("refused" in built) throw new Error(`Showcase M-408 ${title}: ${built.refused}`);
+  return {
+    type: "add_field_block", itemId, sheetId: DWELLING_VENTILATION_SHEET, at: { x, y: 225 }, textSize: 1.8,
+    block: { template: "ERV psychrometric sizing", title, calc: { template: ERV_PSYCHROMETRIC_SHEET_ID, options: built.options }, graphics: { maxWidthMm: 270 } },
+  };
+}
+
 export function showcaseDwellingVentilationSheet(model: ModelState): readonly Command[] {
   const lines = [
     "EACH BEDROOM COUNT IS TYPED IN. NOTHING IS READ FROM A ROOM'S NAME. A STUDIO COUNTS AS ONE BEDROOM.",
@@ -82,6 +97,16 @@ export function showcaseDwellingVentilationSheet(model: ModelState): readonly Co
     {
       type: "create_text_note", itemId: "note-m408-basis", ownerId: DWELLING_VENTILATION_SHEET, at: { x: 45, y: 170 }, width: 560, textSize: 3.2,
       paragraphs: [{ runs: [{ text: "BASIS AND LIMITS", bold: true }] }, ...lines.map((text, i) => ({ runs: [{ text: `${i + 1}. ${text}` }] }))],
+    },
+    ervBlock("calc-m408-erv", 45, "ERV-2A: ENERGY RECOVERY AT 60 CFM (LIVE)", SHOWCASE_ERV),
+    ervBlock("calc-m408-erv-no-drop", 335, "THE SAME UNIT, CORE PRESSURE DROP SET TO 0 (LIVE)", { ...SHOWCASE_ERV, oa_pd_inwg: 0, ea_pd_inwg: 0 }),
+    {
+      type: "create_text_note", itemId: "note-m408-erv", ownerId: DWELLING_VENTILATION_SHEET, at: { x: 45, y: 485 }, width: 560, textSize: 3.2,
+      paragraphs: [
+        { runs: [{ text: "ONE RECOVERY COP ON EACH SHEET", bold: true }] },
+        { runs: [{ text: "COP is the heat recovered over the fan power the core costs. The worked line and the last table print the same calculated value. With no fan power there is nothing to divide by, so the COP is not applicable." }] },
+        { runs: [{ text: "Synthetic inputs. Run the example erv-psychrometric-sizing, or call mechanical.ervPsychrometricSizing(ctx, spec)." }] },
+      ],
     },
   ];
 }

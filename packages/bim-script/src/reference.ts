@@ -24732,7 +24732,9 @@ export interface ErvFanBalanceResult {
   readonly oa_pd_inwg: number; readonly ea_pd_inwg: number;
   readonly fan_efficiency: number; readonly motor_efficiency: number;
   readonly oa_fan_penalty_kw: number; readonly ea_fan_penalty_kw: number; readonly fan_penalty_kw: number;
-  readonly peak_recovered_kw_th: number; readonly peak_recovered_tons: number; readonly recovery_cop: number;
+  readonly peak_recovered_kw_th: number; readonly peak_recovered_tons: number;
+  /** 0 when recovery_cop_applicable is false. */
+  readonly recovery_cop: number; readonly recovery_cop_applicable: boolean;
 }
 export interface ErvPsychrometricSizingDetail {
   readonly mark: string | null; readonly device_type: ErvDeviceType; readonly device_label: string;

@@ -29,7 +29,8 @@
  *   thermal demand (kW_th / tons) and thermal-to-fan recovery COP.
  */
 
-import { defineCalc, methodCite, round, type CalcIssue, type CalcStep, type CalcValue, type Citation } from "@permitzip/bim-calc";
+import { defineCalc, methodCite, type CalcIssue, type CalcStep, type CalcValue, type Citation } from "@permitzip/bim-calc";
+import { roundAsPrinted as round } from "./erv-round";
 import { convert } from "@permitzip/bim-units";
 import { z } from "zod";
 import {
@@ -92,6 +93,9 @@ export const ERV_DEVICE_LABELS: Readonly<Record<ErvDeviceType, string>> = {
   heat_pipe: "Heat pipe exchanger",
   runaround_loop: "Glycol runaround coil loop",
 };
+
+/** Fan power (kW) at or below which a recovery COP means nothing: the ratio grows without limit as the fan power nears 0. */
+export const ERV_MIN_FAN_KW_FOR_COP = 1e-6;
 
 export const ERV_INPUTS_NOTE =
   "Design air states, airflows, site elevation, core effectiveness, EATR/OACF, and core static airway resistances are supplied by the engineer from project criteria and manufacturer AHRI 1060 data.";
@@ -388,7 +392,28 @@ export interface ErvFanBalanceResult {
   readonly fan_penalty_kw: number;
   readonly peak_recovered_kw_th: number;
   readonly peak_recovered_tons: number;
+  /** Recovered heat over fan power. 0, and not a result, when `recovery_cop_applicable` is false. */
   readonly recovery_cop: number;
+  /** False when the fan power is at or below `ERV_MIN_FAN_KW_FOR_COP`. */
+  readonly recovery_cop_applicable: boolean;
+}
+
+/** Decimals that show a small number to three figures, so one that isn't 0 never prints as 0. `least` is used from 0.1 up. */
+export function ervDecimals(value: number, least: number): number {
+  const size = Math.abs(value);
+  return size > 0 && size < 0.1 ? Math.min(20, Math.max(least, 2 - Math.floor(Math.log10(size)))) : least;
+}
+
+const figures = (value: number, least: number): string => {
+  const places = ervDecimals(value, least);
+  return round(value, places).toLocaleString("en-US", { useGrouping: false, maximumFractionDigits: places });
+};
+
+/** The recovery COP in words, the same on the calc's step and the sheet: "COP = 53.06" or "COP not applicable". */
+export function ervRecoveryCopText(balance: Pick<ErvFanBalanceResult, "recovery_cop" | "recovery_cop_applicable">): string {
+  return balance.recovery_cop_applicable
+    ? `COP = ${balance.recovery_cop.toLocaleString("en-US", { maximumFractionDigits: 2 })}`
+    : "COP not applicable (almost no fan power)";
 }
 
 export interface ErvPsychrometricSizingDetail {
@@ -745,7 +770,7 @@ export function runErvPsychrometricSizing(raw: ErvPsychrometricSizingInput): {
   const fanPenaltyKw = oaFanPenaltyKw + eaFanPenaltyKw;
   const peakRecoveredKwTh = Math.max(cooling?.total_kw_th ?? 0, heating?.total_kw_th ?? 0);
   const peakRecoveredTons = Math.max(cooling?.total_tons ?? 0, heating?.total_tons ?? 0);
-  const recoveryCop = fanPenaltyKw > 1e-6 ? peakRecoveredKwTh / fanPenaltyKw : 0;
+  const copApplicable = fanPenaltyKw > ERV_MIN_FAN_KW_FOR_COP;
 
   const fanBalance: ErvFanBalanceResult = {
     oa_pd_inwg: i.oa_pd_inwg,
@@ -757,7 +782,8 @@ export function runErvPsychrometricSizing(raw: ErvPsychrometricSizingInput): {
     fan_penalty_kw: fanPenaltyKw,
     peak_recovered_kw_th: peakRecoveredKwTh,
     peak_recovered_tons: peakRecoveredTons,
-    recovery_cop: recoveryCop,
+    recovery_cop: copApplicable ? peakRecoveredKwTh / fanPenaltyKw : 0,
+    recovery_cop_applicable: copApplicable,
   };
 
   const failedChecks: string[] = [];
@@ -847,9 +873,9 @@ export function runErvPsychrometricSizing(raw: ErvPsychrometricSizingInput): {
     { key: "frost_threshold_f", label: "Exhaust frost threshold temperature", value: round(frost.frost_threshold_f, 1), unit: "degF", cite: [CITE_ASHRAE_FROST] },
     { key: "frost_risk", label: "Winter exhaust frost risk", value: frost.frost_risk, unit: null, cite: [CITE_ASHRAE_FROST] },
     { key: "preheat_mbh", label: "Required frost-control preheat capacity", value: round(frost.preheat_mbh, 2), unit: "MBH", cite: [CITE_ASHRAE_FROST] },
-    { key: "fan_penalty_kw", label: "Core static airway fan power penalty", value: round(fanBalance.fan_penalty_kw, 3), unit: "kW", cite: [CITE_ASHRAE_FAN] },
-    { key: "peak_recovered_kw_th", label: "Peak recovered thermal demand", value: round(fanBalance.peak_recovered_kw_th, 2), unit: "kW", cite: [CITE_AHRI_1060] },
-    { key: "recovery_cop", label: "Thermal recovery to fan penalty COP", value: round(fanBalance.recovery_cop, 2), unit: "1", cite: [CITE_AHRI_1060, CITE_ASHRAE_FAN] },
+    { key: "fan_penalty_kw", label: "Core static airway fan power penalty", value: round(fanBalance.fan_penalty_kw, ervDecimals(fanBalance.fan_penalty_kw, 3)), unit: "kW", cite: [CITE_ASHRAE_FAN] },
+    { key: "peak_recovered_kw_th", label: "Peak recovered thermal demand", value: round(fanBalance.peak_recovered_kw_th, ervDecimals(fanBalance.peak_recovered_kw_th, 2)), unit: "kW", cite: [CITE_AHRI_1060] },
+    { key: "recovery_cop", label: "Thermal recovery to fan penalty COP", value: copApplicable ? round(fanBalance.recovery_cop, 2) : null, unit: "1", cite: [CITE_AHRI_1060, CITE_ASHRAE_FAN] },
     { key: "status", label: "Overall sizing status", value: status, unit: null, cite: [CITE_ASHRAE_90_1, CITE_AHRI_1060] },
   );
 
@@ -894,7 +920,7 @@ export function runErvPsychrometricSizing(raw: ErvPsychrometricSizingInput): {
     },
     {
       label: "Core airway static fan penalty vs peak recovery",
-      detail: `OA ${round(i.oa_cfm, 0)} cfm @ ${round(i.oa_pd_inwg, 2)} in. w.g. (${round(oaFanPenaltyKw, 3)} kW) + EA ${round(eaCfm, 0)} cfm @ ${round(i.ea_pd_inwg, 2)} in. w.g. (${round(eaFanPenaltyKw, 3)} kW) = ${round(fanPenaltyKw, 3)} kW fan penalty vs ${round(peakRecoveredKwTh, 2)} kW_th (${round(peakRecoveredTons, 2)} tons) peak recovered -> recovery COP = ${round(recoveryCop, 1)}.`,
+      detail: `OA ${round(i.oa_cfm, 0)} cfm @ ${figures(i.oa_pd_inwg, 2)} in. w.g. (${figures(oaFanPenaltyKw, 3)} kW) + EA ${round(eaCfm, 0)} cfm @ ${figures(i.ea_pd_inwg, 2)} in. w.g. (${figures(eaFanPenaltyKw, 3)} kW) = ${figures(fanPenaltyKw, 3)} kW fan penalty vs ${figures(peakRecoveredKwTh, 2)} kW_th (${round(peakRecoveredTons, 2)} tons) peak recovered -> recovery ${ervRecoveryCopText(fanBalance)}.`,
       cite: [CITE_ASHRAE_FAN],
     },
   );

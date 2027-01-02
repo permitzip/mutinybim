@@ -8,7 +8,10 @@
 import { installFirstPartyAddOns } from "@permitzip/bim-first-party";
 import { builtinCalcRegistry } from "@permitzip/bim-calc";
 import { DEFAULT_SETTINGS, type ModelState } from "@permitzip/bim-kernel";
+import { evaluateCalcSheet, renderCalcSheet } from "@permitzip/bim-kernel/calc-sheets";
 import {
+  ERV_MIN_FAN_KW_FOR_COP,
+  ervDecimals,
   ERV_PSYCHROMETRIC_SHEET,
   ERV_PSYCHROMETRIC_SHEET_ID,
   ERV_PSYCHROMETRIC_SIZING_CALC_ID,
@@ -265,6 +268,110 @@ describe("mech.erv_psychrometric_sizing CALC_SHEET_POINT block", () => {
     for (const sVal of allStrings) {
       expect(sVal).not.toContain("|");
     }
+  });
+
+  /** The block as drawn: the worked COP line, the COP in the last table, and the whole text. */
+  const drawn = (input: ErvPsychrometricSizingInput) => {
+    const built = ervPsychrometricSheetOptions(input);
+    if ("refused" in built) throw new Error(built.refused);
+    const spec = ERV_PSYCHROMETRIC_SHEET.build(EMPTY_MODEL, { options: built.options });
+    if ("refused" in spec) throw new Error(spec.refused);
+    const evaluation = evaluateCalcSheet(EMPTY_MODEL, spec, { tables: { table: () => null }, limits: { project: [], firm: [] } });
+    if ("refused" in evaluation) throw new Error(evaluation.refused);
+    const { text, unresolved } = renderCalcSheet(spec, evaluation);
+    return {
+      step: evaluation.values.cop_th,
+      fanStep: evaluation.values.fan_kw,
+      stepText: text.split("\n").find((l) => l.startsWith("Thermal recovery to fan penalty COP"))?.split(" | ")[1],
+      tableText: /COP (?:= )?([\d.,]+|not applicable)/.exec(text.split("\n").find((l) => l.startsWith("Core Fan Penalty")) ?? "")?.[1],
+      tableKw: [...(text.split("\n").find((l) => l.startsWith("Core Fan Penalty")) ?? "").matchAll(/([\d.,]+) kW(?!_)/g)].map((m) => Number(m[1])),
+      unresolved,
+    };
+  };
+  const copOf = (input: ErvPsychrometricSizingInput) => runErvPsychrometricSizing(input);
+
+  it.each([
+    ["3,000 cfm", BASE_WHEEL],
+    ["59 cfm", { ...BASE_WHEEL, oa_cfm: 59, ea_cfm: 59, supply_cfm: 59 }],
+    ["10 cfm", { ...BASE_WHEEL, oa_cfm: 10, ea_cfm: 10, supply_cfm: 10 }],
+    ["1 cfm and 1 °F", { ...BASE_WHEEL, oa_cfm: 1, ea_cfm: 1, supply_cfm: 1, cooling: undefined, heating: { oa_db_f: 69, oa_rh_pct: 50, ea_db_f: 70, ea_rh_pct: 50 } }],
+    ["long fan and motor efficiencies", { ...BASE_WHEEL, fan_efficiency: 0.6543, motor_efficiency: 0.9127 }],
+  ] as const)("prints the solver's own COP in the step and the table: %s", (_label, input) => {
+    const cop = copOf(input).detail.fan_balance.recovery_cop;
+    const sheet = drawn(input);
+    expect(sheet.step! / cop).toBeCloseTo(1, 10);
+    expect(sheet.tableText).toBe(sheet.stepText);
+    expect(Number(sheet.tableText)).toBeCloseTo(cop, 2);
+  });
+
+  /** The double `steps` places away from a positive one. */
+  const beside = (v: number, steps: number) => {
+    const view = new DataView(new ArrayBuffer(8));
+    view.setFloat64(0, v);
+    view.setBigInt64(0, view.getBigInt64(0) + BigInt(steps));
+    return view.getFloat64(0);
+  };
+
+  it.each([
+    ["8.045, unequal pressure drops", 5.851276930594658, 4.787408397759266, 8.045],
+    ["14.005, equal pressure drops", null, null, 14.005],
+  ] as const)("prints one COP where the third decimal is a 5, and on the next numbers each side: %s", (_label, oaPd, eaPd, target) => {
+    const at = (oa_pd_inwg: number, ea_pd_inwg = oa_pd_inwg) => ({ ...BASE_WHEEL, oa_pd_inwg, ea_pd_inwg });
+    // COP goes as one over the pressure drop.
+    const tuned = oaPd ?? copOf(at(1)).detail.fan_balance.recovery_cop / target;
+    const cops = Array.from({ length: 17 }, (_, i) => {
+      const input = at(beside(tuned, i - 8), eaPd ?? undefined);
+      const run = copOf(input);
+      const { recovery_cop: cop, fan_penalty_kw: fan } = run.detail.fan_balance;
+      const sheet = drawn(input);
+      expect([sheet.step, sheet.fanStep]).toEqual([cop, fan]);
+      expect(sheet.tableText).toBe(sheet.stepText);
+      expect(run.values.find((v) => v.key === "recovery_cop")?.value).toBe(Number(sheet.stepText));
+      expect(run.steps.at(-1)?.detail).toContain(`COP = ${sheet.stepText}.`);
+      return cop;
+    });
+    expect(Math.min(...cops)).toBeLessThan(target);
+    expect(Math.max(...cops)).toBeGreaterThanOrEqual(target);
+    expect(cops[8]).toBeCloseTo(target, 12);
+  });
+
+  it.each([["none", 0], ["next to none", 1e-7]] as const)("says a COP is not applicable when the fan power is %s", (_label, pd) => {
+    const input = { ...BASE_WHEEL, oa_pd_inwg: pd, ea_pd_inwg: pd };
+    const run = copOf(input);
+    // The number stays a number for scripts that format it; the flag says not to use it.
+    expect(run.detail.fan_balance).toMatchObject({ recovery_cop: 0, recovery_cop_applicable: false });
+    expect(run.values.find((v) => v.key === "recovery_cop")?.value).toBeNull();
+    expect(run.steps.at(-1)?.detail).toContain("recovery COP not applicable");
+    expect(drawn(input)).toMatchObject({ step: undefined, stepText: undefined, tableText: "not applicable", unresolved: [] });
+  });
+
+  it("uses one cutoff for the solver and the sheet", () => {
+    // Fan power is in proportion to the pressure drop, so these sit just under and just over the cutoff.
+    const at = (pd: number) => ({ ...BASE_WHEEL, oa_pd_inwg: pd, ea_pd_inwg: pd });
+    const fanKwPerInch = copOf(at(1)).detail.fan_balance.fan_penalty_kw;
+    for (const [pd, applicable] of [[(ERV_MIN_FAN_KW_FOR_COP * 0.999) / fanKwPerInch, false], [(ERV_MIN_FAN_KW_FOR_COP * 1.001) / fanKwPerInch, true]] as const) {
+      expect(copOf(at(pd)).detail.fan_balance.recovery_cop_applicable).toBe(applicable);
+      expect(drawn(at(pd)).step !== undefined).toBe(applicable);
+    }
+  });
+
+  it.each([["1 cfm", 1, 0.8], ["just over the cutoff", 3000, 1e-6]] as const)("never prints 0 kW of fan power beside a COP: %s", (_label, cfm, pd) => {
+    const input = { ...BASE_WHEEL, oa_cfm: cfm, ea_cfm: cfm, supply_cfm: cfm, oa_pd_inwg: pd, ea_pd_inwg: pd };
+    const run = copOf(input);
+    const { fan_penalty_kw: fan, recovery_cop: cop, recovery_cop_applicable } = run.detail.fan_balance;
+    expect(recovery_cop_applicable).toBe(true);
+    const kw = drawn(input).tableKw;
+    expect(kw).toHaveLength(3);
+    for (const part of kw) expect(part).toBeGreaterThan(0);
+    // Three figures, so heat over fan power worked by hand lands within 1% of the printed COP.
+    expect(kw[2]! / fan).toBeCloseTo(1, 2);
+    expect(run.detail.fan_balance.peak_recovered_kw_th / kw[2]! / cop).toBeCloseTo(1, 2);
+    expect(run.values.find((v) => v.key === "fan_penalty_kw")?.value).toBeGreaterThan(0);
+    expect(run.steps.at(-1)?.detail).not.toMatch(/\(0 kW\)|= 0 kW|e-\d/);
+  });
+
+  it("keeps the usual decimals for an ordinary fan power", () => {
+    expect([0, 0.1, 2.345, 0.0213, 0.00001234].map((v) => ervDecimals(v, 3))).toEqual([3, 3, 3, 4, 7]);
   });
 
   it("refuses unknown sheet block options", () => {

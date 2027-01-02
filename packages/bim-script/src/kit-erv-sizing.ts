@@ -128,7 +128,10 @@ export interface ErvFanBalanceResult {
   readonly fan_penalty_kw: number;
   readonly peak_recovered_kw_th: number;
   readonly peak_recovered_tons: number;
+  /** Recovered heat over fan power. 0, and not a result, when `recovery_cop_applicable` is false. */
   readonly recovery_cop: number;
+  /** False when there is almost no fan power to divide by. */
+  readonly recovery_cop_applicable: boolean;
 }
 
 export interface ErvPsychrometricSizingDetail {

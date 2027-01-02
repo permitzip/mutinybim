@@ -69,7 +69,7 @@ export default defineScript({
       frostRisk: sized.detail.frost.frost_risk,
       preheatMbh: Number(sized.detail.frost.preheat_mbh.toFixed(2)),
       fanPenaltyKw: Number(sized.detail.fan_balance.fan_penalty_kw.toFixed(3)),
-      recoveryCop: Number(sized.detail.fan_balance.recovery_cop.toFixed(1)),
+      recoveryCop: sized.detail.fan_balance.recovery_cop_applicable ? Number(sized.detail.fan_balance.recovery_cop.toFixed(2)) : "not applicable",
       codeCompliance: sized.detail.code_check.status,
     });
   },
