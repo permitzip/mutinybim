@@ -359,6 +359,11 @@ was. It doesn't look for rarer things, such as collations and operators. The
 migrations have no time limit. In the container image, with the app's settings:
 `docker run --rm -e MUTINYBIM_WEB_DATABASE_URL mutinybim-web npm run web:migrate`.
 
+The app uses only the password in the URL, even when it is empty. Unset
+`PGTARGETSESSIONATTRS` for this process. The client connects to one primary.
+Keep the SQL files and the app at the same version. When adding a migration,
+include its filename in `EXPECTED_MIGRATIONS` in `src/db-postgres.ts`.
+
 A database on this computer (`localhost`, `127.0.0.1` or `[::1]`) may be reached
 without TLS. Any other address, a private network's included, always uses TLS
 1.3 with AES-256 and checks the certificate and host name, whatever `sslmode`
@@ -399,7 +404,7 @@ refused, so keep using its secret key.
 database. A check is skipped when your store leaves out the optional operations
 it is about. CI runs them on SQLite and Postgres 17. To run them yourself, use
 `npx jest apps/mutinybim-web/__tests__/db-` with `MUTINYBIM_TEST_POSTGRES_URL` set
-to a disposable server. For Supabase, which CI leaves out, set
+to a disposable loopback server without TLS. For Supabase, which CI leaves out, set
 `MUTINYBIM_TEST_TEAM_SUPABASE_URL` and `MUTINYBIM_TEST_TEAM_SUPABASE_KEY` to a
 disposable project with the migrations.
 

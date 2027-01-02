@@ -4,6 +4,7 @@ import { spawnSync } from "node:child_process";
 import { randomUUID } from "node:crypto";
 import { once } from "node:events";
 import { mkdtempSync, readFileSync, rmSync } from "node:fs";
+import files from "node:fs/promises";
 import net, { createServer, type AddressInfo, type Socket } from "node:net";
 import { tmpdir } from "node:os";
 import path from "node:path";
@@ -193,6 +194,26 @@ test("the client's own environment settings can't leave a socket open or put val
   } finally { env.restore(); }
 }));
 
+test("an empty URL password does not take the password of another Postgres client", () => withServer({ ask: Buffer.from([0, 0, 0, 3]) }, async ({ seen, database }) => {
+  const env = jest.replaceProperty(process, "env", { ...process.env, PGPASSWORD: "another-local-client" });
+  try {
+    const result = failure(() => checkPostgres({ ...database, password: "" }));
+    // Only count bytes. The response for an empty password has a five-byte header and a NUL.
+    for (let i = 0; i < 200 && seen.sent.length < 2; i++) await pause(10);
+    for (const socket of seen.sockets) socket.destroy();
+    await result;
+    expect(Buffer.concat(seen.sent.slice(1))).toHaveLength(6);
+  } finally { env.restore(); }
+}));
+
+test("an inherited standby preference is refused before opening a socket", () => withServer({}, async ({ database }, sockets) => {
+  const env = jest.replaceProperty(process, "env", { ...process.env, PGTARGETSESSIONATTRS: "prefer-standby" });
+  try {
+    await expect(checkPostgres(database)).rejects.toThrow("PGTARGETSESSIONATTRS");
+    expect(sockets.made).toHaveLength(0);
+  } finally { env.restore(); }
+}));
+
 test("an MD5 sign-in is refused before the password's hash is sent", () => withServer({ ask: Buffer.from([0, 0, 0, 5, 1, 2, 3, 4]) }, async ({ seen, database }) => {
   await expect(checkPostgres(database)).rejects.toThrow("asks for an MD5 password");
   await pause(100);
@@ -277,6 +298,19 @@ const modernTls = (() => { try { return Boolean(tls.createSecureContext({ ecdhCu
     expect(seen.sent).toEqual([]);
   });
 });
+
+withPostgres("a partial installation cannot migrate or start without the reset migration", () => inNewDatabase(async (database, sql) => {
+  const reader: { readdir(folder: string): Promise<string[]> } = files;
+  const last = "20270101100000_password_reset_create.sql";
+  const names = (await reader.readdir(path.join(__dirname, "../db/migrations"))).filter(file => file.endsWith(".sql"));
+  expect(names).toContain(last);
+  const listing = jest.spyOn(reader, "readdir").mockResolvedValue(names.filter(file => file !== last));
+  try {
+    await expect(migratePostgres(database)).rejects.toThrow(`missing ${last}`);
+    expect((await sql`select to_regclass('public.web_migrations') is null as empty`)[0]?.empty).toBe(true);
+    await expect(checkPostgres(database)).rejects.toThrow(`missing ${last}`);
+  } finally { listing.mockRestore(); }
+}), 120_000);
 
 withPostgres("migrations run once, from several places, and a changed or foreign database is refused", () => inNewDatabase(async (database, sql) => {
   await expect(checkPostgres(database)).rejects.toThrow("web:migrate");

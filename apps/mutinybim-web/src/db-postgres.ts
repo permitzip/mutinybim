@@ -78,11 +78,15 @@ async function secured(socket: Socket, host: string, secureContext: SecureContex
 /** One connection for one call at a time. Its socket is made here, so ending it always works. A lost one is replaced, never revived. */
 function dial(database: DatabaseConfig, limits: Record<string, number>): Connection {
   const { host, port } = database;
+  // This app always uses a single writable primary. postgres.js would otherwise try to switch
+  // servers on the same single-use socket, or reject a healthy primary for an unrelated client setting.
+  if (process.env.PGTARGETSESSIONATTRS) throw new Error("[mutinybim-web] Unset PGTARGETSESSIONATTRS (target_session_attrs). This app requires a direct connection to the primary.");
   const secureContext = database.tls && approvedTls();
   let handed = false;
   const sql = postgres({
     // The client splits an IPv6 address at its colons, and dials again without a pause when a server hangs up. So it gets a finished socket, once.
-    host: "database", port, database: database.database, username: database.user, password: database.password, ssl: false,
+    // An empty string would make postgres.js use PGPASSWORD, possibly for an entirely different server.
+    host: "database", port, database: database.database, username: database.user, password: () => database.password, ssl: false,
     ...{ // documented by the client, but missing from its types
       socket: async () => {
         const wire = await opened;
@@ -401,9 +405,61 @@ export function openPostgresStore(database: DatabaseConfig): WebStore {
 }
 
 const MIGRATIONS = fileURLToPath(new URL("../db/migrations/", import.meta.url));
+// A partial install can still have a valid ledger for every file it shipped. This list belongs
+// to the executable, independently of the SQL directory. Add each new web migration here too.
+const EXPECTED_MIGRATIONS = [
+  "20261124000000_mutinybim_web_initial.sql",
+  "20261125000000_model_handover.sql",
+  "20261126000000_team_model_access.sql",
+  "20261126010000_oidc_email_confirmation.sql",
+  "20261126020000_password_reset_redeem.sql",
+  "20261126040000_supabase_user_identity.sql",
+  "20261127000000_email_confirmation_links.sql",
+  "20261127010000_model_invitations.sql",
+  "20261127020000_operator_email_confirmation.sql",
+  "20261127030000_update_model_share_role.sql",
+  "20261130000000_model_files.sql",
+  "20261207000000_session_tracking_and_security.sql",
+  "20261212000000_library_assets_materials.sql",
+  "20261217000000_hosted_uploads.sql",
+  "20261218000000_personal_storage.sql",
+  "20261218000001_ifc_references.sql",
+  "20261223000000_model_templates.sql",
+  "20261227000000_model_mesh_files.sql",
+  "20261227000001_model_files_together.sql",
+  "20261228000000_main_review_markers.sql",
+  "20261229000000_organizations.sql",
+  "20261229010000_shared_model_invitations.sql",
+  "20261229220000_organization_permissions.sql",
+  "20261230000000_issued_sheet_shares.sql",
+  "20261230100000_upload_briefs_and_audience.sql",
+  "20261230160000_organization_library.sql",
+  "20261231000000_upload_folders.sql",
+  "20261231010000_organization_role_settings.sql",
+  "20261231020000_organization_showcase_covers.sql",
+  "20261231030000_branch_review_markers.sql",
+  "20261231040000_model_share_events.sql",
+  "20261231050000_organization_library_member_additions.sql",
+  "20261231060000_organization_co_owners.sql",
+  "20261231070000_model_fork_permissions.sql",
+  "20261231070000_private_estimates.sql",
+  "20261231080000_model_fork_origins.sql",
+  "20261231090000_reconciliation_reviews.sql",
+  "20261231100000_reconciliation_unlinks.sql",
+  "20261231110000_model_fork_requests.sql",
+  "20270101050000_company_models.sql",
+  "20270101060000_company_personal_shares.sql",
+  "20270101070000_company_partner_offers.sql",
+  "20270101080000_company_model_recovery.sql",
+  "20270101090000_company_owner_settings.sql",
+  "20270101100000_password_reset_create.sql",
+];
 async function migrations() {
   const names = (await readdir(MIGRATIONS)).filter(file => file.endsWith(".sql")).sort();
   if (!names.length) throw new Error(`[mutinybim-web] this install has no migrations in ${MIGRATIONS}. Install the app again.`);
+  const missing = EXPECTED_MIGRATIONS.find(file => !names.includes(file));
+  const extra = names.find(file => !EXPECTED_MIGRATIONS.includes(file));
+  if (missing || extra) throw new Error(`[mutinybim-web] this install's web migrations don't match the app (${missing ? `missing ${missing}` : `unexpected ${extra}`}). Install the app again.`);
   return Promise.all(names.map(async file => {
     const text = (await readFile(MIGRATIONS + file, "utf8")).replaceAll("\r\n", "\n");
     return { file, text, sha384: createHash("sha384").update(text).digest("hex") };

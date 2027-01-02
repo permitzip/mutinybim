@@ -14,9 +14,10 @@ export const withPostgres = postgresServer ? test : test.skip;
 export async function inNewDatabase(work: (database: DatabaseConfig, sql: postgres.Sql) => Promise<void>): Promise<void> {
   const server = parseDatabase({ MUTINYBIM_WEB_DATABASE_URL: postgresServer });
   if (!server) throw new Error("no test server");
+  if (server.tls) throw new Error("Use a disposable Postgres on loopback without TLS. This test client does not implement TLS.");
   const { user, password, host, port } = server;
   const name = `mutinybim_test_${randomUUID().replaceAll("-", "")}`;
-  const open = (database: string) => postgres({ host, port, user, password, database, ssl: false, max: 2, onnotice: () => undefined });
+  const open = (database: string) => postgres({ host, port, user, password: () => password, database, ssl: false, max: 2, onnotice: () => undefined });
   const admin = open(server.database);
   try {
     await admin.unsafe(`create database ${name}`);
