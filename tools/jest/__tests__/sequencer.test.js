@@ -113,9 +113,10 @@ it("runs every suite Jest finds exactly once across CI's unit-test shards", () =
   const isolated = all.filter(file => file === "tools/jest/__tests__/parts.test.js" || /\.part-\d+-of-\d+\.test\./.test(file));
   const jobs = isolated.map(file => shards.findIndex(shard => shard.includes(file)));
   expect(new Set(jobs).size).toBe(Math.min(count, isolated.length));
-  const s3 = "apps/mutinybim-web/__tests__/model-files.test.ts";
-  expect(shards[0]).toContain(s3);
+  const onServices = ["model-files", "db-conformance", "db-postgres"].map(name => `apps/mutinybim-web/__tests__/${name}.test.ts`);
+  expect(shards[0]).toEqual(expect.arrayContaining(onServices));
   expect(workflow).toContain("image: ${{ matrix.shard == 1 && 'quay.io/rustfs/");
+  expect(workflow).toContain("image: ${{ matrix.shard == 1 && 'postgres:17");
   const union = shards.flat().sort();
   expect(union.length).toBe(all.length); // no suite on two shards
   expect(union).toEqual(all); // and none left out

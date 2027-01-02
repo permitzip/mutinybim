@@ -508,8 +508,8 @@ export interface WebStore {
   /** Local accounts use the app's SMTP relay. Supabase Auth handles its own recovery email. */
   readonly resetMail?: {
     stage(tokenHash: string, userId: string, expiresAt: Date): Promise<void>;
-    delivered(tokenHash: string): void;
-    discard(tokenHash: string): void;
+    delivered(tokenHash: string): void | Promise<void>;
+    discard(tokenHash: string): void | Promise<void>;
   };
   userByPasswordReset(tokenHash: string): Promise<UserRow | null>;
   /**
@@ -1135,14 +1135,14 @@ export function openDb(file: string): WebStore {
           insertReset(tokenHash, userId, expiresAt);
         });
       },
-      delivered(tokenHash) {
+      async delivered(tokenHash) {
         // SMTP replies may arrive out of order. Retire only earlier links for
         // this account while the delivered link is still present.
         db.prepare(`DELETE FROM password_resets
           WHERE user_id = (SELECT user_id FROM password_resets WHERE token_hash = ? AND expires_at > ?)
             AND rowid < (SELECT rowid FROM password_resets WHERE token_hash = ?)`).run(tokenHash, now(), tokenHash);
       },
-      discard(tokenHash) {
+      async discard(tokenHash) {
         db.prepare("DELETE FROM password_resets WHERE token_hash = ?").run(tokenHash);
       },
     },
@@ -1441,9 +1441,9 @@ export function openDb(file: string): WebStore {
       db.prepare("INSERT INTO assistant_codes (code_hash, client_id, user_id, redirect_uri, code_challenge, resource, scope, expires_at) VALUES (?, ?, ?, ?, ?, ?, ?, ?)").run(codeHash, code.client_id, code.user_id, code.redirect_uri, code.code_challenge, code.resource, code.scope, expiresAt.toISOString());
     },
     async takeAssistantCode(codeHash) {
-      const row = db.prepare("SELECT * FROM assistant_codes WHERE code_hash = ? AND expires_at > ?").get(codeHash, now());
-      db.prepare("DELETE FROM assistant_codes WHERE code_hash = ?").run(codeHash);
-      if (!isRecord(row)) return null;
+      // One statement, so of two copies of the app only the one that removed the row gets it.
+      const row = db.prepare("DELETE FROM assistant_codes WHERE code_hash = ? RETURNING *").get(codeHash);
+      if (!isRecord(row) || str(row, "expires_at") <= now()) return null;
       return { client_id: str(row, "client_id"), user_id: str(row, "user_id"), redirect_uri: str(row, "redirect_uri"), code_challenge: str(row, "code_challenge"), resource: str(row, "resource"), scope: str(row, "scope") };
     },
 
@@ -1469,15 +1469,17 @@ export function openDb(file: string): WebStore {
       }
       const grant = toGrant(db.prepare("SELECT * FROM assistant_grants WHERE refresh_hash = ? AND refresh_expires_at > ? AND client_id = ?").get(refreshHash, now(), clientId));
       if (!grant) return null;
-      db.prepare("UPDATE assistant_grants SET access_hash = ?, access_expires_at = ?, refresh_hash = ?, previous_refresh_hash = ?, refresh_expires_at = ? WHERE id = ?").run(
+      // Another copy of the app may have rotated it since the read above. Only one may hand out tokens.
+      const renewed = toGrant(db.prepare("UPDATE assistant_grants SET access_hash = ?, access_expires_at = ?, refresh_hash = ?, previous_refresh_hash = ?, refresh_expires_at = ? WHERE id = ? AND refresh_hash = ? RETURNING *").get(
         next.accessHash,
         next.accessExpiresAt.toISOString(),
         next.refreshHash,
         refreshHash,
         next.refreshExpiresAt.toISOString(),
         grant.id,
-      );
-      return { grant };
+        refreshHash,
+      ));
+      return renewed && { grant: renewed };
     },
     async assistantGrantsOf(userId) {
       return db.prepare("SELECT * FROM assistant_grants WHERE user_id = ? ORDER BY created_at DESC").all(userId).flatMap((r) => toGrant(r) ?? []);
@@ -1489,10 +1491,8 @@ export function openDb(file: string): WebStore {
       db.prepare("DELETE FROM assistant_grants WHERE user_id = ?").run(userId);
     },
     async revokeAssistantToken(tokenHash) {
-      const grant = toGrant(db.prepare("SELECT * FROM assistant_grants WHERE access_hash = ? OR refresh_hash = ?").get(tokenHash, tokenHash));
-      if (!grant) return null;
-      db.prepare("DELETE FROM assistant_grants WHERE id = ?").run(grant.id);
-      return grant.id;
+      const row = db.prepare("DELETE FROM assistant_grants WHERE access_hash = ? OR refresh_hash = ? RETURNING id").get(tokenHash, tokenHash);
+      return isRecord(row) ? str(row, "id") : null;
     },
     async assistantGrantExists(id) {
       return isRecord(db.prepare("SELECT 1 AS one FROM assistant_grants WHERE id = ?").get(id));
@@ -1613,9 +1613,8 @@ export function openDb(file: string): WebStore {
       db.prepare("INSERT INTO oauth_states (state, provider, code_verifier, return_to, created_at) VALUES (?, ?, ?, ?, ?)").run(input.state, input.provider, input.codeVerifier, input.returnTo, now());
     },
     async takeOAuthState(state) {
-      const row = db.prepare("SELECT * FROM oauth_states WHERE state = ? AND created_at > ?").get(state, new Date(Date.now() - 15 * 60_000).toISOString());
-      db.prepare("DELETE FROM oauth_states WHERE state = ?").run(state);
-      if (!isRecord(row)) return null;
+      const row = db.prepare("DELETE FROM oauth_states WHERE state = ? RETURNING *").get(state);
+      if (!isRecord(row) || str(row, "created_at") <= new Date(Date.now() - 15 * 60_000).toISOString()) return null;
       return { state: str(row, "state"), provider: str(row, "provider"), code_verifier: str(row, "code_verifier"), return_to: str(row, "return_to"), created_at: str(row, "created_at") };
     },
   };

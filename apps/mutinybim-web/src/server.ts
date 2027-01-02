@@ -18,6 +18,8 @@ import { parseStorage, readConfig, senderDomain } from "./config";
 // listener must still wait for the real app and its starter template.
 const importsDone = performance.now();
 const config = readConfig();
+// Stops here with the reason when the database is out of date or unreadable.
+if (config.database) await (await import("./db-postgres")).checkPostgres(config.database);
 const settings = valueOrThrow(parseStorage(process.env));
 // Disk deployments never load the S3 adapter.
 const bucket = settings
@@ -114,7 +116,7 @@ app
     console.log(`[mutinybim-web] MutinyBIM at ${config.origin} (listening on ${config.host}:${config.port})`, {
       data: config.dataDir,
       storage: settings ? { bucket: settings.bucket, host: settings.endpoint.host, downloads: settings.downloads } : "disk",
-      store: config.supabase?.secretKey ? "supabase-postgres" : "sqlite",
+      store: config.database ? "postgres" : config.supabase?.secretKey ? "supabase-postgres" : "sqlite",
       auth: config.supabase ? (config.supabase.google ? ["supabase-email", "google"] : ["supabase-email"]) : ["email"],
       providers: config.providers.map((p) => p.id),
       trustProxy: Boolean(config.trustProxy),

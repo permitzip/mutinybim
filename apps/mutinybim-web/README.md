@@ -299,6 +299,7 @@ All optional; read once at start.
 | `MUTINYBIM_WEB_HOST` | `127.0.0.1` | Listen address (`0.0.0.0` in a container). |
 | `MUTINYBIM_WEB_ORIGIN` | `http://127.0.0.1:<port>` | The public address, e.g. `https://app.example.com`. Cookies are `Secure` when it is https. |
 | `MUTINYBIM_WEB_DATA` | `./mutinybim-web-data` | Folder for `accounts.sqlite`, `models/` and the editor build. Put it on a persistent disk. |
+| `MUTINYBIM_WEB_DATABASE_URL` | none (SQLite) | Keeps the app's records in [your own Postgres](#postgres) instead of `accounts.sqlite`: `postgres://user:password@host:5432/database`. It holds a password, so set it as a secret. |
 | `MUTINYBIM_WEB_MODEL_LIMIT` | `25` | Models one account may own. |
 | `MUTINYBIM_WEB_UNLIMITED_MODEL_OWNERS` | unset | Comma-separated account IDs exempt from model slot limits. Storage limits still apply. |
 | `MUTINYBIM_WEB_UNLIMITED_MODEL_ORGANIZATIONS` | unset | Comma-separated organization IDs. Current members have unlimited model slots on their accounts, including private models. Invitations and model access alone do not qualify. Leaving restores the account limit unless another exemption applies. Existing models stay available and storage limits still apply. |
@@ -335,13 +336,85 @@ All optional; read once at start.
 | `MUTINYBIM_WEB_CF_TURN_API_ORIGIN`, `MUTINYBIM_WEB_CF_TURN_KEY_ID`, `MUTINYBIM_WEB_CF_TURN_API_TOKEN`, `MUTINYBIM_WEB_CF_TURN_TTL_SECONDS` | none | Cloudflare Realtime TURN for [meetings](#meetings) instead of your own relay. The token is a secret. The last one defaults to 7,200 seconds, which is also the most. |
 | `MUTINYBIM_BUILD` | none | The commit the image was built from (a Docker build argument). The app and its render and script machines refuse to work across different builds; [a release](#builds-that-differ-during-a-release) is waited out for up to a minute. |
 
+### Postgres
+
+The app's records are its accounts, sessions, model list, shares and assistant
+sign-ins. They live in SQLite unless you choose another place. To keep them in
+Postgres 17 or later:
+
+1. Make an empty database, and set `MUTINYBIM_WEB_DATABASE_URL` to its address.
+   Use the direct address, not a pooler's: the app keeps its own connections and
+   sets time limits that poolers refuse.
+2. Run `npm run web:migrate` as the role the app will use. It needs to make
+   tables, and the roles `anon`, `authenticated` and `service_role` when the
+   server has none (nobody signs in with them).
+3. Start the app. Run `npm run web:migrate` again, as the same role, before each
+   new version. The app won't start on a database that is behind or read-only, or
+   as a role that can't fully use our tables, views and functions. It doesn't
+   notice one that someone dropped by hand.
+
+The command refuses a database whose `public` already holds tables, views,
+sequences, functions or types that aren't an extension's, and leaves it as it
+was. It doesn't look for rarer things, such as collations and operators. The
+migrations have no time limit. In the container image, with the app's settings:
+`docker run --rm -e MUTINYBIM_WEB_DATABASE_URL mutinybim-web npm run web:migrate`.
+
+The app uses only the password in the URL, even when it is empty. Unset
+`PGTARGETSESSIONATTRS` for this process. The client connects to one primary.
+Keep the SQL files and the app at the same version. When adding a migration,
+include its filename in `EXPECTED_MIGRATIONS` in `src/db-postgres.ts`.
+
+A database on this computer (`localhost`, `127.0.0.1` or `[::1]`) may be reached
+without TLS. Any other address, a private network's included, always uses TLS
+1.3 with AES-256 and checks the certificate and host name, whatever `sslmode`
+says. For your own authority's certificate, set Node's `NODE_EXTRA_CA_CERTS` to
+its file. This needs Node 22.20 or later, or 24.5 or later. The server must also
+offer a key exchange that [our rules](../../docs/CRYPTOGRAPHY.md) approve.
+Postgres's default is not one of them. On your own server, set:
+
+- Postgres 17: `ssl_ecdh_curve = 'secp384r1'`
+- Postgres 18: `ssl_groups = 'secp384r1'`
+
+A server set to MD5 sign-in is refused, which is no defence against a hostile
+one. Set `password_encryption` to `scram-sha-256`, and the role's password again.
+
+Every certificate, from the server's own up to the root, must have an RSA key of
+3072 bits or more, or a P-384 key. RSA-2048 and P-256 are refused, and the error
+names the certificate. Some hosted databases use those by default, so check
+yours first. On Amazon RDS, choose `rds-ca-rsa4096-g1` or `rds-ca-ecc384-g1` in
+place of the default authority.
+
+Postgres 18 was run by hand. Neon, RDS and Supabase's direct address have not been
+tried. One that offers neither P-384 nor a hybrid is refused.
+
+The app waits about 10 seconds for each SQL statement, with the wait for a
+connection. Postgres may go on with a statement for up to 8 seconds after it was
+sent, so one that the app gave up on can still be saved, and the error says so.
+One thing a person does can take several statements. A NUL character in text is refused.
+
+What this doesn't change: models stay in `MUTINYBIM_WEB_DATA` or your bucket, so
+run one copy of the app per data folder. [Hosted uploads](#optional-hosted-uploads)
+still need Supabase. Supabase Auth works alongside it, without
+`MUTINYBIM_WEB_SUPABASE_SECRET_KEY`. Nothing copies an existing `accounts.sqlite`
+into it yet, and a Supabase database whose migrations were applied by hand is
+refused, so keep using its secret key.
+
+**Your own store.** A host that passes its own `records` can check them with
+`runWebStoreConformance(open)` from `src/db-conformance.ts`, on a disposable
+database. A check is skipped when your store leaves out the optional operations
+it is about. CI runs them on SQLite and Postgres 17. To run them yourself, use
+`npx jest apps/mutinybim-web/__tests__/db-` with `MUTINYBIM_TEST_POSTGRES_URL` set
+to a disposable loopback server without TLS. For Supabase, which CI leaves out, set
+`MUTINYBIM_TEST_TEAM_SUPABASE_URL` and `MUTINYBIM_TEST_TEAM_SUPABASE_KEY` to a
+disposable project with the migrations.
+
 ### Supabase Auth & Google sign-in
 
 Set `MUTINYBIM_WEB_SUPABASE_URL` and `MUTINYBIM_WEB_SUPABASE_PUBLISHABLE_KEY` to delegate email/password sign-up, password-reset emails, and **Continue with Google** (OAuth 2.0 PKCE) to a Supabase project:
 
 1. If Postgres stores the app's accounts, apply each unapplied SQL file in `apps/mutinybim-web/db/migrations/` in filename order before updating the app.
    The handover migration adds the shared quota check, creation reservations and ownership offers. The next migration, `20261126000000_team_model_access.sql`, adds team grants and the queries used to open and list models.
-   The sign-in code uses the account lookup and creation functions in `20261126040000_supabase_user_identity.sql`. The Files page reads and writes through `20261130000000_model_files.sql`. SQLite handles the update automatically.
+   The sign-in code uses the account lookup and creation functions in `20261126040000_supabase_user_identity.sql`. The Files page reads and writes through `20261130000000_model_files.sql`. `npm run web:reset-password` needs `20270101100000_password_reset_create.sql`; the app itself doesn't, because Supabase Auth sends its own reset emails. SQLite handles the update automatically.
 2. In Supabase Auth → URL Configuration, add `<MUTINYBIM_WEB_ORIGIN>/auth/supabase/callback` to **Redirect URLs**.
 3. Keep **Confirm email** on (Supabase Auth → Sign In / Providers → Email). With it off, Supabase treats every address as confirmed at sign-up.
 4. In Supabase Auth → Providers → Google, enable Google and add your Google OAuth Client ID and Client Secret (with Google's authorized redirect URI set to `https://<project-ref>.supabase.co/auth/v1/callback`).
@@ -1891,7 +1964,7 @@ An embedded host can also supply `records: (config) => WebStore` independently
 of its login provider. Prepare an asynchronous backend before `createApp`, then
 return it from this synchronous factory. The app passes that exact store to
 the storage factory and closes it after storage cleanup, including failed
-cleanup. Omitting `records` retains the existing configured Supabase or local
+cleanup. Omitting `records` retains the configured Postgres, Supabase or local
 SQLite choice. The host must enforce the records backend’s identity and access
 contract; this option does not provide shared model authority by itself.
 
@@ -1994,10 +2067,12 @@ four uploads can be in flight per process. Busy clients receive 429.
 | `src/server.ts` | Starts the app. |
 | `src/app.ts` | Routes, forms, sessions, sharing, the editor routes and the model server socket. |
 | `src/offer-files.ts` | Operator command that stores the files of the people offered by name (`npm run web:offer-files`). |
-| `src/admin.ts` | Operator commands (`npm run web:reset-password`, `npm run web:confirm-email`). |
+| `src/admin.ts` | Operator commands (`npm run web:reset-password`, `npm run web:confirm-email`, `npm run web:migrate`). |
 | `src/mailer.ts` | The `Mailer` interface, the fixed plain-text email templates and the SMTP transport (Nodemailer). |
 | `src/config.ts` | The settings above. |
 | `src/db.ts` | Accounts, sessions, models, shares, reset links, agent keys and assistant sign-ins (SQLite). |
+| `src/db-supabase.ts`, `src/db-postgres.ts` | The same records in Postgres, through Supabase's API or a direct connection. Both use `db/migrations/`. |
+| `src/db-conformance.ts` | The checks every records store must pass. |
 | `src/assistant-auth.ts` | The assistants' sign-in: metadata, registration, PKCE codes, tokens. |
 | `src/assistant-tools.ts` | `/mcp` and `/packs/<family>/mcp`: the bim-mcp tool server hosted per person, with rights and approvals. |
 | `src/assistant-approvals.ts` | Asking the person before a change lands (kept in the database). |

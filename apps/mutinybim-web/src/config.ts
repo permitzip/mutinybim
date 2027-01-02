@@ -8,6 +8,7 @@
  *   MUTINYBIM_WEB_HOST            listen address (default 127.0.0.1; 0.0.0.0 in a container)
  *   MUTINYBIM_WEB_ORIGIN          public address, e.g. https://app.mutinybim.com (default http://127.0.0.1:<port>)
  *   MUTINYBIM_WEB_DATA            folder for the account database and model files (default ./mutinybim-web-data)
+ *   MUTINYBIM_WEB_DATABASE_URL    a Postgres database for the app's records instead of SQLite: postgres://user:password@host:5432/database
  *   MUTINYBIM_WEB_MODEL_LIMIT     models one account may own (default 25)
  *   MUTINYBIM_WEB_SIGNUP          "open" (default) or "closed" (existing accounts and providers only)
  *   MUTINYBIM_WEB_PROVIDERS       JSON array of sign-in providers (see OAuthProviderConfig)
@@ -66,6 +67,17 @@ export interface SupabaseConfig {
   readonly secretKey?: string;
   /** Show "Continue with Google" via Supabase Auth (default true). */
   readonly google: boolean;
+}
+
+/** A direct Postgres connection. `password` is a secret: never log this object. */
+export interface DatabaseConfig {
+  readonly host: string;
+  readonly port: number;
+  readonly database: string;
+  readonly user: string;
+  readonly password: string;
+  /** Off only for a database on this computer. On means TLS 1.3 with the certificate and its name checked. */
+  readonly tls: boolean;
 }
 
 export interface OAuthProviderConfig {
@@ -131,6 +143,8 @@ export interface WebConfig {
   readonly scripts?: ScriptsConfig;
   /** Optional Supabase Auth (+ optional Postgres metadata store). Absent: built-in email/password + SQLite. */
   readonly supabase?: SupabaseConfig | null;
+  /** The Postgres database that holds the app's records. Without it they are in SQLite, or in Supabase when that has a secret key. */
+  readonly database?: DatabaseConfig | null;
   /** Trust reverse-proxy client IP headers (Fly-Client-IP / X-Forwarded-For) for sign-in rate limiting. */
   readonly trustProxy?: boolean;
   /** Outgoing mail (MUTINYBIM_WEB_MAIL). Absent or null: the app sends no email. */
@@ -327,6 +341,36 @@ export function parseSupabase(env: NodeJS.ProcessEnv): SupabaseConfig | null {
   };
 }
 
+const SSL_MODES = new Set(["disable", "allow", "prefer", "require", "verify-ca", "verify-full"]);
+
+/** Reads MUTINYBIM_WEB_DATABASE_URL. Error messages name the setting, never its value: the URL carries a password. */
+export function parseDatabase(env: NodeJS.ProcessEnv): DatabaseConfig | null {
+  const url = text(env.MUTINYBIM_WEB_DATABASE_URL);
+  if (!url) return null;
+  const refuse = (why: string) => new Error(`[mutinybim-web] MUTINYBIM_WEB_DATABASE_URL ${why}`);
+  if (text(env.MUTINYBIM_WEB_SUPABASE_SECRET_KEY)) throw refuse("and MUTINYBIM_WEB_SUPABASE_SECRET_KEY each choose where records are kept. Set only one.");
+  const shape = refuse("must look like postgres://user:password@host:5432/database");
+  let parsed: URL, user: string, password: string, database: string;
+  try {
+    parsed = new URL(url);
+    [user, password, database] = [decodeURIComponent(parsed.username), decodeURIComponent(parsed.password), decodeURIComponent(parsed.pathname.slice(1))];
+  } catch { throw shape; }
+  const name = parsed.hostname.toLowerCase();
+  if (!/^postgres(?:ql)?:$/.test(parsed.protocol) || !/^(?:[a-z0-9._-]+|\[[0-9a-f:.]+\])$/.test(name) || !user || !database || database.includes("/") || parsed.hash) throw shape;
+  for (const key of parsed.searchParams.keys()) {
+    // Hosts add channel_binding to their addresses. The key isn't repeated: after an unescaped "?" it is part of the password.
+    if (key !== "sslmode" && key !== "channel_binding") throw refuse("has a setting this app doesn't read. Only sslmode is used. Write a ? in a password as %3F.");
+  }
+  const mode = parsed.searchParams.get("sslmode") ?? "prefer";
+  if (!SSL_MODES.has(mode)) throw refuse("has an unknown sslmode");
+  const local = LOOPBACK.has(name);
+  if (!local && mode === "disable") throw refuse("turns encryption off. Only a database on this computer may do that.");
+  return {
+    host: name.replace(/^\[|\]$/g, ""), port: Number(parsed.port || 5432), database, user, password,
+    tls: !local || mode === "require" || mode.startsWith("verify-"),
+  };
+}
+
 const SENDER = /^(?:[^<>\r\n]*<[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+>|[^\s@<>]+@[^\s@<>]+\.[^\s@<>]+)$/;
 
 /** Reads MUTINYBIM_WEB_MAIL*. Error messages name the setting, never its value: the URL carries a password. */
@@ -417,6 +461,7 @@ export function readConfig(env: NodeJS.ProcessEnv = process.env): WebConfig {
     secure: origin.startsWith("https://"),
     scripts,
     supabase: parseSupabase(env),
+    database: parseDatabase(env),
     trustProxy: parseTrustProxy(env),
     mail: parseMail(env),
     render: parseRender(env),
