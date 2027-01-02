@@ -19,10 +19,12 @@ function field(object, kind, units, initial, inlet, outlet, wall) {
 
 // A constant OpenFOAM field may be written as one uniform value. Otherwise
 // require the declared count and every vector, without skipping stray data.
+const numberToken = /^[+-]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][+-]?\d+)?$/;
 function parseVector(text) {
   const parts = text.trim().split(/\s+/);
+  if (parts.length !== 3 || !parts.every(part => numberToken.test(part))) throw Error("Invalid velocity vector.");
   const values = parts.map(Number);
-  if (parts.length !== 3 || !values.every(Number.isFinite)) throw Error("Invalid velocity vector.");
+  if (!values.every(Number.isFinite)) throw Error("Invalid velocity vector.");
   return values;
 }
 

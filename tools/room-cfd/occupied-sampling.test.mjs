@@ -47,6 +47,20 @@ test("refuse incomplete or nonphysical checkpoint fields even outside the select
   assert.throws(() => velocityCells("internalField uniform (0 NaN 0);",2));
 });
 
+test("read decimal and scientific velocity tokens and reject other number syntaxes", () => {
+  assert.deepEqual(velocityCells("internalField uniform (-2.5 0 .5);", 1), [[-2.5, 0, 0.5]]);
+  assert.deepEqual(velocityCells("internalField uniform (1. -2.5E-3 +4e+1);", 1), [[1, -0.0025, 40]]);
+  assert.deepEqual(velocityCells("internalField nonuniform List<vector> 2 ((0 0 0) (-1e-2 2.5 +0.5));", 2),
+    [[0, 0, 0], [-0.01, 2.5, 0.5]]);
+  assert.throws(() => velocityCells("internalField uniform (0x10 0 0);", 1), /Invalid velocity vector\./, "hexadecimal literal");
+  for (const token of ["0x10", "0X10", "0b10", "0B10", "0o10", "0O10", "1abc", "1.2.3", "1_0", "1e999", "-1e999", "NaN", "Infinity", "-Infinity", "1e", "1e+", "1e-", ".", "+", "-"]) {
+    assert.throws(() => velocityCells(`internalField uniform (0 ${token} 0);`, 1), /Invalid velocity vector\./, `uniform ${token}`);
+    assert.throws(() => velocityCells(`internalField nonuniform List<vector> 1 ((0 ${token} 0));`, 1), /Invalid velocity vector\./, `nonuniform ${token}`);
+  }
+  const middle = "(0 0 0) (0 0x10 0) (0 0 0)";
+  assert.throws(() => velocityCells(`internalField nonuniform List<vector> 3 (${middle});`, 3), /Invalid velocity vector\./, "invalid middle vector");
+});
+
 test("sample the native checkpoint after retrying a nonuniform thermal trial",
   {skip:process.env.WM_PROJECT_VERSION !== "14"},async t => {
     const occupied = [{id:"warm",localM:[0.01,1,1]}, {id:"cool",localM:[2.99,1,1]}];
