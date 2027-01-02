@@ -309,6 +309,7 @@ import { showcaseFixtureUnitSources } from "./showcase-fixture-unit-sources";
 import { airRing, airRingSheet } from "./showcase-compressed-air";
 import { showcaseNozzleSizeParts, showcaseNozzleSizeSheet } from "./showcase-nozzle-size";
 import { RUN_PARTS_STORM_SYSTEM, showcaseRunPartsPipes, showcaseRunPartsPrint, showcaseRunPartsSheet } from "./showcase-run-parts";
+import { showcaseNozzleElevationParts, showcaseNozzleElevationSheet } from "./showcase-nozzle-elevation";
 import { showcaseSheetScripting } from "./showcase-sheet-scripting";
 import { showcaseStructuralStyles } from "./showcase-structural-styles";
 import { showcaseStructuralReinforcement } from "./showcase-structural-reinforcement";
@@ -9705,6 +9706,9 @@ function buildShowcase(modelId: string): ModelState {
   // P-167 (#447): two overflow nozzles of one type, one stating its own size.
   m = runCmds(m, showcaseNozzleSizeParts());
   m = runCmds(m, showcaseNozzleSizeSheet(m));
+  // P-168 (#448): leaders that end above their nozzles, joined with no height given.
+  m = runCmds(m, showcaseNozzleElevationParts());
+  m = runCmds(m, showcaseNozzleElevationSheet(m));
   // G-441: parts people use while walking: a trampoline, a panelboard, and a button that opens a gate.
   m = runCmds(m, showcasePlayablePartsSheet());
   // G-442: the built-in avatars people wear in a walk: a site worker, a robot and a dragon.

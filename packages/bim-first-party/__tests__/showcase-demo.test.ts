@@ -2260,6 +2260,7 @@ describe("createShowcaseDemoModel", () => {
       "P-164",
       "P-165",
       "P-167",
+      "P-168",
       "P-171",
       "P-501",
       "Q-001",
@@ -3420,6 +3421,9 @@ describe("createShowcaseDemoModel", () => {
       } else if (sh.number === "P-167") {
         // One short wall, two leaders and the table that reads their ports.
         expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("DN-3");
+      } else if (sh.number === "P-168") {
+        // Two leaders in plan and section, and the table that reads their heights.
+        expect(sceneToSvg(scene).replace(/\u00a0/g, " ")).toContain("2 at 45°".toUpperCase());
         expect(sheetProof(model, sh.id).findings).toEqual([]);
       } else if (sh.number === "P-155") {
         // Two short plans and their note: a sparse sheet on purpose.

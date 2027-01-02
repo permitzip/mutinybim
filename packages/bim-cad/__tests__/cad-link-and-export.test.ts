@@ -744,8 +744,8 @@ describe("@permitzip/bim-cad: DWG/DXF export, 3D plane CAD/PDF linking, and alig
       expect(Math.min(wall.start.x, wall.end.x) - wall.thickness / 2).toBeGreaterThan(extents.max.x + searchRadiusMm);
       offCampus.push(wall.id);
     }
-    // Both roof overflow studies stand on separate parapets east of the survey.
-    for (const [id, group] of [["p147-parapet-1", "group-p147"], ["p167-parapet-1", "group-p167-nozzles"]] as const) {
+    // The roof overflow studies stand on separate parapets east of the survey.
+    for (const [id, group] of [["p147-parapet-1", "group-p147"], ["p167-parapet-1", "group-p167-nozzles"], ["p168-parapet-1", "group-p168-leaders"]] as const) {
       const parapet = showcase.elements[id];
       if (parapet?.kind !== "wall" || parapet.groupId !== group) throw new Error(`Missing ${id} parapet`);
       expect(Math.min(parapet.start.x, parapet.end.x) - parapet.thickness / 2).toBeGreaterThan(extents.max.x + searchRadiusMm);
