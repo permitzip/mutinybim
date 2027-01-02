@@ -6,6 +6,7 @@ check and apply (`bim_run_script` → check → `bim_apply_output`).
 
 | Example | What it builds |
 | --- | --- |
+| [`service-bay-swap.ts`](service-bay-swap.ts) | Swaps the pump in a small service bay in one edit, then asks access, replacement, power and structure what changed. The bigger pump won't fit the door, has no room for service and overloads its breaker. Shows what isn't known, and why. [Add an answer](../../../docs/review/service-bay/README.md). |
 | [`stage-rule-settings.ts`](stage-rule-settings.ts) | Sets firm per-stage severity floors (`review: "warning"`, `issue: "error"`) and `requireAvailable: true` with `checks.configureRules`, verifies project attempts to lower a firm floor or clear `requireAvailable` are refused in plain words, adds a project `author` floor, and runs checks across stages. |
 | [`keep-branch-port.ts`](keep-branch-port.ts) | Remove a branch, keep its tee on the main, and route a new branch from the open port. |
 | [`delete-open-ends.ts`](delete-open-ends.ts) | Remove a pipe extension and cap, leave or refuse to open the end it leaves on the main. |

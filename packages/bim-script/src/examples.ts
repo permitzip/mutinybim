@@ -2596,6 +2596,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["dual-rated", "dual rated", "208/230", "208-230", "rated voltages", "voltage", "air handler", "heat pump", "split system", "create_service_link", "electrical.loads", "profile_incompatible", "can't serve it", "120/208 V single-phase"],
   },
   {
+    name: "service-bay-swap",
+    title: "One swap, four trades: change a pump and read each trade's answer again",
+    builds: "A made-up 20 ft by 14 ft service bay: a deck on beams, columns and footings, a pump in a piped loop, a door and a fed panel. It swaps the pump in one edit (equipment.changeType) and reads access (checks.clashReport), replacement (checks.checkOperations), power (electrical.check, nec.motor_circuit) and structure (struct.load_path) before and after. Pump B is too big on purpose. A pump with moved connections is refused, and going back to pump A brings every answer back. What no call answers is listed as not known, with the reason. The chosen pump stays, with three answers written on a locked 3D view.",
+    topics: ["swap equipment", "pump swap", "replace a pump", "change impact", "multidisciplinary", "service bay", "mechanical room", "seal access", "service clearance", "door", "roll out", "breaker too small", "motor circuit", "equipment weight", "footing load", "before and after", "not known", "equipment.changeType", "checks.clashReport", "checks.checkOperations"],
+  },
+  {
     name: "change-equipment-type",
     title: "Change equipment type",
     builds: "A fused disconnect placed as P2, then changed to a 225A main-breaker panelboard. The part stays where it was; the panelboard's parameters and single-line symbol follow the new type.",
