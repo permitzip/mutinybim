@@ -1335,6 +1335,11 @@ test("hosted IFC placement pins Main, link, version and adjustment through appro
     expect(unanswered.message).not.toContain("declined");
     expect(saves).toBe(0);
     expect(reference.adjustment).toEqual(before);
+    // A retry reuses the open request. Resolve it before testing fresh in-box approvals.
+    const waitingId = unanswered.message.match(/\/approvals\/([0-9a-f-]{36})/)?.[1];
+    expect(waitingId).toBeTruthy();
+    expect((await post(`/approvals/${waitingId}`, { decision: "decline" }, owner)).status).toBe(200);
+    expect(saves).toBe(0);
     boxCloses = false;
     asked.length = 0;
     onApprove = () => { reference.adjustment = { ...before, x: 0 }; };
@@ -1476,7 +1481,7 @@ test("hosted IFC link script lists model Files IFCs, previews without mutating, 
   expect(await app.db.share({ modelId: model, userId: viewerId, invitedBy: ownerId, role: "view" })).toBe(true);
 
   const asked: string[] = [];
-  let responseMode: "accept" | "decline" | "cancel" = "accept";
+  let responseMode: "accept" | "cancel" = "accept";
   const client = await connect((await signInAssistant(owner)).access, "/mcp", (message) => {
     asked.push(message);
     return responseMode;
@@ -1547,13 +1552,16 @@ test("hosted IFC link script lists model Files IFCs, previews without mutating, 
     expect(unanswered).toMatchObject({ status: "refused", message: expect.stringContaining("/approvals/") });
     expect(saves).toBe(0);
 
-    // Declined approval links nothing.
-    responseMode = "decline";
-    expect(await call(tool, args)).toMatchObject({ status: "refused", nothing_changed: true });
+    // A retry must keep the same waiting request, even if a new box would be accepted.
+    responseMode = "accept";
+    expect(await call(tool, args)).toMatchObject({ status: "refused", message: unanswered.message, nothing_changed: true });
+    expect(asked).toHaveLength(1);
+    const waitingId = unanswered.message.match(/\/approvals\/([0-9a-f-]{36})/)?.[1];
+    expect(waitingId).toBeTruthy();
+    expect((await post(`/approvals/${waitingId}`, { decision: "decline" }, owner)).status).toBe(200);
     expect(saves).toBe(0);
 
     // Approved apply converts studio.ifc via shared ifcReferences and saves the link.
-    responseMode = "accept";
     const saved = await call(tool, args);
     expect(saved).toMatchObject({
       status: "saved",

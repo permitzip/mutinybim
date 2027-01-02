@@ -22,6 +22,7 @@ test("the entry supply script exposes the native read and compares both pressure
     curve:{id:"fp-supply-ex-fp605",entryId:"s605-main-s1",source:"Synthetic S1",
       status:"evaluated",staticPsi:35,residualPsi:18,residualGpm:50,availablePsi:expect.any(Number),
       entryPsi:expect.any(Number),marginPsi:expect.any(Number),omittedTeeIds:[]},
+    explicit:{status:"PASS",exponent:1.85,testFlowGpm:50,extrapolated:false,marginPsi:expect.any(Number)},
     receipt:{snapshotDigest:expect.stringMatching(/^sha512:/)},
   }}]);
 });

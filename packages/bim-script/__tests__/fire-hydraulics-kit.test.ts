@@ -49,6 +49,10 @@ describe("plumbing.fireHydraulics & plumbing.fireHydraulicsBlock script kit", ()
       parameters: {},
       run(ctx) {
         const res = plumbing.fireHydraulics(ctx, SAMPLE_INPUT);
+        const above = plumbing.fireHydraulics(ctx, {
+          ...SAMPLE_INPUT,
+          water_supply: { static_psi: 80, residual_psi: 79, test_flow_gpm: 150 },
+        });
         const sheet = documents.sheet(ctx, { number: "FP-101", name: "FIRE SPRINKLER HYDRAULICS" });
         const placed = plumbing.fireHydraulicsBlock(ctx, {
           sheet,
@@ -58,6 +62,7 @@ describe("plumbing.fireHydraulics & plumbing.fireHydraulicsBlock script kit", ()
         });
         ctx.report("fire_hydraulics", {
           status: res.status,
+          above: { status: above.status, supply: above.supply },
           demandPsi: res.demandPressurePsi,
           availablePsi: res.availableSupplyPsi,
           marginPsi: res.pressureMarginPsi,
@@ -81,6 +86,10 @@ describe("plumbing.fireHydraulics & plumbing.fireHydraulicsBlock script kit", ()
 
     const rep = (out.report?.[0]?.value ?? {}) as Record<string, unknown>;
     expect(rep.status).toBe("PASS");
+    expect(rep.above).toMatchObject({
+      status: "UNVERIFIED",
+      supply: { exponent: 1.85, extrapolated: true, status: "UNVERIFIED", testFlowGpm: 150, availablePsi: expect.any(Number) },
+    });
     expect(rep.demandPsi).toBeCloseTo(18.015, 2);
     expect(rep.availablePsi).toBeCloseTo(62.389, 2);
     expect(rep.marginPsi).toBeCloseTo(44.374, 2);

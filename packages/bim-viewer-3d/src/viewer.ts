@@ -7168,7 +7168,7 @@ export class ModelViewer3D {
     this.origin.visible = visible;
     this.originAxes.position.set(...position);
     this.originAxes.visible = visible && this.mode === "3d";
-    for (const listener of this.cameraListeners) listener();
+    for (const listener of this.resizeListeners) listener();
   }
 
   /** True when the 3D viewport renders depth-aware origin axis lines (dimmed behind building geometry). */
