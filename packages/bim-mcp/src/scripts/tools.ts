@@ -4561,9 +4561,10 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
           }
           parsedClashes = parsed.data;
         }
-        // An id and an explicit line allow the same grant to reconnect without carrying a selection or checkout across sessions.
-        const explicit = args.model_id && (effectiveBranch || parseBranchModelId(args.model_id)) && !pin && !args.request && !args.selection && sid &&
+        // A reconnect must identify the same checked script without session-local inputs.
+        const checkedId = args.model_id && !pin && !args.request && !args.selection && sid &&
           typeof args.script === "object" && args.script && "id" in args.script && args.script.id === sid && !("replace" in args.script);
+        const explicit = checkedId && args.model_id && (effectiveBranch || parseBranchModelId(args.model_id));
         const runSeed = pinnedOutputHash(resolved.script.seed, pin);
         const conv = helpers.scope(extra, args.project_id).conversationId;
         const stopped = STOPPED.get(conv) ?? new Map<string, Extract<ScriptRunResult, { ok: false }>>();
@@ -4632,8 +4633,10 @@ export function registerBimScriptTools(server: McpServer, rawHelpers: ScriptTool
         // A different checkout cannot match the receipt, even with a copied run id.
         const drawingExport = !pin && !args.request && !args.selection &&
           exportRequests.every(r => (r.target === "pdf" || r.target === "png") && !r.zip && !r.render && (r.scope.kind === "sheet" || r.scope.kind === "sheets" || r.scope.kind === "view"));
+        // A checked script can resume on default Main. Mutations still require an explicit branch.
+        const canResumeRender = explicit || (checkedId && run.branch === undefined && !run.branchRef);
         const resumable = readOnly && args.model_id && exportRequests.length && !analysisRequests.length && !renderRequests.length &&
-          (drawingExport || (explicit && exportRequests.every(r => r.render && !r.zip)));
+          (drawingExport || (canResumeRender && exportRequests.every(r => r.render && !r.zip)));
         if (poll && (!resumable || !helpers.applyResume?.scopeId || !helpers.applyResume.renders)) {
           return json({ status: "refused", message: "This call cannot collect that render. Use the original read-only export arguments.", nothing_changed: true });
         }

@@ -171,7 +171,7 @@ describe("bim_run_script answers pending while it renders", () => {
     return { call, progress, images, check: (args: Body) => call(args, "bim_check_output"), close: () => connected.close() };
   }
 
-  it("joins an in-flight render across sessions of one grant and rechecks access before returning its receipt", async () => {
+  it.each(["explicit", "default"])("joins an in-flight render on %s Main across sessions of one grant and rechecks access before returning its receipt", async (line) => {
     const kept = createLocalHost({ server: models, repoRoot: REPO_ROOT, runner, exportsDir });
     const ledger = createApplyLedger({ answerMs: ANSWER_MS });
     const renders = createApplyLedger({ tool: "bim_run_script", answerMs: ANSWER_MS });
@@ -187,7 +187,7 @@ describe("bim_run_script answers pending while it renders", () => {
       applyResume: { scopeId, ledger, renders },
     });
     const first = await session("grant");
-    const target = { model_id: "render-demo", branch: "main" };
+    const target = { model_id: "render-demo", ...(line === "explicit" ? { branch: "main" } : {}) };
     const checked = await first.check({ ...target, script: { source: RENDER, reads: {} } });
     expect(checked.script_id).toEqual(expect.any(String));
     const args = { ...target, script: { id: checked.script_id } };
