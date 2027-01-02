@@ -231,7 +231,7 @@ const behind = (elements: Elements): Elements => readingKinds(elements, []);
 /** The same elements under the same keys, in an object of its own. */
 function copyOf(elements: Elements): Elements {
   // Not Object.keys() on a preview, which stops when a key that held nothing was filled later.
-  const from = behind(elements), copy: Elements = Object.fromEntries((recordSlots(from) ? Object.keys(from) : elementKeys(from)).map((key): readonly unknown[] => [key, elements[key]]));
+  const from = behind(elements), copy: Elements = Object.fromEntries((recordSlots(from) ? Object.keys(from) : elementKeys(from)).map((key): readonly [string, BimElement] => [key, elements[key] as BimElement]));
   // The kernel indexes a model once. Until then its lists also hold what is stored as nothing.
   recordSlots(copy);
   return copy;
