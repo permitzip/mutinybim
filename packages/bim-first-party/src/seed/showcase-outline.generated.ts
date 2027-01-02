@@ -595,6 +595,7 @@ export const SHOWCASE_OUTLINE_ROWS: {
     ["S-703","DIAPHRAGM AND SHEAR WALL"],
     ["S-704","CONCRETE BEAM STIRRUPS"],
     ["S-705","CONCRETE BEAM TORSION"],
+    ["S-706","SHEAR TAB SIX BOLTS"],
   ],
   pins: [],
 };

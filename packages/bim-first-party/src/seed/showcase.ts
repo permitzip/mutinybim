@@ -645,6 +645,7 @@ import { showcaseSeismicBaseShearSheet } from "./showcase-seismic-base-shear";
 import { showcaseLateralCalcsSheets } from "./showcase-lateral-calcs";
 import { showcaseRcBeamSheet } from "./showcase-rc-beam";
 import { showcaseRcBeamTorsionSheet } from "./showcase-rc-beam-torsion";
+import { showcaseShearTabSheet } from "./showcase-shear-tab";
 import { velocityPlans, velocitySheet } from "./showcase-velocity-playback";
 import { showcaseTracerPlans, showcaseTracerSheet } from "./showcase-tracer";
 import { showcaseMeasuredEnergySheet } from "./showcase-measured-energy";
@@ -10557,6 +10558,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseRcBeamSheet());
   // S-705: a torsion check that leaves out a flange too thin to help, and says so (struct.rc_beam_torsion).
   m = runCmds(m, showcaseRcBeamTorsionSheet());
+  // S-706: a six-bolt shear tab that fails once the full eccentricity is applied (struct.steel_shear_tab).
+  m = runCmds(m, showcaseShearTabSheet());
   // M-330: live annual energy performance and two synthetic utility years against the model's analytical estimate, month by month, as live blocks.
   m = runCmds(m, showcaseMeasuredEnergySheet());
   // G-978: design options against the base they start from, a live block that works each option on the model as it stands.

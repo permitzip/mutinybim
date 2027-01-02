@@ -35,7 +35,7 @@ const THREE_BOLT_LRFD = {
 export const STEEL_SHEAR_TAB_REFERENCES: readonly CalcReferenceCase[] = [
   {
     calc: STEEL_SHEAR_TAB_CALC_ID,
-    version: "1.0.0",
+    version: "1.1.0",
     label: "3-bolt 3/4 in A325-N conventional shear tab, 3/8 in A36 plate, 1/4 in E70XX weld (LRFD)",
     inputs: THREE_BOLT_LRFD,
     expect: {
@@ -67,7 +67,7 @@ export const STEEL_SHEAR_TAB_REFERENCES: readonly CalcReferenceCase[] = [
   },
   {
     calc: STEEL_SHEAR_TAB_CALC_ID,
-    version: "1.0.0",
+    version: "1.1.0",
     label: "4-bolt 7/8 in A325-X thin 1/4 in A36 plate (LRFD, plate shear rupture governs)",
     inputs: {
       basis: "lrfd",
@@ -77,7 +77,7 @@ export const STEEL_SHEAR_TAB_REFERENCES: readonly CalcReferenceCase[] = [
       bolt_fnv_ksi: s(68),
       bolt_spacing_in: 3.0,
       edge_vertical_in: 1.5,
-      edge_horizontal_in: 1.5,
+      edge_horizontal_in: 1.75,
       eccentricity_in: 3.0,
       plate_thickness_in: 0.25,
       plate_length_in: 12.0,
@@ -92,7 +92,7 @@ export const STEEL_SHEAR_TAB_REFERENCES: readonly CalcReferenceCase[] = [
       plate_bearing_available: { value: 81.97, unit: "kip", tol: 0.01 },
       plate_shear_yielding_available: { value: 64.8, unit: "kip", tol: 0.01 },
       plate_shear_rupture_available: { value: 52.2, unit: "kip", tol: 0.01 },
-      plate_block_shear_available: { value: 53.4, unit: "kip", tol: 0.01 },
+      plate_block_shear_available: { value: 56.12, unit: "kip", tol: 0.01 },
       weld_shear_available: { value: 100.22, unit: "kip", tol: 0.01 },
       governing_available: { value: 52.2, unit: "kip", tol: 0.01 },
       governing_limit_state: { value: "plate_shear_rupture" },
@@ -107,7 +107,7 @@ export const STEEL_SHEAR_TAB_REFERENCES: readonly CalcReferenceCase[] = [
         "Plate bearing/tearout (Eq. J3-6a): lc,edge = 1.5 - 0.9375/2 = 1.03125 in -> 17.944 kip; 3 interior bolts capped at bearing 2.4(0.875)(0.25)(58) = 30.45 kip; Rn = 109.294 kip; phi Rn = 81.97 kip",
         "Plate shear yielding (Eq. J4-3): Agv = 12.0 × 0.25 = 3.0 in^2; phi Rn = 1.00 × 0.60 × 36 × 3.0 = 64.80 kip",
         "Plate shear rupture (Eq. J4-4): Anv = [12.0 - 4(1.0)] × 0.25 = 2.0 in^2; Rn = 0.60 × 58 × 2.0 = 69.60 kip; phi Rn = 0.75 × 69.60 = 52.20 kip",
-        "Plate block shear (Eq. J4-5): Agv = 10.5 × 0.25 = 2.625 in^2, Anv = 7.0 × 0.25 = 1.75 in^2, Ant = 1.0 × 0.25 = 0.25 in^2; Rn = min(75.40, 71.20) = 71.20 kip; phi Rn = 53.40 kip",
+        "Plate block shear (Eq. J4-5): Agv = 10.5 × 0.25 = 2.625 in^2, Anv = 7.0 × 0.25 = 1.75 in^2, Ant = 1.25 × 0.25 = 0.3125 in^2; Rn = min(79.03, 74.83) = 74.83 kip; phi Rn = 56.12 kip",
         "Double-sided fillet weld (Eq. J2-4): Rn = 2 × 42 × (0.707 × 0.1875) × 12.0 = 133.623 kip; phi Rn = 100.22 kip",
         "Governing: plate shear rupture at 52.20 kip; utilization = 50 / 52.20 = 0.9579 <= 1.0 (PASS)",
       ],
@@ -115,7 +115,7 @@ export const STEEL_SHEAR_TAB_REFERENCES: readonly CalcReferenceCase[] = [
   },
   {
     calc: STEEL_SHEAR_TAB_CALC_ID,
-    version: "1.0.0",
+    version: "1.1.0",
     label: "3-bolt 3/4 in A325-N conventional shear tab in ASD (Omega factors verified)",
     inputs: {
       ...THREE_BOLT_LRFD,
@@ -148,7 +148,7 @@ export const STEEL_SHEAR_TAB_REFERENCES: readonly CalcReferenceCase[] = [
   },
   {
     calc: STEEL_SHEAR_TAB_CALC_ID,
-    version: "1.0.0",
+    version: "1.1.0",
     edge: true,
     label: "3-bolt shear tab with optional weld and beam web omitted (explicit Not checked)",
     inputs: {

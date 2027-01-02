@@ -754,6 +754,7 @@ export interface SteelShearTabCheckSpec {
   readonly beam_fy_ksi?: SteelShearTabSourcedValue;
   readonly beam_fu_ksi?: SteelShearTabSourcedValue;
   readonly beam_edge_vertical_in?: number;
+  readonly beam_edge_horizontal_in?: number;
 }
 
 export interface SteelShearTabCheckResult {
@@ -771,6 +772,8 @@ export interface SteelShearTabCheckResult {
   readonly plateDuctilityLimitIn: number;
   readonly plateDuctilityOk: boolean;
   readonly conventionalEccentricityOk: boolean | null;
+  readonly designEccentricityIn: number | null;
+  readonly horizontalEdgeOk: boolean;
   readonly checks: readonly SteelShearTabLimitCheck[];
   readonly weldShear: SteelShearTabWeldResult | null;
   readonly beamWebBearing: SteelShearTabBeamWebResult | null;
@@ -809,6 +812,7 @@ const STEEL_SHEAR_TAB_CHECK_KEYS = knownOptionKeys<SteelShearTabCheckSpec>({
   beam_fy_ksi: true,
   beam_fu_ksi: true,
   beam_edge_vertical_in: true,
+  beam_edge_horizontal_in: true,
 });
 
 const STEEL_SHEAR_TAB_BLOCK_KEYS = knownOptionKeys<SteelShearTabBlockSpec>({
@@ -833,6 +837,7 @@ const STEEL_SHEAR_TAB_BLOCK_KEYS = knownOptionKeys<SteelShearTabBlockSpec>({
   beam_fy_ksi: true,
   beam_fu_ksi: true,
   beam_edge_vertical_in: true,
+  beam_edge_horizontal_in: true,
   mark: true,
 });
 
@@ -861,6 +866,8 @@ function steelShearTabCheck(ctx: ScriptContext, spec: SteelShearTabCheckSpec): S
     plateDuctilityLimitIn: detail.plateDuctilityLimitIn,
     plateDuctilityOk: detail.plateDuctilityOk,
     conventionalEccentricityOk: detail.conventionalEccentricityOk,
+    designEccentricityIn: detail.designEccentricityIn,
+    horizontalEdgeOk: detail.horizontalEdgeOk,
     checks: detail.checks,
     weldShear: detail.weldShear,
     beamWebBearing: detail.beamWebBearing,

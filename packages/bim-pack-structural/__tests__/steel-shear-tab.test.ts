@@ -16,6 +16,8 @@ import {
   STEEL_SHEAR_TAB_REFERENCES,
   STEEL_SHEAR_TAB_SCOPE_NOTE,
   defaultStandardHoleDiameterIn,
+  steelShearTab,
+  steelShearTabInputSchema,
   minEdgeDistanceIn,
   steelShearTabSheetOptions,
   steelShearTabSheetSpec,
@@ -87,6 +89,7 @@ describe("struct.steel_shear_tab (AISC 360-22 Chapter J)", () => {
       shear_kip: 50,
       bolt_count: 4,
       bolt_diameter_in: 0.875,
+      edge_horizontal_in: 1.75,
       bolt_fnv_ksi: s(68),
       plate_thickness_in: 0.25,
       plate_length_in: 12.0,
@@ -97,7 +100,7 @@ describe("struct.steel_shear_tab (AISC 360-22 Chapter J)", () => {
     expect(val(r, "plate_bearing_available")).toBeCloseTo(81.97, 2);
     expect(val(r, "plate_shear_yielding_available")).toBe(64.8);
     expect(val(r, "plate_shear_rupture_available")).toBe(52.2);
-    expect(val(r, "plate_block_shear_available")).toBe(53.4);
+    expect(val(r, "plate_block_shear_available")).toBe(56.12);
     expect(val(r, "weld_shear_available")).toBeCloseTo(100.22, 2);
     expect(val(r, "governing_limit_state")).toBe("plate_shear_rupture");
     expect(val(r, "governing_available")).toBe(52.2);
@@ -224,6 +227,40 @@ describe("struct.steel_shear_tab (AISC 360-22 Chapter J)", () => {
     );
   });
 
+  // AISC Manual 15th Ed. Table 10-9, standard holes (not checked against the 16th).
+  const SIX_BOLT = { ...BASE_LRFD, bolt_count: 6, edge_vertical_in: 1.25, plate_length_in: 17.5, plate_thickness_in: 0.3125 };
+  const detail = (input: object) => steelShearTab(steelShearTabInputSchema.parse(input));
+
+  it("takes e = a from six bolts up, and e = a/2 below", () => {
+    // C(e = 3) x 0.75 x 54 x 0.4418 = 89.2 kip; C(e = 1.5) would give more than plate block shear, 96.7.
+    const six = detail({ ...SIX_BOLT, shear_kip: 92 });
+    expect(six.designEccentricityIn).toBe(3);
+    expect(six.boltShear.availableKip).toBeCloseTo(89.2, 0);
+    expect(six.governingLimitState).toBe("bolt_shear");
+    expect(six.status).toBe("FAIL");
+    expect(detail({ ...SIX_BOLT, bolt_count: 5, plate_length_in: 14.5, shear_kip: 1 }).designEccentricityIn).toBe(1.5);
+    // Bearing stays concentric: six bolts' own strengths, with no bolt group coefficient.
+    const { edgeBoltNominalKip, interiorBoltNominalKip, nominalKip } = six.plateBearing;
+    expect(nominalKip).toBeCloseTo(edgeBoltNominalKip + 5 * interiorBoltNominalKip, 6);
+  });
+
+  it("lets either the plate or the beam web meet the maximum thickness", () => {
+    const thick = { ...SIX_BOLT, shear_kip: 1, plate_thickness_in: 0.375 };
+    const web = (tw: number) => ({ ...thick, beam_web_thickness_in: tw, beam_fu_ksi: s(65), beam_edge_horizontal_in: 1.5 });
+    expect(detail(thick)).toMatchObject({ plateDuctilityLimitIn: 0.3125, plateDuctilityOk: false, status: "OUTSIDE LIMITS" });
+    expect(detail(web(0.3))).toMatchObject({ plateDuctilityOk: true, status: "PASS" });
+    expect(detail(web(0.4))).toMatchObject({ plateDuctilityOk: false, status: "OUTSIDE LIMITS" });
+  });
+
+  it("requires 2 db of horizontal edge distance on the plate and the beam web", () => {
+    const WITH_WEB = { ...BASE_LRFD, shear_kip: 1, beam_web_thickness_in: 0.375, beam_fu_ksi: s(65) };
+    expect(detail({ ...BASE_LRFD, shear_kip: 1, edge_horizontal_in: 1.25 })).toMatchObject({ horizontalEdgeOk: false, status: "OUTSIDE LIMITS" });
+    expect(detail({ ...WITH_WEB, beam_edge_horizontal_in: 1.25 })).toMatchObject({ horizontalEdgeOk: false, status: "OUTSIDE LIMITS" });
+    expect(detail({ ...WITH_WEB, beam_edge_horizontal_in: 1.5 })).toMatchObject({ horizontalEdgeOk: true, status: "PASS" });
+    const omitted = run({ ...BASE_LRFD, shear_kip: 1 }).issues.map((i) => i.message);
+    expect(omitted.some((m) => m.includes("beam_edge_horizontal_in"))).toBe(true);
+  });
+
   it("flags FAIL with an error issue when required shear exceeds capacity", () => {
     const r = run({ ...BASE_LRFD, shear_kip: 60 });
     expect(val(r, "status")).toBe("FAIL");
@@ -292,7 +329,7 @@ describe("struct.steel_shear_tab (AISC 360-22 Chapter J)", () => {
 });
 
 describe("its reference cases", () => {
-  it("carries 4 hand-worked reference cases pinned to calc version 1.0.0", () => {
+  it("carries 4 hand-worked reference cases pinned to calc version 1.1.0", () => {
     expect(STEEL_SHEAR_TAB_CALC.references).toEqual(STEEL_SHEAR_TAB_REFERENCES);
     expect(STEEL_SHEAR_TAB_REFERENCES).toHaveLength(4);
     for (const c of STEEL_SHEAR_TAB_REFERENCES) {

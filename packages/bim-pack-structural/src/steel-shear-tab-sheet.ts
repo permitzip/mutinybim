@@ -51,6 +51,7 @@ export const STEEL_SHEAR_TAB_PLAIN_KEYS = [
   "weld_size_in",
   "beam_web_thickness_in",
   "beam_edge_vertical_in",
+  "beam_edge_horizontal_in",
 ] as const;
 
 const KNOWN = new Set<string>([
@@ -154,9 +155,9 @@ export function steelShearTabSheetSpec(request: CalcSheetBuildRequest): CalcShee
     typed("hole_diameter", "Hole diameter dh", "in", r.holeDiameterIn, r.holeDiameterDefaulted ? "Table J3.3 default standard hole" : "Typed on the block", 4),
     typed("bolt_spacing", "Vertical bolt spacing s", "in", i.bolt_spacing_in, "Typed on the block", 3),
     typed("edge_vertical", "Vertical edge distance lev", "in", i.edge_vertical_in, "Typed on the block", 3),
-    typed("edge_horizontal", "Horizontal edge distance leh", "in", i.edge_horizontal_in, "Typed on the block", 3),
+    typed("edge_horizontal", "Horizontal edge distance leh", "in", i.edge_horizontal_in, `Conventional minimum 2 db = ${fmt(r.minHorizontalEdgeIn, 3)} in`, 3),
     ...(i.eccentricity_in !== undefined ? [typed("eccentricity", "Weld-to-bolt eccentricity a", "in", i.eccentricity_in, r.conventionalEccentricityOk ? "Conventional limit a <= 3.5 in OK" : "Exceeds 3.5 in conventional limit", 3)] : []),
-    typed("plate_thickness", "Plate thickness tp", "in", i.plate_thickness_in, r.plateDuctilityOk ? `Ductility limit db/2 + 1/16 = ${fmt(r.plateDuctilityLimitIn, 4)} in OK` : `EXCEEDS ductility limit ${fmt(r.plateDuctilityLimitIn, 4)} in`, 4),
+    typed("plate_thickness", "Plate thickness tp", "in", i.plate_thickness_in, `Conventional maximum ${fmt(r.plateDuctilityLimitIn, 4)} in (plate or beam web)`, 4),
     typed("plate_length", "Plate length Lp", "in", i.plate_length_in, `Minimum (n-1)s + 2lev = ${fmt((r.boltCount - 1) * i.bolt_spacing_in + 2 * i.edge_vertical_in, 3)} in`, 3),
     given("plate_fy", "Plate yield stress Fy", "ksi", i.plate_fy_ksi),
     given("plate_fu", "Plate tensile strength Fu", "ksi", i.plate_fu_ksi),
@@ -200,8 +201,9 @@ export function steelShearTabSheetSpec(request: CalcSheetBuildRequest): CalcShee
   ];
 
   const noteRows: (readonly string[])[] = [
-    ["IC bolt group C at e = a/2", r.boltCoefficient === null ? "Concentric upper bound" : fmt(r.boltCoefficient, 5), r.status],
-    ["Plate ductility (tp <= db/2 + 1/16)", `${fmt(i.plate_thickness_in, 4)} in vs ${fmt(r.plateDuctilityLimitIn, 4)} in`, r.plateDuctilityOk ? "OK" : "EXCEEDS LIMIT"],
+    [r.designEccentricityIn === null ? "IC bolt group C" : `IC bolt group C at e = ${fmt(r.designEccentricityIn, 3)} in`, r.boltCoefficient === null ? "Concentric upper bound" : fmt(r.boltCoefficient, 5), r.status],
+    ["Maximum thickness (plate or web)", `tp ${fmt(i.plate_thickness_in, 4)}${i.beam_web_thickness_in === undefined ? "" : `, tw ${fmt(i.beam_web_thickness_in, 4)}`} in vs ${fmt(r.plateDuctilityLimitIn, 4)} in`, r.plateDuctilityOk ? "OK" : "EXCEEDS LIMIT"],
+    ["Horizontal edge distance (leh >= 2 db)", `plate ${fmt(i.edge_horizontal_in, 3)}, web ${i.beam_edge_horizontal_in === undefined ? "not given" : fmt(i.beam_edge_horizontal_in, 3)} vs ${fmt(r.minHorizontalEdgeIn, 3)} in`, r.horizontalEdgeOk ? (i.beam_edge_horizontal_in === undefined ? "PLATE OK" : "OK") : "TOO SHORT"],
     ["Conventional eccentricity (a <= 3.5 in)", i.eccentricity_in !== undefined ? `${fmt(i.eccentricity_in, 3)} in vs 3.500 in` : "not given", r.conventionalEccentricityOk === null ? "NOT CHECKED" : r.conventionalEccentricityOk ? "OK" : "EXTENDED REQ'D"],
     ["Conventional bolt count (2 <= n <= 12)", `${r.boltCount} bolts`, r.conventionalBoltCountOk ? "OK" : "EXTENDED REQ'D"],
     ...(r.weldShear

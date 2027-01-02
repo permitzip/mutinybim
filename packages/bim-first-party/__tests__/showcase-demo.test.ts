@@ -2378,6 +2378,7 @@ describe("createShowcaseDemoModel", () => {
       "S-703",
       "S-704",
       "S-705",
+      "S-706",
       sweepPrecisionSheet,
       "A-1195",
       "A-1196",
@@ -3914,6 +3915,12 @@ describe("createShowcaseDemoModel", () => {
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
         for (const text of ["CONCRETE BEAM TORSION (SYNTHETIC CASE)", "LEFT OUT"]) expect(printed.toUpperCase()).toContain(text);
         expect(scene.textBlocks?.some((block) => block.itemId === "note-s705-torsion-flange")).toBe(true);
+      } else if (sh.number === "S-706") {
+        // A live six-bolt shear tab block that fails on bolt shear (showcase-shear-tab.test.ts).
+        expect(scene.primitives.length).toBeGreaterThan(100);
+        const printed = sceneToSvg(scene).replace(/\u00a0/g, " ");
+        expect(printed.toUpperCase()).toContain("SHEAR TAB CHECK (SYNTHETIC CASE)");
+        expect(scene.textBlocks?.some((block) => block.itemId === "note-s706-shear-tab")).toBe(true);
       } else if (sh.number === "C-142") {
         const printed = sceneToSvg(scene).replace(/\u00a0/g, " ").replace(/<[^>]+>/g, " ").replace(/\s+/g, " ");
         for (const label of ["PLANTS AT A SET SPACING", "LEFT EMPTY WHERE THE BEND", "1.33 cu yd"]) {
