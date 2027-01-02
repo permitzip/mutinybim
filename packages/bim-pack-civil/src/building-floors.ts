@@ -1,6 +1,5 @@
 import {
   areaConvexPieces,
-  asElementId,
   boundingElementRow,
   clipConvexHalfPlane,
   convexIntersectionArea,
@@ -1214,17 +1213,19 @@ export const buildingSlabs = oncePerRevision("civil.sortedSlabs", ({ elements })
 });
 
 /**
- * A copy of the elements to look for roofs in. The kernel keeps the faces it found for a record, whatever add-ons were active then, and
- * uses those it found last again while the slabs and roofs are the same. So each copy has a deleted slab of its own. Then an earlier
- * read of the model never decides what is found here, and this never decides what the next one finds.
+ * The same elements as a record of its own, to look for roofs in. The kernel keeps the faces it found for a record, whatever add-ons were
+ * active then, and uses those it found last again while the slabs and roofs are the same. Asking it about an empty model makes it drop the
+ * last ones. So an earlier read of the model never decides what is found here, and this never decides what the next one finds.
  */
 function setApart(elements: Elements): Elements {
-  // A view that notes what is read has to see what is read here too, so look through a view of it.
-  if (behind(elements) !== elements) return notingReads(elements).elements;
-  let id = "civil.set_apart";
-  while (elements[id]) id += "_";
-  // A draft costs nothing, but one of a preview would change how the next edit is stored.
-  return Object.assign(recordSlots(elements) ? draftElements(elements) : plainElements(elements), { [id]: { id: asElementId(id), version: 1, authoredRev: {}, kind: "slab", levelId: "", outline: [], thickness: 0, deleted: true } });
+  // No shape is over a point like this, so none is measured here.
+  const nowhere = { x: NaN, y: NaN }, dropLast = (): unknown => structureAboveAt({ elements: {} }, nowhere, 0);
+  // A view that notes what is read has to see what is read here too. A draft costs nothing, but one of a preview would change how the next edit is stored.
+  const own = behind(elements) !== elements ? notingReads(elements).elements : recordSlots(elements) ? draftElements(elements) : plainElements(elements);
+  dropLast();
+  structureAboveAt({ elements: own }, nowhere, 0);
+  dropLast();
+  return own;
 }
 
 function sortSlabs(elements: Elements, slabs: readonly Floor[], shapeless: readonly Slab[]): BuildingSlabs {

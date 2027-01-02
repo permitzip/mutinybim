@@ -4,7 +4,7 @@
  * A slab whose stored outline lost a corner is never sound. The site calculation gives what it gave before and names
  * the slab, so nothing passes. No truck path passes either, and it keeps the conflicts it had. The model is synthetic.
  */
-import { DEFAULT_SETTINGS, MEASURE_RULE_POINT, SURFACE_FACE_POINT, asElementId, commandSchema, draftElements, executeCommand, fieldProviderRegistry, notingReads, slabClassMeasureRule, surfaceFaceKinds, withUpgradePolicy, type Command, type ElementId, type ModelState, type Primitive, type Revision, type Slab, type Vec2, type ViewElement } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, MEASURE_RULE_POINT, SURFACE_FACE_POINT, asElementId, commandSchema, draftElements, elementsOfKind, executeCommand, fieldProviderRegistry, notingReads, slabClassMeasureRule, structureAboveAt, surfaceFaceKinds, withUpgradePolicy, type Command, type ElementId, type ModelState, type Primitive, type Revision, type Slab, type Vec2, type ViewElement } from "@permitzip/bim-kernel";
 import { openSchedule } from "@permitzip/bim-kernel/schedules";
 import { PackSet, contribute, definePack, runPackCalc, runPackLint, withPackSet } from "@permitzip/bim-pack";
 import { CIVIL_PACK, CIVIL_SITE_GRAPHICS_ROW, CIVIL_SITE_STATISTICS_TEMPLATE, CREATE_FEATURE_LINE, SITE_LAYOUT_CLASS, SITE_LAYOUT_PARAM, evaluateCivilSiteStatisticsForm, evaluateSiteStatistics, solveVehicleSweptPath, DESIGN_VEHICLES } from "../src";
@@ -2432,18 +2432,29 @@ const underRoof = (...above: Command[]): ModelState => {
 };
 const floorArea = (model: ModelState, set = SET) => withPackSet(set, () => { const s = evaluateSiteStatistics(model); return [s.totalGfaSqFt, s.passFar]; });
 
-it.each(["roof", "civil.set_apart"])("counts a deck under a slab with the id %s", (id) => {
-  expect(floorArea(underRoof(slab(id, [0, 0], [10_000, 5_000], { levelId: "L2", offsetMm: 3_500 })))).toEqual([1_076.4, false]);
+/** The civil add-on with another that puts a canopy over the deck, in the shape `footprint` gives. */
+const withCanopy = (footprint: (elements: ModelState["elements"]) => readonly Vec2[] | null) => PackSet.create([CIVIL_PACK, definePack({ id: "fixture", name: "Test", version: "1.0.0", kernel: "^1.8.0" }, [
+  contribute(SURFACE_FACE_POINT, [{ kind: "fixture.canopy", label: "Canopy", role: "roof", footprint: (_, elements) => footprint(elements), faceAt: () => ({ top: 7_500, underside: 7_350 }) }])])]);
+const addCanopy = (model: ModelState): ModelState => ({ ...model, elements: Object.assign({ ...model.elements }, { canopy: { id: "canopy", kind: "fixture.canopy", version: 1, authoredRev: {} } }) });
+
+it("shows an add-on the model as it is when it looks for roofs", () => {
+  const seen: string[][] = [], plan = addCanopy(underRoof());
+  const set = withCanopy((elements) => { seen.push(Object.keys(elements)); return elementsOfKind(elements, "slab").at(-1)?.outline ?? null; });
+  expect(floorArea(plan, set)).toEqual([1_076.4, false]);
+  expect(seen.length).toBeGreaterThan(0);
+  for (const keys of seen) expect(keys).toEqual(Object.keys(plan.elements));
 });
 
-it("finds a roof from an add-on again when another record gives it a new shape", () => {
-  const shapeOfSpace = (elements: ModelState["elements"]) => { const { sp } = elements; return sp?.kind === "space" && "outline" in sp.bounds && sp.bounds.outline.length > 2 ? box([0, 0], [10_000, 5_000]) : null; };
-  const set = PackSet.create([CIVIL_PACK, definePack({ id: "fixture", name: "Test", version: "1.0.0", kernel: "^1.8.0" }, [
-    contribute(SURFACE_FACE_POINT, [{ kind: "fixture.canopy", label: "Canopy", role: "roof", footprint: (_, elements) => shapeOfSpace(elements), faceAt: () => ({ top: 7_500, underside: 7_350 }) }])])]);
-  const plan = underRoof(), repaired = { ...plan, elements: Object.assign({ ...plan.elements }, { canopy: { id: "canopy", kind: "fixture.canopy", version: 1, authoredRev: {} } }) };
-  const damaged = withBounds(repaired, "sp", box([100, 100], [9_500, 4_500]).slice(0, 2));
-  floorArea(damaged, set);
-  expect(floorArea(repaired, set)).toEqual([1_076.4, false]);
+it.each(["as it is", "through a view that notes what is read"])("finds a roof from an add-on again when another record gives it a new shape, %s", (how) => {
+  const set = withCanopy(({ sp }) => (sp?.kind === "space" && "outline" in sp.bounds && sp.bounds.outline.length > 2 ? box([0, 0], [10_000, 5_000]) : null));
+  const repaired = addCanopy(underRoof()), damaged = withBounds(repaired, "sp", box([100, 100], [9_500, 4_500]).slice(0, 2));
+  const read = (model: ModelState) => floorArea(how === "as it is" ? model : { ...model, elements: notingReads(model.elements).elements }, set);
+  const bare = withPackSet(set, () => structureAboveAt(damaged, { x: 5_000, y: 2_500 }, 0));
+  expect(bare).toBeNull();
+  read(damaged);
+  expect(read(repaired)).toEqual([1_076.4, false]);
+  // What was found for the sort isn't used for another read of the same slabs and roofs.
+  expect(withPackSet(set, () => structureAboveAt({ elements: { ...damaged.elements } }, { x: 5_000, y: 2_500 }, 0))).toBeNull();
 });
 
 it("reads a preview again through a view that notes what is read", () => {
