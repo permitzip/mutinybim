@@ -18,7 +18,7 @@ import {
   type Zone,
 } from "@permitzip/bim-kernel";
 import { defineCalc, type CalcOutput, type CalcValue, type RuleContext, type RuleDef } from "@permitzip/bim-pack/runtime";
-import { areaNoise, atRest, buildingSlabs, hasCoordinates, isBuildingSlab, isSiteSlab, isWholeOutline, lowestOf, mayLieWithin, MIN_OVERLAP_MM2, oncePer, oncePerRevision, readOr, sharedAreaMm2, type FloorInDoubt } from "./building-floors";
+import { areaNoise, buildingSlabs, hasCoordinates, isBuildingSlab, isSiteSlab, isWholeOutline, lowestOf, mayLieWithin, MIN_OVERLAP_MM2, oncePer, oncePerRevision, readOr, sharedAreaMm2, whenSettled, type FloorInDoubt } from "./building-floors";
 import { isAnyFloor, leastTotal, MIN_FLOOR_SQFT, type RoomSizes, type Sizes } from "./least-totals";
 import { CIVIL_PACK_ID } from "./ids";
 import { containsOutline } from "./site-containment";
@@ -594,7 +594,7 @@ export function discoverBuildingGeometry(model: Pick<ModelState, "elements">, pa
   /** What the rooms and spaces give without any slab, without some of them, and with others changed. Nothing for sure when one can't be read. */
   const roomsWithout = (left: ReadonlySet<BimElement>, changed: ReadonlyMap<string, Room | Space> = new Map<string, Room | Space>()): RoomSums & { readonly outlines: readonly (readonly Vec2[])[] } => readOr(() => {
     const { roomSums, groundFootprints: drawnRooms } = discoverBuildingGeometry({
-      elements: Object.fromEntries(Object.entries(atRest(model.elements)).flatMap(([id, el]) => (el?.kind === "slab" || left.has(el) ? [] : [[id, changed.get(id) ?? el]]))),
+      elements: Object.fromEntries(Object.entries(model.elements).flatMap(([id, el]) => (el?.kind === "slab" || left.has(el) ? [] : [[id, changed.get(id) ?? el]]))),
     });
     return { ...roomSums, outlines: drawnRooms.map(({ outline }) => outline) };
   }, { gfaSqFt: 0, groundSqFt: 0, outlines: [] });
@@ -1113,6 +1113,10 @@ export function evaluateSiteStatistics(
   model: Pick<ModelState, "elements">,
   options: SiteStatisticsOptions = {},
 ): SiteStatisticsResult {
+  return whenSettled(model, (settled) => statisticsOf(settled, options));
+}
+
+function statisticsOf(model: Pick<ModelState, "elements">, options: SiteStatisticsOptions): SiteStatisticsResult {
   const zones = ([...elementsOfKind(model.elements, "zone")] as Zone[]).filter(zone => !inMassingStudy(model.elements, zone));
   const parts = [...elementsOfKind(model.elements, "part")] as PartInstance[];
 

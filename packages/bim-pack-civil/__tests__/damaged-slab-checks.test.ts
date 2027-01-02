@@ -4,7 +4,7 @@
  * A slab whose stored outline lost a corner is never sound. The site calculation gives what it gave before and names
  * the slab, so nothing passes. No truck path passes either, and it keeps the conflicts it had. The model is synthetic.
  */
-import { DEFAULT_SETTINGS, MEASURE_RULE_POINT, ReadIndex, SURFACE_FACE_POINT, asElementId, commandSchema, draftElements, elementValues, elementsOfKind, executeCommand, fieldProviderRegistry, notingReads, slabClassMeasureRule, structureAboveAt, surfaceFaceKinds, withElementReads, withUpgradePolicy, type BimElement, type Command, type ElementId, type ModelState, type Primitive, type Revision, type Slab, type Vec2, type ViewElement } from "@permitzip/bim-kernel";
+import { DEFAULT_SETTINGS, MEASURE_RULE_POINT, ReadIndex, SURFACE_FACE_POINT, asElementId, commandSchema, draftElements, elementValues, elementsOfKind, executeCommand, fieldProviderRegistry, freezeElements, notingReads, slabClassMeasureRule, structureAboveAt, surfaceFaceKinds, withElementReads, withUpgradePolicy, type BimElement, type Command, type ElementId, type ModelState, type Primitive, type Revision, type Slab, type Vec2, type ViewElement } from "@permitzip/bim-kernel";
 import { openSchedule } from "@permitzip/bim-kernel/schedules";
 import { PackSet, contribute, definePack, runPackCalc, runPackLint, withPackSet } from "@permitzip/bim-pack";
 import { CIVIL_PACK, CIVIL_SITE_GRAPHICS_ROW, CIVIL_SITE_STATISTICS_TEMPLATE, CREATE_FEATURE_LINE, SITE_LAYOUT_CLASS, SITE_LAYOUT_PARAM, evaluateCivilSiteStatisticsForm, evaluateSiteStatistics, solveVehicleSweptPath, DESIGN_VEHICLES } from "../src";
@@ -2543,6 +2543,22 @@ describe("a preview where a key that held nothing is filled", () => {
     write();
     const fresh = { ...plan, elements: Object.fromEntries(elementValues(preview.elements).map((el) => [el.id, el])) };
     expect([floorArea(preview)[0], floorArea(fresh)[0]]).toEqual([total, total]);
+  });
+
+  it.each([["as it is", false], ["damaged", true]])("still sorts the slabs of a revision made from it, with the room %s", (_, isDamaged) => {
+    const plan = smallLot(FLOOR, slab("deck", [0, 0], [10_000, 5_000], { levelId: "L2" }), room("rm", [500, 500], [9_500, 4_500])), { rm } = plan.elements;
+    const stored = isDamaged ? { ...plan, elements: Object.assign({ ...plan.elements }, { rm: { ...rm, outline: [...box([500, 500], [9_500, 4_500]).slice(0, 3), {}] } }) } : plan, { preview, write } = fill(stored, "deck");
+    write();
+    const revision = { ...stored, elements: freezeElements(preview.elements) };
+    expect(floorArea(revision)[0]).toBe(538.2);
+    for (const model of [preview, revision, { ...stored, elements: notingReads(preview.elements).elements }]) expect(outcome(model, false)).toEqual(outcome(stored, false));
+  });
+
+  it.each(["constructor", "toString", "__proto__"])("passes over an empty key with the name %s", (key) => {
+    const plan = build(FLOOR, slab("deck", [0, 0], [10_000, 5_000], { levelId: "L2" }), room("rm", [500, 500], [9_500, 4_500]));
+    const elements = draftElements(Object.fromEntries([[key, undefined], ...Object.entries(plan.elements)]) as ModelState["elements"]);
+    expect(floorArea({ ...plan, elements })[0]).toBe(538.2);
+    expect(floorArea({ ...plan, elements: freezeElements(elements) })[0]).toBe(538.2);
   });
 
   it("shows an add-on the slabs in their order when it looks for roofs", () => {

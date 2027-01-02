@@ -236,20 +236,27 @@ function copyOf(elements: Elements): Elements {
   return copy;
 }
 const areSame = (a: readonly unknown[], b: readonly unknown[]): boolean => a.length === b.length && a.every((part, i) => part === b[i]);
-/**
- * What a preview of an edit holds now, in an object nobody writes to: the same one until the preview changes. Any other model is given
- * back. The kernel keeps what it read from a record, so after a write it could still go by what the preview held before.
- */
-export function atRest(elements: Elements): Elements {
-  if (behind(elements) !== elements || recordSlots(elements)) return elements;
-  const known = activePackSet().memo("civil.previews", () => new WeakMap<Elements, { readonly copy: Elements; readonly keys: readonly string[]; readonly values: readonly BimElement[] }>());
-  const keys = elementKeys(elements), values = elementValues(elements), held = known.get(elements);
-  if (held && areSame(held.keys, keys) && areSame(held.values, values)) return held.copy;
-  // A key that held nothing and was filled later is listed twice, and the record is in the last place.
+/** The records in their order. A key that held nothing and was filled later is listed twice, and its record is in the last place. */
+function settled(elements: Elements, keys: readonly string[]): Elements {
   const last = [...new Set(keys.toReversed())].reverse();
-  const copy: Elements = Object.fromEntries(last.flatMap((key): (readonly [string, BimElement])[] => { const el = elements[key]; return el ? [[key, el]] : []; }));
-  known.set(elements, { copy, keys, values });
-  return copy;
+  // A key that holds nothing can have the name of something every object has.
+  return Object.fromEntries(last.flatMap((key): (readonly [string, BimElement])[] => { const el = Object.hasOwn(elements, key) ? elements[key] : undefined; return el ? [[key, el]] : []; }));
+}
+/**
+ * The elements in an object that nobody writes to. For a preview of an edit that is a copy of what it holds now, the same one until it
+ * changes: the kernel keeps what it read from a record, so after a write it could still go by what the preview held before. A revision
+ * made from a preview can list a key twice too, and then can't be listed. Any other model is given back.
+ */
+function atRest(elements: Elements): Elements {
+  if (behind(elements) !== elements) return elements;
+  const known = activePackSet().memo("civil.atRest", () => new WeakMap<Elements, { readonly model: Elements; readonly keys: readonly string[]; readonly values: readonly BimElement[] }>()), held = known.get(elements);
+  const isFixed = recordSlots(elements) !== null;
+  if (held && isFixed) return held.model;
+  const keys = elementKeys(elements), values = isFixed ? [] : elementValues(elements);
+  if (held && areSame(held.keys, keys) && areSame(held.values, values)) return held.model;
+  const model = isFixed && new Set(keys).size === keys.length ? elements : settled(elements, keys);
+  known.set(elements, { model, keys: isFixed ? [] : keys, values });
+  return model;
 }
 /** What `work` gives for `held`, which has the elements `elements` has. If that is a view that notes what is read, it notes what `work` reads. */
 function readFrom<T>(held: Elements, elements: Elements, work: (elements: Elements) => T): T {
@@ -266,13 +273,20 @@ function readFrom<T>(held: Elements, elements: Elements, work: (elements: Elemen
   }
 }
 
+type Held = Pick<ModelState, "elements">;
+/** What `work` gives for a model whose elements are at rest as `now`. */
+const workAt = <T>(model: Held, now: Elements, work: (model: Held) => T): T =>
+  now === behind(model.elements) ? work(model) : readFrom(now, model.elements, (elements) => work({ elements }));
+/** What `work` gives for a model, from a copy when that can still be written to. */
+export const whenSettled = <T>(model: Held, work: (model: Held) => T): T => workAt(model, atRest(behind(model.elements)), work);
+
 /** What `work` gives for a model, worked out once for each revision and set of add-ons: an add-on can say which slabs are floors. */
-export function oncePerRevision<T>(id: string, work: (model: Pick<ModelState, "elements">) => T): (model: Pick<ModelState, "elements">) => T {
+export function oncePerRevision<T>(id: string, work: (model: Held) => T): (model: Held) => T {
   return (model) => {
     const { elements } = model, from = behind(elements), now = atRest(from), key = elements === from ? now : elements;
     const known = activePackSet().memo(id, () => new WeakMap<Elements, { readonly value: T; readonly now: Elements }>()), held = known.get(key);
     if (held?.now === now) return held.value;
-    const value = now === from ? work(model) : readFrom(now, elements, (seen) => work({ elements: seen }));
+    const value = workAt(model, now, work);
     known.set(key, { value, now });
     return value;
   };
