@@ -10,7 +10,7 @@
  * Fails on round 12's code: there is no boundary index, face walk or
  * `place_space_in_walls`, so the partition's row is read by nobody.
  */
-import { asElementId, withUpgradePolicy, type BimElement } from "../src";
+import { asElementId, enclosuresOnLevel, outlineAreaMm2, withUpgradePolicy, type BimElement } from "../src";
 import { contribute, definePack, PACK_CONTRACT_VERSION, PackSet, withPackSet } from "../src/packs";
 import { executeSpaceDesignCommand } from "../src/spaces/space-commands";
 import { BOUNDING_ELEMENT_POINT, boundingElementRowProblems } from "../src/spaces/boundaries/point";
@@ -40,6 +40,20 @@ describe("a13b outside pack bounding partition", () => {
     if (s?.kind !== "space" || s.bounds.kind !== "bounded") throw new Error("no bounded space");
     expect(spaceAreaM2(r.model.elements, s)).toBeCloseTo(2.85 * 3.8, 6);
     expect(s.bounds.boundary.map((b) => b.elementId)).toContain("pt-1");
+  });
+
+  it("uses the active partition row for enclosures, including after a filtered read", () => {
+    const { elements } = modelWith([...box("w", 0, 0, 6000, 4000), partition()]);
+    const whole = withPackSet(WALLS_ONLY, () => enclosuresOnLevel(elements, L1));
+    expect(whole).toHaveLength(1);
+    withPackSet(WITH_PARTITIONS, () => {
+      expect(enclosuresOnLevel(elements, L1, (id) => id !== "pt-1")).toEqual(whole);
+      const sides = enclosuresOnLevel(elements, L1).filter((r) => r.boundary.some((b) => b.elementId === "pt-1"));
+      for (const id of ["w-w", "w-e"]) {
+        const side = sides.find((r) => r.boundary.some((b) => b.elementId === id));
+        expect(side && outlineAreaMm2(side.outline)).toBe(2850 * 3800);
+      }
+    });
   });
 
   it("its own type parameter switches it off", () => {

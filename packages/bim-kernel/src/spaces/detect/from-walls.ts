@@ -1,8 +1,8 @@
 import type { BimElement, ElementId, Vec2 } from "../../types";
 import { boundarySegmentsOfLevel } from "../boundaries/boundary-index";
-import { faceAround, regionsOf, type WalkSegment } from "../boundaries/face-walk";
+import { faceAround, regionsOf, SAME_POINT_MM, type WalkSegment } from "../boundaries/face-walk";
 import { roomAt } from "../boundaries/room-at";
-import { inElementBody, wallsOverPoint } from "../boundaries/wall-body";
+import { bodiesAt, inElementBody, wallsOverPoint } from "../boundaries/wall-body";
 import { boxOf, containsPoint, outlineAreaMm2, outlineProblem, MM2_PER_M2 } from "../space-geometry";
 import { spaceAt } from "../space-index";
 import type { BoundaryRef } from "../types";
@@ -49,6 +49,43 @@ const NEAR_MM = 10;
 
 function keyOf(p: Vec2): string {
   return `${Math.round(p.x / 10) * 10},${Math.round(p.y / 10) * 10}`;
+}
+
+/** One closed loop in plan, including its interior islands. Coordinates are in model mm. */
+export interface LevelEnclosure {
+  readonly outline: readonly Vec2[];
+  readonly boundary: readonly BoundaryRef[];
+  /** A point just inside the loop, clear of the accepted walls. */
+  readonly inside: Vec2;
+}
+
+/**
+ * Room-sized enclosures on a level, including occupied ones and halls around
+ * cores. Loops can nest, so their areas cannot be added. For proposals to
+ * place, use detectRoomsFromWalls instead. As in previewRoomFromWalls,
+ * filter the joined segments, keeping every element in the join solution.
+ */
+export function enclosuresOnLevel(elements: Elements, levelId: ElementId, accept?: (id: ElementId) => boolean): LevelEnclosure[] {
+  const segments = boundarySegmentsOfLevel(elements, levelId);
+  const out: LevelEnclosure[] = [];
+  for (const { outline, boundary } of regionsOf(accept ? segments.filter((s) => accept(s.elementId)) : segments)) {
+    if (outlineProblem(outline)) continue;
+    // The centroid can be in a smaller loop. Look just left of each
+    // counter-clockwise run instead. The outside ring of wall faces and
+    // loops in wall bodies have wall material on the inside.
+    for (const { start, end, elementId } of boundary) {
+      const dx = end.x - start.x, dy = end.y - start.y;
+      const length = Math.hypot(dx, dy);
+      if (length <= SAME_POINT_MM) continue;
+      const step = SAME_POINT_MM / length;
+      const inside = { x: (start.x + end.x) / 2 - dy * step, y: (start.y + end.y) / 2 + dx * step };
+      if (inElementBody(elements, elementId, inside) || !containsPoint(outline, inside)) continue;
+      if (bodiesAt(elements, levelId, inside).some((id) => !accept || accept(id))) continue;
+      out.push({ outline, boundary, inside });
+      break;
+    }
+  }
+  return out;
 }
 
 /** The rooms the walls on a level close that no space covers yet, west to east then south to north. */

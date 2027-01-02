@@ -11,10 +11,10 @@
  * Fails on round 12's code: there is no detector from walls (only from
  * drawing linework) and no boundary index to read.
  */
-import type { BimElement } from "../src";
+import { enclosuresOnLevel, outlineAreaMm2, previewRoomFromWalls, type BimElement } from "../src";
 import { detectRoomsFromWalls, WALL_ROOM_DETECTOR_ID } from "../src/spaces/detect";
 import { bindModelPacks, PackSet, unbindModelPacks } from "../src/packs";
-import { L1, modelWith, wall } from "./a13b-fixtures";
+import { box, L1, L2, modelWith, wall } from "./a13b-fixtures";
 import { Log } from "./a13a-fixtures";
 
 const ID = "a13b-detect";
@@ -32,11 +32,30 @@ function grid(): Log {
 }
 
 describe("a13b detect from walls", () => {
+  it("finds a hall around a centered core without proposing a room over the core", () => {
+    const m = new Log(modelWith([...box("hall", 0, 0, 10_000, 10_000), ...box("core", 4200, 4200, 5800, 5800)], ID));
+    const { elements } = m.head;
+    const loops = enclosuresOnLevel(elements, L1);
+    expect(loops.map((r) => outlineAreaMm2(r.outline)).sort((a, b) => a - b)).toEqual([1400 ** 2, 9800 ** 2]);
+    for (const { inside, outline, boundary } of loops) {
+      expect(previewRoomFromWalls(elements, L1, inside)).toMatchObject({ ok: true, outline, boundary });
+    }
+    expect(detectRoomsFromWalls(elements, L1).map((r) => outlineAreaMm2(r.outline))).toEqual([1400 ** 2]);
+    expect(enclosuresOnLevel(elements, L2)).toEqual([]);
+    const open = enclosuresOnLevel(elements, L1, (id) => id !== "hall-s");
+    expect(open.map((r) => outlineAreaMm2(r.outline))).toEqual([1400 ** 2]);
+    expect(open[0]?.boundary.map((b) => b.elementId).sort()).toEqual(["core-e", "core-n", "core-s", "core-w"]);
+    m.ok({ type: "place_space_in_walls", spaceId: "s-core", levelId: "L1", seed: { x: 5000, y: 5000 }, name: "Core" });
+    expect(enclosuresOnLevel(m.head.elements, L1)).toEqual(loops);
+    expect(detectRoomsFromWalls(m.head.elements, L1)).toEqual([]);
+  });
+
   it("a 3 × 3 grid proposes its 9 rooms and nothing else", () => {
     const m = grid();
     const found = detectRoomsFromWalls(m.head.elements, L1);
     expect(WALL_ROOM_DETECTOR_ID).toBe("walls-rooms@1");
     expect(found).toHaveLength(9);
+    expect(enclosuresOnLevel(m.head.elements, L1)).toHaveLength(9);
     for (const p of found) {
       expect(p.areaM2).toBeCloseTo(3.8 * 3.8, 6);
       expect(p.confidence).toBe(1);
