@@ -2543,7 +2543,7 @@ Every single edit a script may send with `ctx.edit`, read from the kernel's own 
 - id: string
 - job: string
 - previousId: string | null
-- record: { status: "NOT FOR FABRICATION"; recordVersion: 1; model: string; revisions: { revision: string; date: string; note: string; modelRevision: number }[]; sheets: { sheet: string; number: string; rev: string; date: string; note: string; hash: string; says: string; modelRevision: number; parts?: object }[]; marks: { id: string; m: string; p: number; s: string; ids: string[] }[]; members: { id: string; kind: "beam"|"column"; section: string; grade: string; at: unknown[]; to: unknown[]; turn: number; mark: string; assembly: string; steel: string; version?: number }[]; files: { name: string; sha384: string; rev: string }[]; boltAccess?: { joint: string; result: "PASS"|"FAIL"|"NOT CHECKED"; digest: string }[] }
+- record: { status: "NOT FOR FABRICATION"; recordVersion: 1; model: string; revisions: { revision: string; date: string; note: string; modelRevision: number }[]; sheets: { sheet: string; number: string; rev: string; date: string; note: string; hash: string; says: string; modelRevision: number; parts?: object }[]; marks: { id: string; m: string; p: number; s: string; ids: string[] }[]; members: { id: string; kind: "beam"|"column"; section: string; grade: string; at: unknown[]; to: unknown[]; turn: number; mark: string; assembly: string; steel: string; version?: number }[]; files: { name: string; sha384: string; rev: string }[]; boltAccess?: { joint: string; result: "PASS"|"FAIL"|"NOT CHECKED"; digest: string }[]; purpose?: "preview"|"validated" }
 
 ## struct.save_fabrication_job
 

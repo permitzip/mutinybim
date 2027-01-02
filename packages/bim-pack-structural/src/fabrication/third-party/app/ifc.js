@@ -93,7 +93,7 @@ export function writeIfc(state, built, marks, { name, now, label, welds = [], fa
   const kindOf = new Map(facts.kinds), about = new Map((facts.about || []).map((a) => [a.id, a.sets])), shipsWith = new Map(facts.shipsWith), holesIn = new Map();
   for (const h of facts.holes || []) holesIn.set(h.piece, [...(holesIn.get(h.piece) || []), h]);
   const w = new Step();
-  const seed = (k) => guidFor(name + '|' + k);
+  const given = new Map(facts.globalIds), seed = (k) => guidFor(name + '|' + k), idOf = (mutiny, k) => given.get(mutiny) ?? seed(k);   // MutinyBIM change: an element's GlobalId is the caller's, from its own ID alone
   const O = w.pt([0, 0, 0]), DZ = w.dir([0, 0, 1]), DX = w.dir([1, 0, 0]);
   const WCS = w.add('IFCAXIS2PLACEMENT3D(' + O + ',$,$)');
   const ctx = w.add("IFCGEOMETRICREPRESENTATIONCONTEXT($,'Model',3,1.E-05," + WCS + ',$)');
@@ -162,7 +162,7 @@ export function writeIfc(state, built, marks, { name, now, label, welds = [], fa
     }
     const n = pts.length;
     const segs = idx.map(([k, i0, len]) => k + '((' + Array.from({ length: len + 1 }, (_, j) => ((i0 - 1 + j) % n) + 1).join(',') + '))');
-    const list = w.add('IFCCARTESIANPOINTLIST2D((' + pts.map((p) => '(' + p.map(R).join(',') + ')').join(',') + '))');
+    const list = w.add('IFCCARTESIANPOINTLIST2D((' + pts.map((p) => '(' + p.map(R).join(',') + ')').join(',') + '),$)');   // MutinyBIM change: IFC4X3 has a second value here
     return w.add('IFCINDEXEDPOLYCURVE(' + list + ',(' + segs.join(',') + '),.F.)');
   };
   /** A shaped plate's solid in the part's placement (X = u, Y = v, Z = x): profile (x, u) extruded along v. */
@@ -214,7 +214,7 @@ export function writeIfc(state, built, marks, { name, now, label, welds = [], fa
     }
     const mark = marks.partMark.get(part.id) || '';
     const nm = part.name ? part.name : part.role;
-    const id = w.add(part.ifc.toUpperCase() + '(' + S(seed('part' + part.id)) + ',$,' + S(nm) + ',$,' + S(kindOf.get(part.id) && !KIND[kindOf.get(part.id)] ? kindOf.get(part.id) : part.profileName) + ',' + lp + ',' + shape([solid], ['start', 'end'].some((e) => part.endCuts?.[e] && !part.endCuts[e].saddle) ? 'Clipping' : 'SweptSolid') + ',' + S(mark) + ',' + (KIND[kindOf.get(part.id)] || PRED[part.ifc]) + ')');
+    const id = w.add(part.ifc.toUpperCase() + '(' + S(idOf(part.id, 'part' + part.id)) + ',$,' + S(nm) + ',$,' + S(kindOf.get(part.id) && !KIND[kindOf.get(part.id)] ? kindOf.get(part.id) : part.profileName) + ',' + lp + ',' + shape([solid], ['start', 'end'].some((e) => part.endCuts?.[e] && !part.endCuts[e].saddle) ? 'Clipping' : 'SweptSolid') + ',' + S(mark) + ',' + (KIND[kindOf.get(part.id)] || PRED[part.ifc]) + ')');
     byMutiny.set(part.id, id);
     elementOf.set(part.id, { id, st, lp });
     if (part.ifc === 'IfcPlate') { if (!materials.has(part.material)) materials.set(part.material, []); materials.get(part.material).push(id); } else depthSet(part).els.push(id);
@@ -239,10 +239,12 @@ export function writeIfc(state, built, marks, { name, now, label, welds = [], fa
       const olp = w.add('IFCLOCALPLACEMENT(' + lp + ',' + w.add('IFCAXIS2PLACEMENT3D(' + w.pt(start) + ',' + w.dir(axis) + ',' + w.dir(along) + ')') + ')');
       const circ = h.slot ? w.add('IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,$,' + loopCurve(slotLoop({ x: 0, y: 0, d: h.d, slot: { run: h.slot.run, a: 0 } })) + ')') : w.add('IFCCIRCLEPROFILEDEF(.AREA.,$,' + pos2(0, 0) + ',' + R(h.d / 2) + ')');
       const mid = toWorld(f, c[2], c[0], c[1]), fact = (holesIn.get(part.id) || []).reduce((best, q) => { const d = len(sub(q.at, mid)); return !best || d < best.d ? { d, q } : best; }, null)?.q;   // the caller's name for it, and its bolt's
-      const op = w.add('IFCOPENINGELEMENT(' + S(seed('hole' + (fact?.id ?? part.id + ':' + i))) + ",$," + S(fact ? 'Hole ' + fact.id : 'Hole') + ",$,'bolt hole'," + olp + ',' + shape([extrude(circ, depth)]) + ',$,.OPENING.)');
+      const op = w.add('IFCOPENINGELEMENT(' + S(idOf(fact?.id, 'hole' + (fact?.id ?? part.id + ':' + i))) + ",$," + S(fact ? 'Hole ' + fact.id : 'Hole') + ",$,'bolt hole'," + olp + ',' + shape([extrude(circ, depth)]) + ',$,.OPENING.)');
       voids.push([id, op, 'hole' + (fact?.id ?? part.id + ':' + i)]);
       if (fact) psets.push([op, [['Status', 'IFCLABEL', label], ['MutinyId', 'IFCLABEL', fact.id], ['Bolt', 'IFCLABEL', fact.bolt], ['HoleDiameter', 'IFCPOSITIVELENGTHMEASURE', h.d], ['Made', 'IFCLABEL', 'shop'], ...(fact.type ? [['HoleType', 'IFCLABEL', fact.type]] : [])]]);   // i18n-ignore (IFC property values, a data format)
     });
+    // MutinyBIM change: a cope has an ID and says its size
+    const copeId = (c) => part.id + '/' + c.end + '/' + c.side + '-cope', said = (c, op) => psets.push([op, [['Status', 'IFCLABEL', label], ['MutinyId', 'IFCLABEL', copeId(c)], ['CopeLength', 'IFCPOSITIVELENGTHMEASURE', c.length], ['CopeDepth', 'IFCPOSITIVELENGTHMEASURE', c.depth], ['Made', 'IFCLABEL', 'shop']]]);   // i18n-ignore (IFC property values, a data format)
     part.cuts.forEach((c, i) => {
       if (c.kind !== 'cope') return;
       const sg = c.side === 'top' ? 1 : -1;
@@ -252,16 +254,16 @@ export function writeIfc(state, built, marks, { name, now, label, welds = [], fa
         const loop = [[x0, out], [x1, out], [x1, cutV(x1)], [x0, cutV(x0)]].map(([x, v]) => [x, -v]);   // the profile's y is -v (axis u x reference x)
         const prof = w.add('IFCARBITRARYCLOSEDPROFILEDEF(.AREA.,$,' + loopCurve(filletLoop(loop, c.end === 'start' ? [0, 0, c.r || 0, 0] : [0, 0, 0, c.r || 0])) + ')');
         const olp = w.add('IFCLOCALPLACEMENT(' + lp + ',' + w.add('IFCAXIS2PLACEMENT3D(' + w.pt([-(p.width + 2) / 2, part.voff, 0]) + ',' + DX + ',' + DZ + ')') + ')');
-        const op = w.add('IFCOPENINGELEMENT(' + S(seed('cope' + part.id + ':' + i)) + ",$,'Cope',$,$," + olp + ',' + shape([extrude(prof, p.width + 2)]) + ',$,.OPENING.)');
-        voids.push([id, op, 'cope' + part.id + ':' + i]);
+        const op = w.add('IFCOPENINGELEMENT(' + S(idOf(copeId(c), 'cope' + part.id + ':' + i)) + ',$,' + S('Cope ' + copeId(c)) + ",$,'cope'," + olp + ',' + shape([extrude(prof, p.width + 2)]) + ',$,.OPENING.)');
+        voids.push([id, op, 'cope' + part.id + ':' + i]); said(c, op);
         return;
       }
       const vC = part.voff + sg * (p.depth / 2 - c.depth / 2 + 0.5);
       const x0 = c.end === 'start' ? -1 : part.length - c.length;
       const olp = w.add('IFCLOCALPLACEMENT(' + lp + ',' + w.add('IFCAXIS2PLACEMENT3D(' + w.pt([0, vC, x0]) + ',$,$)') + ')');
       const rect = w.add('IFCRECTANGLEPROFILEDEF(.AREA.,$,' + pos2(0, 0) + ',' + R(p.width + 2) + ',' + R(c.depth + 1) + ')');
-      const op = w.add('IFCOPENINGELEMENT(' + S(seed('cope' + part.id + ':' + i)) + ",$,'Cope',$,$," + olp + ',' + shape([extrude(rect, c.length + 1)]) + ',$,.OPENING.)');
-      voids.push([id, op, 'cope' + part.id + ':' + i]);
+      const op = w.add('IFCOPENINGELEMENT(' + S(idOf(copeId(c), 'cope' + part.id + ':' + i)) + ',$,' + S('Cope ' + copeId(c)) + ",$,'cope'," + olp + ',' + shape([extrude(rect, c.length + 1)]) + ',$,.OPENING.)');
+      voids.push([id, op, 'cope' + part.id + ':' + i]); said(c, op);
     });
   }
   for (const [el, op, k] of voids) w.add('IFCRELVOIDSELEMENT(' + S(seed('void' + k)) + ',$,$,$,' + el + ',' + op + ')');
@@ -272,7 +274,7 @@ export function writeIfc(state, built, marks, { name, now, label, welds = [], fa
       const subs = built.parts.filter((p) => marks.asmOf.get(p.id) === mainId && p.id !== mainId);
       const main = elementOf.get(mainId);
       if (!subs.length) { main.st.contents.push(main.id); continue; }
-      const asm = w.add('IFCELEMENTASSEMBLY(' + S(seed('asm' + mainId)) + ',$,' + S(a.mark) + ",$,'Assembly'," + w.add('IFCLOCALPLACEMENT(' + main.st.lp + ',' + WCS + ')') + ',$,' + S(a.mark) + ',.FACTORY.,.NOTDEFINED.)');
+      const asm = w.add('IFCELEMENTASSEMBLY(' + S(idOf(mainId + '/assembly', 'asm' + mainId)) + ',$,' + S(a.mark) + ",$,'Assembly'," + w.add('IFCLOCALPLACEMENT(' + main.st.lp + ',' + WCS + ')') + ',$,' + S(a.mark) + ',.FACTORY.,.NOTDEFINED.)');
       inAssembly.set(mainId, { asm, ids: [main.id, ...subs.map((s) => elementOf.get(s.id).id)] });
       if (!memberRec.get(built.byId.get(mainId)?.member)?.builtup) asmPsets.push([asm, 'asm' + mainId, [['Status', 'IFCLABEL', label], ['MutinyId', 'IFCLABEL', mainId + '/assembly'], ['AssemblyMark', 'IFCLABEL', a.mark], ['MainPiece', 'IFCLABEL', mainId], ['Weight', 'IFCMASSMEASURE', a.weight]]]);   // i18n-ignore (IFC property values, a data format)
       main.st.contents.push(asm);
@@ -287,6 +289,8 @@ export function writeIfc(state, built, marks, { name, now, label, welds = [], fa
     }
   }
 
+  // MutinyBIM change: a piece whose own member is withheld has no assembly here, and stands on its storey
+  for (const part of built.parts) { const main = marks.asmOf.get(part.id); if (main !== undefined && main !== part.id && !elementOf.has(main)) { const { id, st } = elementOf.get(part.id); st.contents.push(id); } }
   /** What the shop puts on goes with its assembly, the rest with its storey. */
   const hold = (st, id, mutiny) => { byMutiny.set(mutiny, id); const own = inAssembly.get(shipsWith.get(mutiny)); (own ? own.ids : st.contents).push(id); };
   // fasteners
@@ -298,9 +302,11 @@ export function writeIfc(state, built, marks, { name, now, label, welds = [], fa
     const lp = place(st, b.head, b.axis, anyPerp(b.axis));
     const circ = w.add('IFCCIRCLEPROFILEDEF(.AREA.,$,' + pos2(0, 0) + ',' + R(b.d / 2) + ')');
     const name = (b.kind === 'ANCHORBOLT' ? 'Anchor rod ' : 'Bolt ') + Number(b.d.toFixed(2)) + ' x ' + Number(b.length.toFixed(2)) + ' ' + b.grade;   // i18n-ignore (IFC element name, a data format)
-    const id = w.add('IFCMECHANICALFASTENER(' + S(seed('bolt' + from + ':' + i)) + ',$,' + S(name) + ',$,' + S(b.grade) + ',' + lp + ',' + shape([extrude(circ, b.length)]) + ',$,' + R(b.d) + ',' + R(b.length) + ',' + E(b.kind) + ')');
     const mutiny = from + '/' + (b.kind === 'ANCHORBOLT' ? 'rod-' : 'bolt-') + (i + 1);
+    const id = w.add('IFCMECHANICALFASTENER(' + S(idOf(mutiny, 'bolt' + from + ':' + i)) + ',$,' + S(name) + ',$,' + S(b.grade) + ',' + lp + ',' + shape([extrude(circ, b.length)]) + ',$,' + R(b.d) + ',' + R(b.length) + ',' + E(b.kind) + ')');
     hold(st, id, mutiny);
+    if (!materials.has(b.grade)) materials.set(b.grade, []);   // MutinyBIM change: a bolt's and a rod's grade is its material too, as a plate's is
+    materials.get(b.grade).push(id);
     psets.push([id, [['Status', 'IFCLABEL', label], ['MutinyId', 'IFCLABEL', mutiny], ['Placed', 'IFCLABEL', b.kind === 'ANCHORBOLT' ? 'anchor rod' : b.shop ? 'shop' : 'field'], ['Grade', 'IFCLABEL', b.grade]]]);   // MutinyBIM change; i18n-ignore (IFC property values)
   });
 
@@ -313,7 +319,7 @@ export function writeIfc(state, built, marks, { name, now, label, welds = [], fa
       const pos = w.add('IFCAXIS2PLACEMENT3D(' + w.pt([r.at[0], r.at[1], r.at[2] - st.lv.z]) + ',' + w.dir(r.along) + ',' + w.dir(r.side) + ')');
       return w.add('IFCEXTRUDEDAREASOLID(' + prof + ',' + pos + ',' + DZ + ',' + R(r.length) + ')');
     });
-    const id = w.add('IFCFASTENER(' + S(seed('weld' + q.id)) + ',$,' + S(q.name) + ",$,'fillet'," + lp + ',' + shape(solids) + ',$,.WELD.)');   // i18n-ignore (IFC element name, a data format)
+    const id = w.add('IFCFASTENER(' + S(idOf(q.id, 'weld' + q.id)) + ',$,' + S(q.name) + ",$,'fillet'," + lp + ',' + shape(solids) + ',$,.WELD.)');   // i18n-ignore (IFC element name, a data format)
     hold(st, id, q.id);
     psets.push([id, [['Status', 'IFCLABEL', label], ['MutinyId', 'IFCLABEL', q.id], ['WeldKind', 'IFCLABEL', 'fillet'], ['WeldSize', 'IFCLENGTHMEASURE', q.size], ['WeldLength', 'IFCLENGTHMEASURE', q.length], ['WeldPlace', 'IFCLABEL', q.place]]]);   // i18n-ignore (IFC property values, a data format)
   }
@@ -321,8 +327,10 @@ export function writeIfc(state, built, marks, { name, now, label, welds = [], fa
   for (const [mainId, own] of inAssembly) w.add('IFCRELAGGREGATES(' + S(seed('rel-asm' + mainId)) + ',$,$,$,' + own.asm + ',(' + own.ids.join(',') + '))');
   // MutinyBIM change: each connection, with the two pieces it joins and everything that makes it
   for (const j of facts.joints || []) {
-    const [a, b] = [j.relating, j.related].map((k) => byMutiny.get(k)), by = j.by.map((k) => byMutiny.get(k)).filter(Boolean);
-    if (a && b && by.length) w.add('IFCRELCONNECTSWITHREALIZINGELEMENTS(' + S(seed('joint' + j.id)) + ',$,' + S(j.id) + ',$,$,' + a + ',' + b + ',(' + by.join(',') + '),' + S(j.kind) + ')');
+    // One that names something that is not in the file is never written short: the caller leaves it out and says so.
+    const at = (k) => { const el = byMutiny.get(k); if (!el) throw new Error('the connection ' + j.id + ' names ' + k + ', which is not in the 3D model file'); return el; };
+    const a = at(j.relating), b = at(j.related), by = j.by.map(at);
+    w.add('IFCRELCONNECTSWITHREALIZINGELEMENTS(' + S(idOf('relation:' + j.id, 'joint' + j.id)) + ',$,' + S(j.id) + ',$,$,' + a + ',' + b + ',(' + by.join(',') + '),' + S(j.kind) + ')');
   }
 
   // grids

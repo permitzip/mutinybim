@@ -305,17 +305,27 @@ export interface SteelFrameJob {
   readonly columnGrade?: string;
 }
 export interface SteelFrameExport extends SteelFrameJob {
-  /** `complete_job` writes nothing until every joint is ready. `ready_pieces` leaves out every member at a joint that is not, and says PARTIAL. */
-  readonly output: "complete_job" | "ready_pieces";
+  /**
+   * `validated_job` writes nothing until every joint is ready and room for its bolts reads PASS. NOT CHECKED stops it as much as FAIL does.
+   * `complete_job` needs every joint ready, and is a preview. `ready_pieces` leaves out every member at a joint that is not, and says PARTIAL.
+   * A preview says on every sheet where room for bolts is not checked. None of the three is release for fabrication.
+   */
+  readonly output: "validated_job" | "complete_job" | "ready_pieces";
   readonly label?: string;
   readonly fileName?: string;
 }
 
+/** `correct` counts those with nothing wrong. Files are made only where all three are the same. */
+export interface SteelFrameCoverage { readonly what: string; readonly expected: number; readonly inFile: number; readonly correct: number }
 export interface SteelFrameFabricationReport {
   readonly status: "NOT FOR FABRICATION";
   readonly note: string;
   /** True when every joint and member is ready. */
   readonly complete: boolean;
+  /** `validated` only from a `validated_job`, and only of the room for its bolts. */
+  readonly purpose: "preview" | "validated";
+  /** The worst answer of any joint, and every joint that is not a PASS with what it lacks. Null where nothing is bolted. */
+  readonly boltRoom: { readonly result: "PASS" | "FAIL" | "NOT CHECKED" | null; readonly joints: number; readonly open: readonly { readonly joint: string; readonly result: "PASS" | "FAIL" | "NOT CHECKED"; readonly says: readonly string[] }[] };
   /** Inputs the whole job still needs. */
   readonly missing: readonly string[];
   /** Three separate statements: whether its geometry can be made, what the design's document is, and that nothing is released. */
@@ -350,6 +360,8 @@ export interface SteelFrameFabricationReport {
     readonly files: readonly { readonly name: string; readonly change: "new" | "changed" | "unchanged" | "removed"; readonly revision: string | null; readonly previous: string | null }[];
   } | null;
   readonly checks: readonly { readonly check: string; readonly passed: true }[];
+  /** What the 3D model file holds against what the job calls for, each counted, and every relation left out of it with what it lacks. Null without files. */
+  readonly modelFile: { readonly scope: string; readonly entities: readonly SteelFrameCoverage[]; readonly relations: readonly SteelFrameCoverage[]; readonly open: readonly SteelFrameOpenRelation[] } | null;
   readonly warnings: readonly string[];
   /** What nobody has checked. Read it to the person before they use the files. */
   readonly notCovered: readonly string[];
@@ -428,6 +440,8 @@ export function removeSteelFrameJob(ctx: ScriptContext, name: string): void {
 /** The issues of a job that the model keeps, oldest first: what each gave out, and from which model revision. */
 export interface SteelFrameIssue {
   readonly id: string; readonly revision: string; readonly date: string; readonly note: string; readonly modelRevision: number;
+  /** What it was given out as. Null for an issue made before this was kept: it is not validated. */
+  readonly purpose: "preview" | "validated" | null;
   /** Every drawing as it stood at that issue, with its own revision. */
   readonly drawings: readonly { readonly number: string; readonly revision: string; readonly date: string }[];
   /** Every member with the marks it had. */
@@ -438,6 +452,51 @@ export function steelFrameIssues(ctx: ScriptContext, keepAs: string): readonly S
   return ctx.read<{ readonly issues: readonly SteelFrameIssue[] }>("struct.steel_frame_issues", { keepAs }).issues;
 }
 
+/** One piece, bolt, weld, hole, assembly or connection of a job, under the ID Mutiny gives it everywhere. */
+export interface SteelFrameThing {
+  readonly id: string; readonly kind: string; readonly state: "included" | "withheld"; readonly reasons: readonly string[];
+  /** In the fabrication IFC file. Nothing for what is withheld. */
+  readonly ifc: { readonly entity: string; readonly globalId: string } | null;
+  /** The model elements it comes from: a member itself, or the two its connection is between. */
+  readonly elements: readonly string[];
+  /** A member's GlobalId in the design model's own IFC file. It is never the one above. A `derived` one holds where that file's project has the model's ID. */
+  readonly design: { readonly globalId: string; readonly basis: "imported" | "element_id" | "derived" } | null;
+  readonly connection: string | null; readonly assembly: string | null;
+  /** The pieces it holds together, is cut in or is made of. */
+  readonly of: readonly string[];
+  /** Provisional. It and the drawing numbers can change from one issue to the next. The ID does not. */
+  readonly mark: string | null; readonly drawings: readonly string[]; readonly machineFiles: readonly string[];
+  /** Digests of what it is and where it is. One that is the same in two issues was not changed. */
+  readonly shape: string | null; readonly material: string | null; readonly place: string | null;
+}
+export interface SteelFrameRelation { readonly id: string; readonly globalId: string; readonly kind: string; readonly relating: string; readonly related: string; readonly by: readonly string[] }
+export interface SteelFrameOpenRelation { readonly id: string; readonly kind: string; readonly missing: readonly string[]; readonly why: string }
+export interface SteelFrameIdentityMap {
+  readonly status: "NOT FOR FABRICATION"; readonly model: { readonly id: string; readonly revision: number }; readonly complete: boolean; readonly issue: { readonly revision: string; readonly date: string; readonly note: string } | null;
+  readonly things: readonly SteelFrameThing[]; readonly relations: readonly SteelFrameRelation[];
+  /** Relations that are not in the file, with what each lacks. */
+  readonly open: readonly SteelFrameOpenRelation[]; readonly loose: readonly { readonly id: string; readonly why: string }[];
+  readonly drawings: readonly { readonly number: string; readonly revision: string; readonly title: string; readonly file: string }[];
+}
+export interface SteelFrameTrace {
+  readonly thing: SteelFrameThing; readonly sources: readonly SteelFrameThing[];
+  readonly assembly: SteelFrameThing | null; readonly holds: readonly SteelFrameThing[]; /** Why it is in no assembly. */ readonly loose: string | null;
+  readonly connections: readonly { readonly id: string; readonly kind: string; readonly to: readonly string[]; readonly parts: readonly string[]; readonly fasteners: readonly string[]; readonly welds: readonly string[] }[];
+  readonly relations: readonly SteelFrameRelation[]; readonly open: readonly SteelFrameOpenRelation[]; readonly drawings: SteelFrameIdentityMap["drawings"]; readonly issue: SteelFrameIdentityMap["issue"]; readonly model: SteelFrameIdentityMap["model"];
+}
+const FRAME_IDENTITY_TARGET = "struct.steel_frame_identity", FRAME_TRACE = "structural.traceSteelFrame", FRAME_IDENTITY = "structural.steelFrameIdentity";
+/** Every thing of a job with its model element, GlobalId, assembly, marks, drawings and files. */
+export function steelFrameIdentity(ctx: ScriptContext, job: SteelFrameJob): SteelFrameIdentityMap {
+  assertKnownOptions(job, FRAME_KEYS, FRAME_IDENTITY);
+  return ctx.read<{ readonly map: SteelFrameIdentityMap }>(FRAME_IDENTITY_TARGET, frameInput(job, FRAME_IDENTITY)).map;
+}
+/** Follows one thing both ways, by its Mutiny ID or a GlobalId of either IFC file. */
+export function traceSteelFrame(ctx: ScriptContext, job: SteelFrameJob, about: string): SteelFrameTrace {
+  assertKnownOptions(job, FRAME_KEYS, FRAME_TRACE);
+  if (typeof about !== "string" || !about) throw new ScriptRunError(`${FRAME_TRACE}: say what to follow, by its ID or GlobalId.`);
+  return ctx.read<{ readonly trace: SteelFrameTrace }>(FRAME_IDENTITY_TARGET, { ...frameInput(job, FRAME_TRACE), about }).trace;
+}
+
 export function checkSteelFrameFabrication(ctx: ScriptContext, job: SteelFrameJob): SteelFrameFabricationReport {
   assertKnownOptions(job, FRAME_KEYS, FRAME_CHECK);
   return readFrame(ctx, frameInput(job, FRAME_CHECK)).report;
@@ -445,7 +504,7 @@ export function checkSteelFrameFabrication(ctx: ScriptContext, job: SteelFrameJo
 
 export function exportSteelFrameFabrication(ctx: ScriptContext, spec: SteelFrameExport): SteelFrameFabricationReport {
   assertKnownOptions(spec, FRAME_EXPORT_KEYS, FRAME_EXPORT);
-  if (spec.output !== "complete_job" && spec.output !== "ready_pieces") throw new ScriptRunError(`${FRAME_EXPORT}: say output: "complete_job", or "ready_pieces" to leave out what is not ready.`);
+  if (spec.output !== "validated_job" && spec.output !== "complete_job" && spec.output !== "ready_pieces") throw new ScriptRunError(`${FRAME_EXPORT}: say output: "validated_job", "complete_job", or "ready_pieces" to leave out what is not ready.`);
   const input = { ...frameInput(spec, FRAME_EXPORT), output: spec.output };
   // The read makes and checks every file, so a job that can't be written fails here and leaves no export behind.
   const { report, keep } = readFrame(ctx, input), partial = report.complete ? "" : " PARTIAL";
@@ -458,4 +517,4 @@ export function exportSteelFrameFabrication(ctx: ScriptContext, spec: SteelFrame
   return report;
 }
 
-export const steelFabrication = { exportShearPlateFabrication, checkSteelFrameFabrication, exportSteelFrameFabrication, steelFrameIssues, saveSteelFrameJob, steelFrameJobs, removeSteelFrameJob };
+export const steelFabrication = { exportShearPlateFabrication, checkSteelFrameFabrication, exportSteelFrameFabrication, steelFrameIssues, steelFrameIdentity, traceSteelFrame, saveSteelFrameJob, steelFrameJobs, removeSteelFrameJob };

@@ -1656,6 +1656,7 @@ structural.steelDeckSdiFromModel :: steelDeckSdiFromModel(ctx: ScriptContext, de
 structural.steelFloor :: steelFloor(ctx: ScriptContext, spec: SteelFloorSpec): string
 structural.steelFloorOf :: steelFloorOf(ctx: ScriptContext, idOrFloor: string): SteelDeckInfo
 structural.steelFloors :: steelFloors(ctx: ScriptContext): SteelDeckInfo[]
+structural.steelFrameIdentity :: steelFrameIdentity(ctx: ScriptContext, job: SteelFrameJob): SteelFrameIdentityMap
 structural.steelFrameIssues :: steelFrameIssues(ctx: ScriptContext, keepAs: string): readonly SteelFrameIssue[]
 structural.steelFrameJobs :: steelFrameJobs(ctx: ScriptContext): readonly SteelFrameKeptJob[]
 structural.steelHeader :: steelHeader(input: SteelHeaderInput): SteelHeaderResult
@@ -1691,6 +1692,7 @@ structural.steelWalls :: steelWalls(ctx: ScriptContext): SteelWallInfo[]
 structural.suggestNetworkRoutes :: suggestNetworkRoutes(ctx: ScriptContext, spec: NetworkRoutesSpec): NetworkRouteSuggestions
 structural.suggestServiceRoutes :: suggestServiceRoutes(ctx: ScriptContext, spec: ServiceRoutesSpec): ServiceRouteSuggestions
 structural.tagMasonryLintels :: tagMasonryLintels(ctx: ScriptContext, id: string, options: { readonly view: string; readonly styleId?: string }): string[]
+structural.traceSteelFrame :: traceSteelFrame(ctx: ScriptContext, job: SteelFrameJob, about: string): SteelFrameTrace
 structural.trussFabricationSchedule :: trussFabricationSchedule(ctx: ScriptContext, id: string): { readonly cuts: string; readonly plates: string; readonly bracing: string; readonly drawingSvg: string } | { readonly refused: string }
 structural.trussReactions :: trussReactions(ctx: ScriptContext, spec: TrussReactionsSpec): Readonly<Record<string, readonly { readonly case: string; readonly verticalN: number; readonly horizontalN?: number }[]>>
 structural.unsaveFireBlocking :: unsaveFireBlocking(ctx: ScriptContext, id: string): void

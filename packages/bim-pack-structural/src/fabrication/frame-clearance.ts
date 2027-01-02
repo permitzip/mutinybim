@@ -307,3 +307,28 @@ export function clearanceWords(c: JointClearance): readonly string[] {
     ...(c.result === "PASS" ? ["PASS is for the stated sizes and tool only. See the bolt access register."] : open.length ? [`${unstated ? "Not every size, side, tool and method is stated" : "It depends on steel or sizes not stated"}. See the bolt access register.`] : []),
   ];
 }
+
+/** What a set of files is for. Validated speaks of the room for its bolts and nothing else, and is never release for fabrication. */
+export type Purpose = "preview" | "validated";
+export interface BoltRoom {
+  /** The worst answer of any joint that has its geometry. Null where nothing is bolted. */
+  readonly result: ClearanceResult | null;
+  readonly joints: number;
+  /** Every joint that is not a PASS, with each answer it lacks. */
+  readonly open: readonly { readonly joint: string; readonly result: ClearanceResult; readonly says: readonly string[] }[];
+}
+/** `ready` names every joint whose geometry is ready. One with no answer was not looked at, so it is not checked. */
+export function boltRoom(clearance: readonly JointClearance[], ready: readonly string[]): BoltRoom {
+  const answered = new Set(clearance.map((c) => c.joint)), none = ready.filter((k) => !answered.has(k)), results = [...clearance.map((c) => c.result), ...none.map((): ClearanceResult => "NOT CHECKED")];
+  return {
+    result: results.length ? worstOf(results) : null, joints: results.length,
+    open: [...none.map((joint) => ({ joint, result: "NOT CHECKED" as const, says: ["the room for its bolts was not looked at"] })), ...clearance.flatMap((c) => (c.result === "PASS" ? [] : [{ joint: c.joint, result: c.result, says: c.answers.flatMap((a) => (a.result === "PASS" ? [] : [`${QUESTION_WORDS[a.question]}: ${a.result}. ${a.why}.${a.next ? ` ${a.next}` : ""}`])) }]))],
+  };
+}
+/** The line every sheet carries while room for bolts is open, or none. It gives no count, so one more joint does not revise every sheet. */
+export const roomGap = (r: BoltRoom): readonly string[] => (["NOT CHECKED", "FAIL"] as const).flatMap((k) => (r.open.some((j) => j.result === k) ? [`PREVIEW: ${k === "FAIL" ? "BOLTS WITHOUT ROOM" : "ROOM FOR BOLTS NOT CHECKED"}`] : []));
+/** The same in a sentence with the counts, for the registers and the export's own message. */
+export const roomWords = (r: BoltRoom): string => {
+  const at = (result: ClearanceResult): number => r.open.filter((j) => j.result === result).length;
+  return r.result === null ? "Nothing is bolted" : r.open.length ? `Room for bolts: ${(["FAIL", "NOT CHECKED"] as const).flatMap((k) => (at(k) ? [`${k} at ${at(k)}`] : [])).join(", ")} of ${r.joints} joints` : `Room for bolts: PASS at all ${r.joints} joints, for the stated sizes, tool and steel only`;
+};

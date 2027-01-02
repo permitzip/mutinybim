@@ -207,6 +207,18 @@ describe("steel frame fabrication files from a script", () => {
     expect((await frame({}, undefined, (ctx, job) => structural.saveSteelFrameJob(ctx, "North frame", { ...job, issue: { revision: "A", date: "2026-12-31", note: "x" } } as SteelFrameJob))).error).toMatch(/issue/);
   });
 
+  it("follows a beam to all that is made for it, and any piece back, by one ID", async () => {
+    let seen: unknown;
+    const r = await frame({}, undefined, (ctx, job) => {
+      const beam = job.joints?.[0]?.beam ?? "", plate = `${beam}:start.plate`, map = structural.steelFrameIdentity(ctx, job), from = structural.traceSteelFrame(ctx, job, beam), back = structural.traceSteelFrame(ctx, job, map.things.find((t) => t.id === plate)?.ifc?.globalId ?? "");
+      seen = { bolts: map.things.filter((t) => t.kind === "field bolt").length, connections: from.connections.map((c) => [c.parts.length, c.fasteners.length, c.welds.length]), same: back.thing.id === plate, sources: back.sources.map((s) => s.kind).sort(), on: back.assembly?.kind };
+    });
+    expect(r.error).toBeUndefined();
+    expect(r.report?.modelFile?.entities.every((c) => c.expected === c.inFile && c.correct === c.expected)).toBe(true);
+    expect(seen).toEqual({ bolts: 6, connections: [[1, 3, 1], [1, 3, 1]], same: true, sources: ["beam", "column"], on: "assembly" });
+    expect((await frame({}, undefined, (ctx, job) => structural.traceSteelFrame(ctx, job, "nothing"))).error).toMatch(/nothing/);
+  });
+
   it("puts PARTIAL in the saved file name when something is left out", async () => {
     const r = await frame({ specifications: { A: design }, joints: [] }, "ready_pieces"), one = await frame((beam) => ({ joints: [{ beam, end: "end", specification: "A" }] }), "ready_pieces");
     expect(r.output).toBeUndefined();

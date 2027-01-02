@@ -2,7 +2,7 @@
 import { sha384Digest, utf8Bytes } from "@permitzip/bim-kernel";
 import { z } from "zod";
 import { csvRows, readNc1, type Check } from "./checks";
-import type { JointClearance } from "./frame-clearance";
+import type { BoltRoom, JointClearance, Purpose } from "./frame-clearance";
 import type { FrameCoreResult } from "./core.js";
 import type { ExpectedJob } from "./frame-checks";
 import { baseWeight, plateWeight, washerWeight } from "./frame-expected";
@@ -18,13 +18,13 @@ import type { MemberSectionMm } from "./section-profile";
  */
 export const MANIFEST_VERSION = 0;
 export const MANIFEST_NAME = "NOT-FOR-FABRICATION_job-manifest.json";
-export interface JobFile { readonly name: string; readonly shows: "piece" | "assembly" | "plan" | "elevation" | "field" | "anchor" | "machine_file" | "cutting_file" | "lists" | "register" | "model" | "record"; readonly of: readonly string[]; readonly data: Uint8Array | string; readonly sheet?: string }
+export interface JobFile { readonly name: string; readonly shows: "piece" | "assembly" | "plan" | "elevation" | "field" | "anchor" | "machine_file" | "cutting_file" | "lists" | "register" | "model" | "record" | "identity" | "requirements"; readonly of: readonly string[]; readonly data: Uint8Array | string; readonly sheet?: string }
 
-const text = z.string(), place = z.tuple([z.number(), z.number(), z.number()]), readiness = z.enum(["ready", "missing_input", "unsupported", "blocked"]);
+const text = z.string(), place = z.tuple([z.number(), z.number(), z.number()]), readiness = z.enum(["ready", "missing_input", "unsupported", "blocked"]), ROOM = z.enum(["PASS", "FAIL", "NOT CHECKED"]);
 const MANIFEST = z.looseObject({
   status: z.literal("NOT FOR FABRICATION"), manifestVersion: z.literal(MANIFEST_VERSION),
-  job: z.looseObject({ complete: z.boolean(), output: text }),
-  joints: z.array(z.looseObject({ id: text, beam: text, support: text.nullable(), geometry: readiness, reasons: z.array(text) })),
+  job: z.looseObject({ complete: z.boolean(), output: text, purpose: z.enum(["preview", "validated"]), boltRoom: z.looseObject({ result: ROOM.nullable(), joints: z.number(), open: z.array(z.looseObject({ joint: text, result: ROOM })) }) }),
+  joints: z.array(z.looseObject({ id: text, beam: text, support: text.nullable(), geometry: readiness, reasons: z.array(text), boltAccess: z.looseObject({ result: ROOM }).nullish() })),
   bases: z.array(z.looseObject({ id: text, column: text, geometry: readiness, reasons: z.array(text) })),
   pieces: z.array(z.looseObject({ id: text, state: z.enum(["included", "withheld"]), provisionalMark: text.nullable(), assembly: text.nullable() })),
   holes: z.array(z.looseObject({ id: text, joint: text, piece: text, at: place })),
@@ -40,9 +40,9 @@ const round = (v: number): number => Number(v.toFixed(3)) + 0, spot = (p: Vec3):
 const bytesOf = (data: Uint8Array | string): Uint8Array => (typeof data === "string" ? utf8Bytes(data) : data);
 
 export interface ManifestInput {
-  readonly job: FrameJob; readonly request: unknown; readonly revision: number; readonly complete: boolean; readonly timeStamp: string | null;
+  readonly job: FrameJob; readonly request: unknown; readonly revision: number; readonly complete: boolean; readonly purpose: Purpose; readonly boltRoom: BoltRoom; readonly timeStamp: string | null;
   readonly members: readonly MemberState[]; readonly joints: readonly JointState[]; readonly feet: readonly FootState[]; readonly expected: ExpectedJob; readonly clearance: readonly JointClearance[]; readonly core: FrameCoreResult;
-  readonly files: readonly JobFile[]; /** Marks no machine file is made for, and why. */ readonly refusedNc1: ReadonlyMap<string, string>; readonly checks: readonly string[]; readonly gaps: readonly string[]; readonly notCovered: readonly string[]; readonly note: string;
+  readonly files: readonly JobFile[]; /** Marks no machine file is made for, and why. */ readonly refusedNc1: ReadonlyMap<string, string>; readonly checks: readonly string[]; readonly gaps: readonly string[]; readonly notCovered: readonly string[]; /** What the 3D model file holds against what the job calls for. */ readonly modelFile: unknown; readonly note: string;
 }
 
 /** Where a section's geometry is from, for one Mutiny's own catalog does not have. */
@@ -65,8 +65,8 @@ export function jobManifest(m: ManifestInput): string {
   const named = new Set(holes.map((h) => h.id)), linkHoles = bolts.flatMap((b) => (inLink.has(b.joint) ? b.holes.filter((h) => !named.has(h.id)).map((h) => ({ id: h.id, joint: b.joint, piece: h.piece, diameterMm: b.hole, at: spot(h.at), axis: way(b.axis) })) : []));
   const record = {
     status: "NOT FOR FABRICATION", note: m.note, manifestVersion: MANIFEST_VERSION, units: { length: "mm", weight: "kg", places: "model coordinates, x east, y north, z up" },
-    job: { complete: m.complete, output: m.job.output ?? "ready_pieces", modelRevision: m.revision, madeAt: m.timeStamp, columnBases: m.job.bases ? "in this job" : "not in this job: every column's base detail is missing", issue: m.job.issue,  request: m.request },
-    statements: { geometry: "ready, missing_input, unsupported or blocked at each joint, decided here", boltAccess: "PASS, FAIL or NOT CHECKED at each joint. A PASS is for the stated sizes, tool envelope and steel in place only", engineering: "each design as stated by its document and revision, not checked here", release: "not_released" },
+    job: { complete: m.complete, output: m.job.output ?? "ready_pieces", purpose: m.purpose, boltRoom: m.boltRoom, modelRevision: m.revision, madeAt: m.timeStamp, columnBases: m.job.bases ? "in this job" : "not in this job: every column's base detail is missing", issue: m.job.issue,  request: m.request },
+    statements: { geometry: "ready, missing_input, unsupported or blocked at each joint, decided here", boltAccess: "PASS, FAIL or NOT CHECKED at each joint. A PASS is for the stated sizes, tool envelope and steel in place only", purpose: "validated only for a complete job asked for as validated_job whose every joint reads PASS for room for its bolts. It covers that room alone, not anchor rods, erection or strength, and releases nothing. Every other job is a preview", engineering: "each design as stated by its document and revision, not checked here", release: "not_released" },
     joints: m.joints.map((j) => { const spec = j.specification === null ? undefined : m.job.specifications.get(j.specification) ?? m.job.links.get(j.specification); return {
       id: j.key, beam: j.beam, end: j.end, support: j.support, position: j.position, specification: j.specification, geometry: j.status, reasons: j.reasons,
       engineering: spec?.status === "ready" ? { ...spec.value.design, state: "as stated, not checked here" } : null, release: "not_released", at: spot(j.at), awayFromSupport: way(j.away), boltAccess: accessRecord(m.clearance.find((c) => c.joint === j.key)),
@@ -91,7 +91,7 @@ export function jobManifest(m: ManifestInput): string {
     assemblies: m.core.assemblies.map((a) => ({ provisionalMark: a.mark, quantity: a.count, weightKg: round(a.weightKg), each: a.ids.map((id) => ({ main: id, attached: parts.filter((p) => p.shipsOn === id).map((p) => p.id) })) })),
     withoutMachineFile: [...m.refusedNc1].map(([provisionalMark, reason]) => ({ provisionalMark, reason })),
     files: m.files.map((f) => ({ name: f.name, shows: f.shows, of: f.of, sha384: sha384Digest(bytesOf(f.data)) })),
-    checks: m.checks.map((check) => ({ check, passed: true })), gaps: m.gaps, notCovered: m.notCovered,
+    checks: m.checks.map((check) => ({ check, passed: true })), modelFile: m.modelFile, gaps: m.gaps, notCovered: m.notCovered,
   };
   return `${JSON.stringify(record, null, 2)}\n`;
 }
@@ -119,6 +119,9 @@ export function checkJobFiles(files: readonly { readonly name: string; readonly 
   for (const p of included) marks.set(p.provisionalMark ?? "", (marks.get(p.provisionalMark ?? "") ?? 0) + 1);
   no(m.pieces.some((p) => (p.state === "included") !== (p.provisionalMark !== null)), "a piece is included without a mark, or withheld with one");
   no(m.job.complete !== (included.length === m.pieces.length && [...m.joints, ...m.bases].every((j) => j.geometry === "ready")), "the manifest calls the job complete when it is not, or the other way round");
+  const rooms = m.joints.flatMap((j) => (j.boltAccess || j.geometry === "ready" ? [{ joint: j.id, result: j.boltAccess?.result ?? "NOT CHECKED" as const }] : [])), notPassed = rooms.filter((r) => r.result !== "PASS"), said = m.job.boltRoom;
+  no(said.joints !== rooms.length || said.open.length !== notPassed.length || notPassed.some((r) => !said.open.some((q) => q.joint === r.joint && q.result === r.result)) || said.result !== ((["FAIL", "NOT CHECKED", "PASS"] as const).find((k) => rooms.some((r) => r.result === k)) ?? null), "the manifest sums up the room for bolts differently from its joints");
+  no(m.job.purpose === "validated" && (!m.job.complete || notPassed.length > 0 || m.job.output !== "validated_job"), "the manifest calls the job validated while room for its bolts is not a PASS at every joint");
   const nc1 = new Map(others.filter((f) => f.name.endsWith(".nc1")).map((f) => { const r = readNc1(typeof f.data === "string" ? f.data : ""); return [r.mark, r.quantity] as const; }));
   const without = new Set(m.withoutMachineFile.map((x) => x.provisionalMark));
   no(nc1.size + without.size !== marks.size || [...marks].some(([k, n]) => (without.has(k) ? nc1.has(k) : nc1.get(k) !== n)), "the machine files do not make each included piece once, less the marks it names as having none");

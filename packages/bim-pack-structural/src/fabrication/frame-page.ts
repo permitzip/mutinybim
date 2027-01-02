@@ -114,6 +114,8 @@ export function printedColumn(pdf: Uint8Array, number: string, rev: string): Pri
     rows.push(...read.map((row) => row.map((t) => t.text)));
   }
   const text = rows.map((r) => r.join(" ")).join(" ");
-  for (const s of ["CHECKED BY", "NOT CHECKED", "APPROVED BY", "NOT APPROVED"]) if (!text.includes(s)) problems.push(`does not say ${s}`);
+  for (const s of ["CHECKED BY", "APPROVED BY"]) if (!text.includes(s)) problems.push(`does not say ${s}`);
+  // The two answers stand on one row of the title block. Looked for anywhere, a line about bolts that are not checked would pass for them.
+  for (const s of ["NOT CHECKED", "NOT APPROVED"]) if (!rows.some((r) => r.includes("NOT CHECKED") && r.includes("NOT APPROVED"))) problems.push(`does not say ${s}`);
   return { rows, text, pages: pages.length, problems };
 }

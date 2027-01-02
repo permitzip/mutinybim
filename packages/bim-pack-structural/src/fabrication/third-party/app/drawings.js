@@ -1759,6 +1759,7 @@ function revisionClouds(S, prints, base) {
     // the revision triangle at the cloud's top right corner, or the next clear place along its edges
     const wide = b.x1 - b.x0, spots = [b.y1 + 1.6, b.y0 - 6.8].flatMap((y) => [1, 0.97, 0.94, 0.9, 0.85, 0.8, 0.7, 0.6, 0.5, 0.4, 0.3, 0.2, 0.1, 0].map((q) => [b.x0 + wide * q, y]));
     for (const x of [b.x1 + 4.6, b.x0 - 4.6]) for (let y = b.y1 - 5; y > b.y0; y -= 3) spots.push([x, y]);   // or beside it
+    for (let off = 3; off <= 24; off += 3) for (const y of [b.y1 + 1.6 + off, b.y0 - 6.8 - off]) for (const q of [1, 0.9, 0.8, 0.6, 0.4, 0.2, 0]) spots.push([b.x0 + wide * q, y]);   // MutinyBIM change: or a little further off, where the steel's own lines run close by
     const [tx, ty] = spots.find(([x, y]) => { const t = { x0: x - 2.8, x1: x + 2.8, y0: y - 0.2, y1: y + 4.8 }; return onSheet(t) && !words.some((w) => overlap(w, t)) && ![...itemsNear(S, x, y + 2.3, 4)].some((q) => (q.k === 'line' ? crossesBox(q.p, q.q, t) : Math.hypot(q.c[0] - x, q.c[1] - y - 2.3) < q.r + 2.8)); }) || spots[0];
     words.push({ x0: tx - 2.8, x1: tx + 2.8, y0: ty - 0.2, y1: ty + 4.8 });
     S.P([[tx - 2.6, ty], [tx + 2.6, ty], [tx, ty + 4.5]], { w: 0.25, closed: true });

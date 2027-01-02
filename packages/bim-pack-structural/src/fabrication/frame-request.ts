@@ -19,7 +19,8 @@ export const JOINT_POSITIONS = ["column_flange", "column_web", "column_wall", "g
 export type JointPosition = (typeof JOINT_POSITIONS)[number];
 export type BeamEnd = "start" | "end";
 export const PLATE_SIDES = ["left_from_support", "right_from_support"] as const;
-export const OUTPUT_MODES = ["complete_job", "ready_pieces"] as const;
+/** `validated_job` is a complete job whose bolts all have room as stated. The other two are previews and say what is still open. */
+export const OUTPUT_MODES = ["validated_job", "complete_job", "ready_pieces"] as const;
 export type OutputMode = (typeof OUTPUT_MODES)[number];
 
 /** How the bolts of a joint are put in. Every line is the design's to state. What it leaves out is printed as not stated and listed. */

@@ -18,6 +18,10 @@ import { sectionsCsv } from "./third-party/app/csv.js";
 import { PLAN_BAND, crossesBox, drawingSet, hull } from "./third-party/app/drawings.js";
 import { fieldTypes } from "./third-party/app/field-details.js";
 import { writeIfc } from "./third-party/app/ifc.js";
+import { checkIds } from "./third-party/app/ids/check.js";
+import { readIds } from "./third-party/app/ids/ids.js";
+import { conform } from "./third-party/app/ifc/conform.js";
+import { IfcFile } from "./third-party/app/ifc/model.js";
 import { keptFrom } from "./third-party/app/kept-marks.js";
 import { bomTables, markParts } from "./third-party/app/marks.js";
 import { rowH, rowV } from "./third-party/app/dimrows.js";
@@ -402,3 +406,16 @@ export function runFrameCore({ state, facts, withheld, names, units, paper, labe
 
 /** How wide a sheet prints some words, in millimeters. */
 export const sheetTextWidth = textWidth;
+
+/** A finished 3D model file, opened once for every check of it. It throws for anything that is not an IFC4X3 file. */
+export const openIfc = (text) => IfcFile.open(new TextEncoder().encode(text));
+/** What the standard's own tables say is wrong with its lines: unknown kinds, missing values, values that are not in a list, lines that are not there. */
+export const ifcFaults = (file) => [...file.errors.map((e) => ({ id: 0, text: e.message })), ...conform(file).errors.map(({ id, text }) => ({ id, text }))];
+/** The file against a written information requirement (IDS 1.0). A requirement that cannot be read as one is refused, never skipped. */
+export function checkInformation(requirements, file) {
+  // The copied reader takes any root called ids. A document of another standard, or of a later one, is not this one.
+  if (!/<(?:[\w-]+:)?ids\b[^>]*="http:\/\/standards\.buildingsmart\.org\/IDS"/.test(requirements)) throw new Error("the information requirements are not an IDS 1.0 document");
+  const ids = readIds(requirements);
+  if (ids.issues.length) throw new Error(`the information requirements are not in order: ${ids.issues.map((q) => q.text).join("; ")}`);
+  return checkIds(ids, file, { now: () => 0 }).specs.map((s) => ({ name: s.name, applicable: s.applicable, lacking: !!s.specFailure, versionMismatch: s.versionMismatch, failures: s.failures.map((f) => ({ id: f.id, name: f.name, facets: f.facets.map((q) => ({ asks: q.text, code: q.code, found: q.found })) })) }));
+}

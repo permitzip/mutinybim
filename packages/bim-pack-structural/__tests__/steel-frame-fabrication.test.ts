@@ -53,12 +53,12 @@ describe("a small steel frame", () => {
     expect(nc1("c1")).toMatchObject({ quantity: 6, holes: [], order: "NOT FOR FABRICATION" });
   });
 
-  it("writes 14 drawings, 7 NC1 files, 3 cutting files, the 3D model, the lists, 6 registers and the manifest, all labeled", () => {
+  it("writes 14 drawings, 7 NC1 files, 3 cutting files, the 3D model with its identity map, the lists, 6 registers and the manifest, all labeled", () => {
     const names = whole.files.map((f) => f.name);
-    expect([".pdf", ".nc1", ".dxf", ".ifc", ".csv", ".json"].map((e) => names.filter((n) => n.endsWith(e)).length)).toEqual([14, 7, 3, 1, 7, 1]);
+    expect([".pdf", ".nc1", ".dxf", ".ifc", ".csv", ".json"].map((e) => names.filter((n) => n.endsWith(e)).length)).toEqual([14, 7, 3, 1, 7, 2]);
     for (const f of whole.files) {
       expect(f.name).toMatch(/^NOT-FOR-FABRICATION_/);
-      expect(typeof f.data === "string" ? f.data : readSheet(f.data).map((t) => t.text).join("\n")).toMatch(f.name.endsWith(".nc1") || f.name.endsWith(".ifc") ? /NOT FOR FABRICATION/ : /NOT FOR FABRICATION[^]*provisional/i);
+      expect(typeof f.data === "string" ? f.data : readSheet(f.data).map((t) => t.text).join("\n")).toMatch(/\.(nc1|ifc|ids)$/.test(f.name) ? /NOT FOR FABRICATION/ : /NOT FOR FABRICATION[^]*provisional/i);
       if (typeof f.data !== "string") expect(readSheet(f.data).map((t) => t.text)).toContain("COLUMN BASE DETAILS ARE MISSING");
     }
   });
@@ -268,7 +268,7 @@ describe("the export", () => {
   const partial = { ...JOB, joints: without("b00", "start") };
 
   it("writes one ZIP for a complete job", () => {
-    expect(write(pieces({ ...JOB, output: "complete_job" }))).toMatchObject({ fileName: "NOT-FOR-FABRICATION_steel-frame.zip", summary: "NOT FOR FABRICATION: 33 pieces, 60 bolts, 14 drawings and 7 NC1 files", counts: { drawings: 14, nc1: 7, withheld: 0 } });
+    expect(write(pieces({ ...JOB, output: "complete_job" }))).toMatchObject({ fileName: "NOT-FOR-FABRICATION_steel-frame.zip", summary: "NOT FOR FABRICATION, preview: 33 pieces, 60 bolts, 14 drawings and 7 NC1 files", counts: { drawings: 14, nc1: 7, withheld: 0 } });
   });
   it("writes a partial job only when asked to, and says so", () => {
     expect(() => write(pieces({ ...partial, output: "complete_job" }))).toThrow(/not complete\. b00:start \(missing_input\).*Nothing was written/);

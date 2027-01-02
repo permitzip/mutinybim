@@ -78,7 +78,22 @@ export interface IfcFacts {
   readonly shipsWith: readonly (readonly [id: string, main: string])[];
   readonly holes: readonly { readonly id: string; readonly piece: string; readonly at: CorePoint; readonly bolt: string; readonly type: string | null }[];
   readonly joints: readonly { readonly id: string; readonly kind: string; readonly relating: string; readonly related: string; readonly by: readonly string[] }[];
+  /** The GlobalId of everything in the file that has an ID of its own, by that ID. */
+  readonly globalIds: readonly (readonly [id: string, globalId: string])[];
 }
+/** One value of a line in an IFC file, as it is written there. */
+export type IfcValue = null | undefined | string | number | { readonly ref: number } | { readonly enum: string } | { readonly typed: string; readonly value: IfcValue } | { readonly derived: true } | readonly IfcValue[];
+export interface IfcFileText {
+  readonly header: { readonly schema: readonly string[] }; readonly fileSchema: string;
+  readonly has: (id: number) => boolean; readonly type: (id: number) => string | null;
+  readonly attr: (id: number, name: string) => IfcValue; readonly params: (id: number) => readonly IfcValue[] | null;
+  readonly ofType: (type: string, withSubtypes?: boolean) => readonly number[];
+  readonly inverse: (relation: string, attribute: string) => ReadonlyMap<number, readonly number[]>;
+}
+export function openIfc(text: string): IfcFileText;
+export function ifcFaults(file: IfcFileText): readonly { readonly id: number; readonly text: string }[];
+export interface InformationResult { readonly name: string; readonly applicable: number; /** Nothing in the file is what it is about, and it asks for at least one. */ readonly lacking: boolean; readonly versionMismatch: boolean; readonly failures: readonly { readonly id: number; readonly name: string; readonly facets: readonly { readonly asks: string; readonly code: string; readonly found: readonly string[] }[] }[] }
+export function checkInformation(requirements: string, file: IfcFileText): readonly InformationResult[];
 export interface FrameCoreRequest {
   readonly state: CoreState;
   /** Members that are built and then left out of every mark, sheet, machine file and list. */

@@ -71,7 +71,7 @@ describe("a one-story building", () => {
     expect(Object.fromEntries(kinds)).toEqual({ piece: 11, assembly: 6, plan: 1, elevation: 5, field: 1, anchor: 1 });
     expect(new Set(whole.report.drawings.map((d) => d.number)).size).toBe(25);
     for (const d of whole.report.drawings) expect(whole.files.map((f) => f.name)).toContain(d.file);
-    expect([".nc1", ".dxf", ".ifc", ".csv", ".json"].map((e) => whole.files.filter((f) => f.name.endsWith(e)).length)).toEqual([11, 6, 1, 7, 1]);
+    expect([".nc1", ".dxf", ".ifc", ".ids", ".csv", "_job-manifest.json", "_identity-map.json"].map((e) => whole.files.filter((f) => f.name.endsWith(e)).length)).toEqual([11, 6, 1, 1, 7, 1, 1]);
   });
 
   it("sets each base out from its own grid lines", () => {

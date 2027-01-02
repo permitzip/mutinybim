@@ -329,14 +329,24 @@ describe("kit reference declarations and examples", () => {
     expect(typeCheck(files)).toEqual([]);
   }, 120_000);
 
-  it("every standalone example runs and passes checkScriptOutput with current protocol and record features", async () => {
+  // Keep the per-test budget independent of catalogue growth. Each example
+  // still gets its own VM, real model slice, protocol checks and pack cleanup.
+  const standalone = [...KIT_ENTRIES, ...KIT_RECIPES].filter(
+    e => !NEEDS_MODEL_CONTENT.has(e.name) && !("needsModelContent" in e && e.needsModelContent),
+  );
+  const batchSize = 50;
+  const batches = Array.from({ length: Math.ceil(standalone.length / batchSize) }, (_, i) => ({
+    first: i * batchSize + 1,
+    last: Math.min((i + 1) * batchSize, standalone.length),
+    examples: standalone.slice(i * batchSize, (i + 1) * batchSize),
+  }));
+  it.each(batches)("standalone examples $first to $last run and pass checkScriptOutput with current protocol and record features", async ({ examples }) => {
     const m = head();
     // Include registered record gates as well as the protocol flags used by older examples.
     const features = [...new Set([...Object.values(PROTOCOL_FEATURES), ...serverProtocol().features])];
     const failures: { name: string; error: string }[] = [];
     const api = new API();
-    for (const e of [...KIT_ENTRIES, ...KIT_RECIPES]) {
-      if (NEEDS_MODEL_CONTENT.has(e.name) || ("needsModelContent" in e && e.needsModelContent)) continue;
+    for (const e of examples) {
       // These entries are runnable examples for a host that selected the add-on.
       // Only this model gets its extra classes, during both recording and replay.
       const addOn = e.name === "building.overheadDoor" ? OHDOOR_PACK : /^civil\.((revise)?soilBoring|readDiggs)$/i.test(e.name) ? GEOTECH_PACK : undefined;
