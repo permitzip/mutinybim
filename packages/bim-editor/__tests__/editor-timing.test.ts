@@ -59,3 +59,36 @@ it('bounds missing replies and disables incompatible measurements without throwi
   timing.redraw()
   expect(clock.measure).toHaveBeenCalledTimes(1)
 })
+
+it('does not count an overflow retry as a new first send when space opens', () => {
+  const { timing, clock, at } = timeline()
+  const pending = {}
+  for (let i = 0; i < 128; ++i) timing.sent(String(i))
+  timing.sent('overflow', pending)
+  timing.outcome('0', 'committed')
+  at(50)
+  timing.sent('overflow', pending)
+  timing.outcome('overflow', 'committed')
+  at(75)
+  timing.sent('new', {})
+  timing.outcome('new', 'rejected')
+  expect(clock.measure.mock.calls).toEqual([
+    ['mutinybim:editor:command-committed', { start: 5 }],
+    ['mutinybim:editor:command-rejected', { start: 75 }],
+  ])
+})
+
+it('keeps a broken clock out of connecting, sending and reopening', () => {
+  const fail = () => { throw Error('Clock unavailable') }
+  expect(editorTiming({ now: fail, clearMeasures: jest.fn(), measure: jest.fn() })).toBeNull()
+  for (const step of ['send', 'offline']) {
+    const { timing, clock } = timeline()
+    timing.status('live')
+    clock.now = fail
+    if (step === 'send') timing.sent('a')
+    timing.status('offline')
+    timing.status('live')
+    timing.redraw()
+    expect(clock.measure).toHaveBeenCalledTimes(1)
+  }
+})

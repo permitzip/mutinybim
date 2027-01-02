@@ -38,8 +38,9 @@ These entries publish no identifiers and make no network requests.
   backoff. It excludes time spent detecting a silent socket.
 - `command-committed` and `command-rejected` run from the first socket send to
   the matching outcome, including resends. At most 128 unanswered commands are
-  tracked. Commands queued before first send and attempts without an outcome
-  don't contribute to these durations.
+  tracked. A command skipped at capacity stays unmeasured on retry.
+  Queue time before first send and attempts without an outcome don't
+  contribute to these durations.
 
 Record failures separately when comparing runs. The timings cover completed
 steps only and do not include time before the editor creates the session.

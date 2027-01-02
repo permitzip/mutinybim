@@ -7,11 +7,22 @@ type Step = 'connect' | 'first-redraw' | 'reconnect' | 'command-committed' | 'co
 
 export function editorTiming(clock: Clock | undefined = globalThis.performance) {
   if (!clock?.measure || !clock.clearMeasures || !clock.now) return null
-  const start = clock.now()
+  let enabled = true
+  const now = () => {
+    try {
+      const time = clock.now()
+      if (Number.isFinite(time)) return time
+    } catch {
+      // Timing is optional, even if the clock becomes unavailable mid-session.
+    }
+    enabled = false
+    return null
+  }
+  const start = now()
+  if (start === null) return null
   let waiting: number | null = start
   let connected = false
   let drawn = false
-  let enabled = true
   const sent = new Map<string, number>()
   function finish(step: Step, from: number) {
     if (!enabled) return
@@ -26,7 +37,8 @@ export function editorTiming(clock: Clock | undefined = globalThis.performance) 
   }
   return {
     status(status: string) {
-      if (status === 'offline' && waiting === null) waiting = clock.now()
+      if (!enabled) return
+      if (status === 'offline' && waiting === null) waiting = now()
       if (status !== 'live' || waiting === null) return
       finish(connected ? 'reconnect' : 'connect', waiting)
       connected = true
@@ -37,9 +49,14 @@ export function editorTiming(clock: Clock | undefined = globalThis.performance) 
       drawn = true
       finish('first-redraw', start)
     },
-    sent(key: string) {
-      // Retain first send across retries. Bound storage even if replies never arrive.
-      if (enabled && sent.size < 128 && !sent.has(key)) sent.set(key, clock.now())
+    sent(key: string, pending?: { timingAttempted?: true }) {
+      if (!enabled || pending?.timingAttempted || sent.has(key)) return
+      // Remember an omitted first send on the existing pending edit. A retry
+      // after space opens must not look like a new, faster first send.
+      if (pending) pending.timingAttempted = true
+      if (sent.size >= 128) return
+      const from = now()
+      if (from !== null) sent.set(key, from)
     },
     outcome(key: string, status: 'committed' | 'rejected') {
       const from = sent.get(key)

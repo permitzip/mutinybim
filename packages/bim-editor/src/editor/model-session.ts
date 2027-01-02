@@ -739,7 +739,7 @@ export class ModelSession {
   /** Those of `undoing` the server has no record of: their entries are back on the list they came from. */
   private readonly putBack = new Set<string>()
   /** Your edits not answered yet, by request key, each with its place in the order they were sent. `other`: joins no list when saved. */
-  private readonly unsaved = new Map<string, { readonly seq: number; readonly kind: 'edit' | 'undo' | 'redo' | 'other' }>()
+  private readonly unsaved = new Map<string, { readonly seq: number; readonly kind: 'edit' | 'undo' | 'redo' | 'other'; timingAttempted?: true }>()
   /** What `step` is sending right now. */
   private stepping: 'undo' | 'redo' | null = null
   /** The keys of your edits that had a note (`onEditNote`). */
@@ -1578,7 +1578,7 @@ export class ModelSession {
           const key = sentCommandKey(data)
           if (key) {
             this.unanswered.push(key)
-            timing?.sent(key)
+            timing?.sent(key, this.unsaved.get(key))
           }
         },
         close: () => this.socket?.close(),
