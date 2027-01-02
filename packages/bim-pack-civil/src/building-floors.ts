@@ -1442,7 +1442,20 @@ function sortSlabs(elements: Elements, slabs: readonly Floor[], shapeless: reado
   }
   let copy: Elements | undefined;
   const own = (): Elements => (copy ??= setApart(elements));
-  const coveredBy = (s: Floor, accept: (el: BimElement) => boolean): boolean => { tally(2_000); return structureAboveAt({ elements: own() }, middleOf(s), s.topMm, accept) !== null; };
+  /** How many corners the kernel goes through at a point: those of each slab there and of its openings. */
+  const cornersAt = oncePer((from: Elements): ((p: Vec2) => number) => {
+    const all = elementsOfKind(from, "slab").map((slab) => {
+      const outline = withSoundCorners(slab).outline, stored: unknown = slab.placement?.kind === "area" ? slab.placement.holes : undefined, holes = Array.isArray(stored) ? Array.from<unknown>(stored) : [];
+      return { box: boxOf(outline), corners: outline.length + holes.reduce<number>((sum, hole) => sum + (Array.isArray(hole) ? hole.length : 0), 0) };
+    });
+    return (p) => all.reduce((sum, { box, corners }) => (p.x < box.west || p.x > box.east || p.y < box.south || p.y > box.north ? sum : sum + 50 + corners), all.length);
+  });
+  /** The lowest structure over the middle of `s`. However few are accepted, the kernel works out all of them there. */
+  const structureOver = (s: Floor, accept: (el: BimElement) => boolean): BimElement | undefined => {
+    if (isCounting()) tally(2_000 + 3 * cornersAt(own())(middleOf(s)));
+    return structureAboveAt({ elements: own() }, middleOf(s), s.topMm, accept)?.element;
+  };
+  const isCoveredNow = oncePer((s: Floor): boolean => structureOver(s, isLiveElement) !== undefined);
   /** The slabs under each slab. */
   const known = new Map<Floor, readonly Floor[]>();
   const lowerThan = (s: Floor): readonly Floor[] => known.get(s) ?? slabs.filter((o) => o.topMm < s.topMm - FLOOR_STEP_MM && couldOverlap(s, o));
@@ -1450,7 +1463,7 @@ function sortSlabs(elements: Elements, slabs: readonly Floor[], shapeless: reado
   const isRoof = (s: Floor, isUsed = (o: Floor): boolean => used.has(o)): boolean => {
     const under = known.get(s) ?? slabs.filter((o) => o.topMm < s.topMm - FLOOR_STEP_MM && overlaps(s, o));
     known.set(s, under);
-    return under.length > 0 && (s.raisedMm > FLOOR_STEP_MM || (under.some(isUsed) && !coveredBy(s, isLiveElement)));
+    return under.length > 0 && (s.raisedMm > FLOOR_STEP_MM || (under.some(isUsed) && !isCoveredNow(s)));
   };
   /** True when `s` is a pad of `o` if `o` is in use. */
   const canServe = (o: Floor, s: Floor): boolean => near(o.topMm, s.topMm) && s.areaMm2 <= o.areaMm2 * PAD_SHARE && mayBeBeside(s.box, o.box) && beside(s.outline, o.outline);
@@ -1468,9 +1481,15 @@ function sortSlabs(elements: Elements, slabs: readonly Floor[], shapeless: reado
     const maybeUsed = new Map<Floor, readonly (Room | Space)[]>();
     /** Slabs in use only by damaged rooms and spaces, which may have reached them or surely did. */
     const onlyBy = new Set<Floor>();
+    /** True when a wall that can be read shows a use of `s`. A trace that finds no way round looks at every wall near it, so it takes the longest. */
+    const isSurelyWalled = (s: Floor): boolean => {
+      const [from, among] = soundWalls(), isFound = isWalled(s, from, among);
+      tally((isFound ? 1_000 : 9_000) * among.filter((w) => near(w.baseMm, s.topMm)).length);
+      return isFound;
+    };
     for (const [s, first] of firstOn) {
       // Only if that room is damaged, look for something sound. A wall that can't be read shows no use then.
-      if (!first.damaged || rooms.some((r) => !r.damaged && isOn(r, s)) || readOr(() => isWalled(s, ...soundWalls()), false)) continue;
+      if (!first.damaged || rooms.some((r) => !r.damaged && isOn(r, s)) || readOr(() => isSurelyWalled(s), false)) continue;
       const by = rooms.flatMap((r) => (r.damaged && isOn(r, s) ? [r.damaged] : []));
       onlyBy.add(s);
       if (by.every(({ stored }) => mayMiss(s, stored))) maybeUsed.set(s, by.map(({ el }) => el));
@@ -1489,7 +1508,17 @@ function sortSlabs(elements: Elements, slabs: readonly Floor[], shapeless: reado
       } };
     });
     /** Every damaged slab that could be over another one: a roof too, which is never a floor itself. */
-    const overhead = elementsOfKind(elements, "slab").filter((slab) => isLiveElement(slab) && !isWholeOutline(slab.outline));
+    const overhead = elementsOfKind(elements, "slab").filter((slab) => isLiveElement(slab) && !isWholeOutline(slab.outline)), isOverhead = new Set<BimElement>(overhead);
+    /** The ones that cover a slab now, by what is left of them or an older placement. Undefined when that can't be read. */
+    const nowOver = oncePer((s: Floor): ReadonlySet<BimElement> | undefined => readOr(() => {
+      const found = new Set<BimElement>();
+      for (;;) {
+        const next = structureOver(s, (el) => isOverhead.has(el) && !found.has(el));
+        if (!next) return found;
+        found.add(next);
+      }
+    }, undefined));
+    const covers = (slab: Slab, s: Floor): boolean => nowOver(s)?.has(slab) ?? true;
     if (lost.length > 0) for (const w of walls) uses.push(useAt(w.baseMm, isWallLength(w.a, w.b) ? { reach: (stored) => toCarry(carryable(w, stored)), at: [w.a, w.b] } : {}));
     // Walls round a floor show a use though none of them runs over it. That only matters to a slab that may not be in use.
     if (lost.length > 0 && slabs.some((s) => !s.damaged && !(used.has(s) && !maybeUsed.has(s)))) for (const use of readOr(() => enclosedUses(elements, walls, lost), [])) uses.push(use);
@@ -1562,13 +1591,11 @@ function sortSlabs(elements: Elements, slabs: readonly Floor[], shapeless: reado
     /** True when a damaged slab can be high enough to cover `s`, and may hold its middle, or covers it now by an older placement. */
     const mayBeOver = (slab: Slab, s: Floor): boolean => readOr(() => {
       const p = middleOf(s), highestMm = (elementLevel(own(), slab)?.elevationMm ?? NaN) + highestTopAt(slab, p);
-      return (!(highestMm <= s.topMm + REST_MM) && holdsAt(own(), slab, p) !== false && mayHold(p, slab.outline)) || coveredBy(s, (el) => el === slab);
+      return (!(highestMm <= s.topMm + REST_MM) && holdsAt(own(), slab, p) !== false && mayHold(p, slab.outline)) || covers(slab, s);
     }, true);
     /** True when `s` is covered however the damaged slabs over it were, also if one of them doesn't cover it now. */
-    const isSurelyCovered = (s: Floor): boolean => {
-      const damaged = new Set<BimElement>(overhead);
-      return overhead.some((slab) => stillCovers(own(), slab, s)) || readOr(() => coveredBy(s, (el) => isLiveElement(el) && !damaged.has(el)), false);
-    };
+    const isSurelyCovered = (s: Floor): boolean =>
+      overhead.some((slab) => stillCovers(own(), slab, s)) || readOr(() => structureOver(s, (el) => isLiveElement(el) && !isOverhead.has(el)) !== undefined, false);
     /** The damaged records that hide whether `s` is a roof deck. */
     const mayRoof = (s: Floor, lostUnder: readonly Slab[]): (Slab | Room | Space)[] => {
       if (areaOf(s.pieces) <= MIN_OVERLAP_MM2) return [];
@@ -1579,11 +1606,11 @@ function sortSlabs(elements: Elements, slabs: readonly Floor[], shapeless: reado
       ];
       if (raised) return because;
       if (isSurelyCovered(s)) return [];
-      if (!readOr(() => coveredBy(s, isLiveElement), false)) return because;
+      if (!readOr(() => isCoveredNow(s), false)) return because;
       // A damaged slab above it may not have covered it.
       const over = overhead.filter((slab) => !stillCovers(own(), slab, s));
       if (because.length === 0 && !lowerThan(s).some((o) => isUsedWithout(o, s))) return [];
-      return [...because, ...over.filter((slab) => readOr(() => coveredBy(s, (el) => el === slab), true))];
+      return [...because, ...over.filter((slab) => covers(slab, s))];
     };
     const useBoxes = new Map<Use, Box>();
     const useBox = (use: Use): Box => {

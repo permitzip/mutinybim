@@ -2759,3 +2759,37 @@ it("gives no required number of stalls while the floor area isn't certain", () =
   expect(withPackSet(SET, () => evaluateSiteStatistics(enough)).doubtCauses).toMatchObject([{ id: "rm" }]);
   expect(lint(lost)).toContain("total 0, required count not certain");
 });
+
+it("takes no long time over a tower with openings under many roof panels that lost a corner", () => {
+  const plan = build(slab("s", [0, 0], [1_000, 1_000]), room("r", [5_000, 5_000], [12_000, 12_000])), { s, r, L1, L2: _, ...rest } = plan.elements, els: Record<string, unknown> = { ...rest };
+  const add = (id: string, level: string, outline: Vec2[], holes: Vec2[][] = []) => {
+    els[id] = { ...s, id, outline, partition: { level }, placement: { kind: "area", levelId: level, outline, holes, offsetMm: 0, vertical: "top" } };
+  };
+  const shafts = Array.from({ length: 72 }, (_, j) => Array.from({ length: 32 }, (_, k) => ({ x: -11_200 + 500 * (j % 8) + 100 * Math.cos((Math.PI * k) / 16), y: 2_000 + 500 * Math.floor(j / 8) + 100 * Math.sin((Math.PI * k) / 16) })));
+  for (let i = 0; i <= 40; i++) {
+    els[`F${i}`] = { ...L1, id: `F${i}`, name: `F${i}`, elevationMm: i * 3_600 };
+    if (i === 40) break;
+    els[`room${i}`] = { ...r, id: `room${i}`, number: `room${i}`, partition: { level: `F${i}` }, levelId: `F${i}` };
+    add(`floor${i}`, `F${i}`, box([-24_000, -24_000], [24_000, 24_000]), shafts);
+  }
+  for (let i = 0; i < 640; i++) {
+    const x = -24_000 + (i % 40) * 1_200, y = -24_000 + Math.floor(i / 40) * 3_000, outline = box([x, y], [x + 1_199, y + 2_999]);
+    add(`panel${i}`, "F40", i < 600 ? outline : outline.with(3, {} as Vec2));
+  }
+  const start = performance.now(), found = withPackSet(SET, () => evaluateSiteStatistics({ ...plan, elements: els as ModelState["elements"] }).totalGfaSqFt);
+  expect(performance.now() - start).toBeLessThan(10_000);
+  expect(found).toBe(992_002);
+}, 90_000);
+
+it("takes no long time over a row of open bays that only damaged rooms show in use", () => {
+  const plan = build(slab("s", [0, 0], [3_000, 6_000]), room("r", [0, 0], [3_000, 6_000]), wall("w", { x: 0, y: 0 }, { x: 0, y: 6_000 }, 3_000)), { s, r, w, ...rest } = plan.elements, els: Record<string, unknown> = { ...rest };
+  for (let i = 0; i < 600; i++) {
+    const x = (i % 100) * 3_000, y = Math.floor(i / 100) * 12_000, outline = box([x + 100, y + 100], [x + 2_900, y + 5_900]);
+    els[`slab${i}`] = { ...s, id: `slab${i}`, outline, placement: { kind: "area", levelId: "L1", outline, offsetMm: 0, vertical: "top" } };
+    els[`room${i}`] = { ...r, id: `room${i}`, number: `room${i}`, outline: outline.with(3, {} as Vec2) };
+    for (const [id, start, end] of [["side", { x, y }, { x, y: y + 6_000 }], ["back", { x, y: y + 6_000 }, { x: x + 3_000, y: y + 6_000 }]] as const) els[id + i] = { ...w, id: id + i, start, end, placement: { kind: "line", levelId: "L1", start, end, startOffsetMm: 0, endOffsetMm: 0 } };
+  }
+  const start = performance.now(), found = withPackSet(SET, () => evaluateSiteStatistics({ ...plan, elements: els as ModelState["elements"] }).totalGfaSqFt);
+  expect(performance.now() - start).toBeLessThan(10_000);
+  expect(found).toBe(104_883.5);
+}, 90_000);
