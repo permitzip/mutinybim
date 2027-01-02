@@ -42,6 +42,16 @@ test("turbulent supply preserves mass, transverse momentum, provenance and both 
   assert.equal(jetComparison(ports,samples.map(v => v.map(n => 0.7*n))).passed,false);
 });
 
+test("include the exact 20% diffuser tolerance endpoints", () => {
+  const jet = {direction:[1,0,0],stations:[
+    {distanceM:0.5,axialMps:0.7,weights:[[0,1]]},
+    {distanceM:1,axialMps:0.35,weights:[[1,1]]},
+  ]};
+  const passes = speed => jetComparison([{id:"S",jet,velocityMps:[1,0,0]}],
+    [[speed,0,0],[0.35,0,0]]).passed;
+  assert.deepEqual([0.7,0.84,0.840001,0.56,0.559999].map(passes),[true,true,false,true,false]);
+});
+
 test("reject incomplete profiles, impossible normal flux, out-of-room stations and arbitrary fields", () => {
   for (const change of [
     j => j.profile.jets[0].localDirection=[0,1,0],
