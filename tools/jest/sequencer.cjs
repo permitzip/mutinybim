@@ -29,6 +29,17 @@ const usesShowcase = (test) => /\b(?:createShowcaseDemoModel|copyOfShowcase|with
 /** Whether a suite waits for the findings that bim-first-party/testing/showcase.ts works out once per run. */
 const sharesLabels = (test) => path.basename(test.path).startsWith("showcase-") && /\b(?:checkAsBuilt|showcaseLabelFindings)\b/.test(source(test));
 
+/** Match checkAsBuilt's separate caches for the ruleset and printed project name.
+ * Only inspect the options at the call, not unrelated sheet rendering in the
+ * same test. Calls passing a variable use the default, unnamed group. This is
+ * only a scheduling hint. checkAsBuilt itself still decides what can be reused. */
+function labelFamily(test) {
+  const options = /\bcheckAsBuilt\s*\(\s*\w+\s*,\s*(\{[^)]*)\)/.exec(source(test))?.[1] ?? "";
+  const ruleset = /\bruleset\s*:\s*["']issue["']/.test(options) ? "issue" : "default";
+  const title = /\bprojectName\s*:\s*["']Showcase["']/.test(options) ? "named" : "unnamed";
+  return ruleset + "-" + title;
+}
+
 /**
  * CI splits the unit tests by measured time, not by count. Jest's own split
  * hashes paths into equal counts, which left one shard minutes longer than the
@@ -39,8 +50,8 @@ const sharesLabels = (test) => path.basename(test.path).startsWith("showcase-") 
  * on pull requests with `node tools/jest/durations.cjs --from-ci`). Every runner
  * computes the same split from the same list, including filtered runs.
  *
- * Suites that share the Showcase's label findings go to one shard together, so
- * one shard works them out instead of each.
+ * Keep suites that reuse the same Showcase label findings together. Different
+ * cache keys get separate weights so unrelated checks can run on other shards.
  */
 module.exports = class TestSequencer extends JestSequencer {
   constructor(options) {
@@ -54,9 +65,11 @@ module.exports = class TestSequencer extends JestSequencer {
     const splitJobs = new Set();
     const mine = [];
     const alone = tests.filter((test) => !sharesLabels(test));
-    const together = tests.filter(sharesLabels).sort((a, b) => seconds(b) - seconds(a) || byPath(a, b));
     const suites = alone.map((test) => ({ tests: [test], path: relative(test), seconds: seconds(test) }));
-    if (together.length) suites.push({ tests: together, path: relative(together[0]), seconds: together.reduce((sum, test) => sum + seconds(test), 0) });
+    for (const family of Map.groupBy(tests.filter(sharesLabels), labelFamily).values()) {
+      family.sort((a, b) => seconds(b) - seconds(a) || byPath(a, b));
+      suites.push({ tests: family, path: relative(family[0]), seconds: family.reduce((sum, test) => sum + seconds(test), 0) });
+    }
     suites.sort((a, b) => b.seconds - a.seconds || byPath(a, b));
     for (const suite of suites) {
       // Split suites and the nested Jest run that checks their coverage can each
