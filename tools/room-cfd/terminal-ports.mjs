@@ -1,6 +1,6 @@
 // SPDX-License-Identifier: Apache-2.0
 // Trusted case data. Names in the solver are generated here, never taken from BIM IDs.
-import { DENSITY_KG_M3, ENTHALPY_DATUM_K, SPECIFIC_HEAT_J_KG_K } from "./reference-air.mjs";
+import { checkSpecificHeat, DENSITY_KG_M3, ENTHALPY_DATUM_K, SPECIFIC_HEAT_J_KG_K } from "./reference-air.mjs";
 import { readFile } from "node:fs/promises";
 import { join } from "node:path";
 import { z } from "zod";
@@ -117,14 +117,15 @@ export function operatingPorts(ports, hvac) {
 // externalTemperature mixed condition with h = mass rate times cp per area.
 // Then h A (T_reservoir - T_face) + mass rate cp T_face carries the inlet
 // enthalpy. Meter both terms because local density and diffusivity can vary.
-export function portTemperature(p) {
+export function portTemperature(p,specificHeatJkgK=SPECIFIC_HEAT_J_KG_K) {
+  checkSpecificHeat(specificHeatJkgK);
   if (!supply(p) || p.flowM3s===0) return "type zeroGradient;";
   if (!(Number.isFinite(p.temperatureK) && p.temperatureK>=260 && p.temperatureK<=340)) {
     throw Error("Check inlet temperature.");
   }
   const value = "value uniform "+p.temperatureK+";";
   if (!p.band) return "type fixedValue; "+value;
-  const h = DENSITY_KG_M3*p.flowM3s*SPECIFIC_HEAT_J_KG_K/p.areaM2;
+  const h = DENSITY_KG_M3*p.flowM3s*specificHeatJkgK/p.areaM2;
   if (!(Number.isFinite(h) && h>0)) throw Error("Check the inlet band area and mass flow.");
   return "type externalTemperature; Ta constant "+p.temperatureK+"; h uniform "+h+"; "+value;
 }
@@ -178,7 +179,8 @@ export function terminalSensitivity(previous,current,durationS) {
 
 // Integrate measured mass flux and sum(phi*T) at the same substep endpoints as wall heat.
 // Use a common 293.15 K datum for all streams and positive heat into the air.
-export async function terminalBudget(cwd,ports,start,dt,steps) {
+export async function terminalBudget(cwd,ports,start,dt,steps,specificHeatJkgK=SPECIFIC_HEAT_J_KG_K) {
+  checkSpecificHeat(specificHeatJkgK);
   const read = async (p,key) => {
     const data = await readFile(join(cwd,"postProcessing",p.name+key,String(start),"surfaceFieldValue.dat"),"utf8");
     const area = Number(/^# Area\s*:\s*(\S+)/m.exec(data)?.[1]);
@@ -203,14 +205,14 @@ export async function terminalBudget(cwd,ports,start,dt,steps) {
       }
       // Incoming bands prescribe total heat using the upstream temperature.
       // Sum absolute errors to prevent cancellation across substeps.
-      if (supply(p) && p.band) inletErrorJ += Math.abs(SPECIFIC_HEAT_J_KG_K*(thermal[i]-p.temperatureK*kgS)+q[i])*dt;
+      if (supply(p) && p.band) inletErrorJ += Math.abs(specificHeatJkgK*(thermal[i]-p.temperatureK*kgS)+q[i])*dt;
       massKg += kgS*dt;
       diffusiveJ -= q[i]*dt;
-      advectiveJ -= SPECIFIC_HEAT_J_KG_K*(thermal[i]-ENTHALPY_DATUM_K*kgS)*dt;
+      advectiveJ -= specificHeatJkgK*(thermal[i]-ENTHALPY_DATUM_K*kgS)*dt;
     }
     if (!(inletErrorJ<=0.05*dt*steps)) throw Error("Unverified inlet band sensible heat.");
     records.push({id:p.id,kind:p.band ? "opening" : p.kind,patch:p.patch,areaM2:p.areaM2,massKg,advectiveJ,diffusiveJ,
-      heatJ:advectiveJ+diffusiveJ,temperatureK:p.flowM3s === 0 ? null : ENTHALPY_DATUM_K-advectiveJ/(SPECIFIC_HEAT_J_KG_K*massKg)});
+      heatJ:advectiveJ+diffusiveJ,temperatureK:p.flowM3s === 0 ? null : ENTHALPY_DATUM_K-advectiveJ/(specificHeatJkgK*massKg)});
   }
   const netJ = records.reduce((s,p) => s+p.heatJ,0);
   const imbalanceKg = records.reduce((s,p) => s+p.massKg,0);

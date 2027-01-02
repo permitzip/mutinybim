@@ -85,9 +85,12 @@ function systemLine({ systemId, report, refused }: ReturnType<typeof studyEach>[
     if (!heads.every(id => outlets.has(id)) || !printsAsWritten(governs))
       return blank("OUTLET_ID Use a distinct, printable ASCII ID that isn't a link for the governing sprinkler. plumbing.wetSystems still answers.");
     const curve = report.audit.supplyCurve;
+    const result = curve
+      ? `Q^${curve.exponent} ${curve.status === "above_range" ? "above" : "within"} ${printed(u.q(curve.residualGpm), 3)} ${u.flow} test`
+      : "Solved";
     return { system: systemId, outlets: String(report.audit.outlets.length), governs,
       entry: printed(u.p(report.entryPsi), 3), flow: printed(u.q(report.totalGpm), 3),
-      margin: !curve ? "No supply" : curve.marginPsi === null ? "Unknown" : printed(u.p(curve.marginPsi), 3), result: "Solved" };
+      margin: !curve ? "No supply" : curve.marginPsi === null ? "Unknown" : printed(u.p(curve.marginPsi), 3), result };
   } catch (error) {
     return blank(error instanceof Error ? error.message : "Value outside display range");
   }

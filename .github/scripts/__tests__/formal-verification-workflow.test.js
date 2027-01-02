@@ -8,9 +8,11 @@ const workflowPath = path.join(root, ".github/workflows/formal-verification.yml"
 const crosscheckPath = path.join(root, ".github/workflows/ifc-export-crosscheck.yml");
 const ciPath = path.join(root, ".github/workflows/ci.yml");
 
-const workflow = fs.readFileSync(workflowPath, "utf8");
-const crosscheck = fs.readFileSync(crosscheckPath, "utf8");
-const ci = fs.readFileSync(ciPath, "utf8");
+/** Text with LF line endings: a Windows checkout with core.autocrlf has CRLF on disk. */
+const lf = (text) => text.replace(/\r\n/g, "\n");
+const workflow = lf(fs.readFileSync(workflowPath, "utf8"));
+const crosscheck = lf(fs.readFileSync(crosscheckPath, "utf8"));
+const ci = lf(fs.readFileSync(ciPath, "utf8"));
 
 /** Extract a top-level YAML section (key at column 0 up to the next column-0 key). */
 function topSection(text, key) {
@@ -56,6 +58,13 @@ function extractActionUses(text) {
 }
 
 describe("opt-in formal verification GitHub Actions workflow (#2370)", () => {
+  test("reads a checkout with CRLF line endings the same as LF", () => {
+    const crlf = lf(workflow.replace(/\n/g, "\r\n"));
+    expect(crlf).toBe(workflow);
+    expect(topSection(crlf, "on")).toBe(topSection(workflow, "on"));
+    expect(extractRunBlocks(crlf)).toEqual(extractRunBlocks(workflow));
+  });
+
   test("triggers exclusively on manual workflow_dispatch with bounded tier and strict_signing inputs", () => {
     expect(workflow).not.toMatch(/\t/);
     const onSection = topSection(workflow, "on");

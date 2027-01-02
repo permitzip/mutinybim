@@ -54,6 +54,11 @@ export function velocitySheet(m: ModelState): Command[] {
       spaceId: "sp-103", solver: "Synthetic sample", runId: "demo", ranAt: "2026-01-01T00:00:00Z",
       grid: { x0Mm: 5900, y0Mm: 355, dxMm: 800, dyMm: 710, nx: 6, ny: 12, zMm: [900, 1800] },
       frames, unit: "m/s", printLayer: i, printFrame: 0,
+    }, {
+      runId: "demo", edgesMm: [Array.from({ length: 7 }, (_, j) => 5500 + j * 800),
+        Array.from({ length: 13 }, (_, j) => j * 710), [0, 1350, 2100]],
+      frames: frames.map(({seconds,vectors}) => ({ seconds,
+        temperaturesK: vectors.map((v,j) => v ? 295 - seconds * (1 - j % 6 / 6) : null) })),
     }),
     { type: "place_viewport", viewportId: "vp-" + viewId, sheetId, viewId, center: { x: 245 + i * 300, y: 315 }, scale: 24 },
   ]);

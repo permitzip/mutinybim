@@ -82,6 +82,10 @@ it("refuses undeclared and unavailable overlay links even if the host supplied e
     const typo = { ...spec, maxPonts: 50 };
     building.scanOverlay(ctx, typo);
   })).rejects.toThrow(/maxPonts/);
+  await expect(run({ pointClouds: true }, (ctx) => {
+    // Report the misspelled key even when it replaces a required one.
+    building.scanOverlay(ctx, { lnik: spec.link } as unknown as typeof spec);
+  })).rejects.toThrow(/lnik/);
 });
 
 it("reads the link as stated, cuts it and fits the room's walls", async () => {

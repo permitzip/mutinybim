@@ -8115,6 +8115,12 @@ export default defineScript({
     thermal.importVelocityFrames(ctx, plan, { spaceId, solver: "Synthetic", runId: "test-A", ranAt: "2026-01-01T00:00:00Z",
       unit: "m/s", grid: { x0Mm: 500, y0Mm: 500, dxMm: 1000, dyMm: 1000, nx: 10, ny: 6, zMm: [3900, 4800] },
       frames, printFrame: 1, printLayer: 0 });
+    thermal.attachTemperatureCloud(ctx, plan, {
+      runId: "test-A",
+      edgesMm: [Array.from({ length: 11 }, (_, i) => i * 1000), Array.from({ length: 7 }, (_, i) => i * 1000), [3000, 4350, 4800]],
+      frames: frames.map(({seconds, vectors}) => ({ seconds, temperaturesK: vectors.map((v,i) =>
+        v ? 295 - seconds * (1 - i % 10 / 10) : null) })),
+    });
     const sheet = documents.sheet(ctx, { number: "M-716", name: "Sample airflow only" });
     documents.place(ctx, sheet, plan, { x: units.mm(230), y: units.mm(200) });
     ctx.report("Airflow playback", { spaceId, plan, sheet, frames: frames.length });
@@ -16188,12 +16194,12 @@ export default defineScript({
 
 ## Effective device load
 
-Report R-01 on Showcase E-001 beside the connected load its circuit counts, including any connection type override.
+Report R-01 on Showcase E-001 beside the connected load its circuit counts, including any connection type override. Then list the motors on LP-U1 (E-205) whose typed load is counted instead of their horsepower, with both figures.
 
 Run it: `npm run example -- effective-device-load --showcase`, or paste it to an assistant connected to the tool server on the Showcase model. Source: [`packages/bim-script/examples/effective-device-load.ts`](../../packages/bim-script/examples/effective-device-load.ts).
 
 ```ts
-/** Read the load shown under Needs after choosing a connection type on Showcase R-01. */
+/** Read the load shown under Needs after choosing a connection type on Showcase R-01, and the motor loads panel LP-U1 set aside. */
 import { defineScript, electrical, units } from "@permitzip/bim-script";
 
 export default defineScript({
@@ -16215,6 +16221,12 @@ export default defineScript({
       needsVa: load === null ? null : units.in_(load, "VA"),
       circuitId: circuit?.linkId ?? null,
       memberVa: member?.va ?? null,
+    });
+    // BP-U1 on E-205 gives 1/2 hp and a typed 500 W. The panel counts the 500 W and keeps the other figure beside it.
+    const unit = ctx.read<{ links: { members: { name: string; va: number; motorSetAside?: { hp: number; va?: number } }[] }[]; demand: { notes: string[] } }>("electrical.loads", { panel: "lp-u1", nec_edition: "2023" });
+    ctx.report("Motor loads set aside on LP-U1", {
+      motors: unit.links.flatMap((l) => l.members).filter((m) => m.motorSetAside).map((m) => ({ name: m.name, countedVa: m.va, setAside: m.motorSetAside })),
+      notes: unit.demand.notes.filter((n) => n.includes("typed load")),
     });
   },
 });
@@ -23505,13 +23517,13 @@ export default defineScript({
 
 ## Check how far a trailer folds when it backs up
 
-Replays the three declarations charted on G-477. Pulling forward stays within the limit. Backing up 12 m passes it, and pulling forward again doesn't undo that. Starting exactly at the limit is not proven. Checks the hitch angle only, not what the trailer sweeps, and changes nothing.
+Replays the declarations charted on G-477. Pulling forward stays within the limit. Backing up 12 m passes it, and pulling forward again doesn't undo that. Starting exactly at the limit is not proven. In a tight turn, a hitch 2.2 m behind the axle swings past a limit that a hitch over the axle keeps within. Backing up a wagon folds both its joints, and the second passes its limit. Checks the angles only, not what the trailer sweeps, and changes nothing.
 
 Run it: `npm run example -- check-trailer-hitch`, or paste it to an assistant connected to the tool server. Source: [`packages/bim-script/examples/check-trailer-hitch.ts`](../../packages/bim-script/examples/check-trailer-hitch.ts).
 
 ```ts
 // SPDX-License-Identifier: Apache-2.0
-/** The declared paths on G-477: how far a centered trailer folds at its hitch. The angle only, not what the trailer sweeps. */
+/** The declared paths on G-477: how far a trailer folds at its hitch, and a wagon at both its joints. The angles only, not what the trailer sweeps. */
 import { checks, defineScript, type TrailerHitchInput } from "@permitzip/bim-script";
 
 export default defineScript({
@@ -23524,15 +23536,26 @@ export default defineScript({
       trailerAxleDistanceM: 8, initialAngleRad: [0.1, 0.1], limitRad: 0.3,
       segments: [{ signedLengthM: 10, curvaturePerM: 0 }],
     };
+    // 2.8 m around a 4 m radius is 40 degrees of turn.
+    const turn: TrailerHitchInput = { trailerAxleDistanceM: 4.5, initialAngleRad: [0, 0], limitRad: 0.6, segments: [{ signedLengthM: 2.8, curvaturePerM: 0.25 }] };
+    const wagon: TrailerHitchInput = {
+      trailerAxleDistanceM: 2, hitchSetBackM: 1, initialAngleRad: [0.05, 0.05], limitRad: 0.6,
+      secondJoint: { axleDistanceM: 3, initialAngleRad: [-0.05, -0.05], limitRad: 0.6 },
+      segments: [{ signedLengthM: -4.5, curvaturePerM: 0 }],
+    };
     const cases: readonly (readonly [string, TrailerHitchInput])[] = [
       ["Pull forward", forward],
       ["Back up, then pull forward", { ...forward, segments: [{ signedLengthM: -12, curvaturePerM: 0 }, { signedLengthM: 12, curvaturePerM: 0 }] }],
       ["Start at the limit", { ...forward, initialAngleRad: [0.3, 0.3] }],
+      ["Tight turn, hitch over the axle", turn],
+      ["Tight turn, hitch 2.2 m behind it", { ...turn, hitchSetBackM: 2.2 }],
+      ["Back up a wagon", wagon],
     ];
     for (const [name, input] of cases) {
       const { witness } = await checks.trailerHitch(input);
       const { check } = await checks.trailerHitch(input, { witness });
       ctx.report(name, check.status === "accepted" ? check.verdict : check.reason);
+      if (check.status === "accepted" && check.secondJoint) ctx.report(`${name}, second joint`, check.secondJoint.verdict);
     }
   },
 });
@@ -55746,8 +55769,12 @@ export default defineScript({
     const l1 = building.level(ctx, { name: "HS Level 1", elevation: ft(0) });
     const l2 = building.level(ctx, { name: "HS Level 2", elevation: ft(10) });
     const at = (x: number, y: number) => ({ x: inch(X0 + x), y: inch(Y0 + y) });
-    const wall = (level: string, from: [number, number], to: [number, number], height: number, thickness = 5.5) =>
-      building.wall(ctx, { level, from: at(...from), to: at(...to), thickness: inch(thickness), height: inch(height) });
+    const walls: string[] = [];
+    const wall = (level: string, from: [number, number], to: [number, number], height: number, thickness = 5.5) => {
+      const id = building.wall(ctx, { level, from: at(...from), to: at(...to), thickness: inch(thickness), height: inch(height) });
+      walls.push(id);
+      return id;
+    };
     for (const [level, height] of [[l1, LOWER], [l2, UPPER]] as const) {
       wall(level, [E, E], [L - E, E], height);
       wall(level, [E, W - E], [L - E, W - E], height);
@@ -55758,25 +55785,31 @@ export default defineScript({
     const closet = wall(l1, [300, 220], [360, 220], LOWER, 3.5);
     const floor = building.floor(ctx, { level: l2, thickness: inch(0.75), points: [at(0, 0), at(L, 0), at(L, W), at(0, W)] });
     // 2x8 at 6/12: a 2 in. heel at the walls' outer face, 12 in. in from the eave edge.
-    building.roof(ctx, { level: l2, form: "gable", slopeRise: 0.5, slopeDirectionDeg: 90, thickness: inch(1), baseOffset: inch(UPPER + 7.25 * Math.sqrt(1.25) - 2 - 6), points: [at(0, -12), at(L, -12), at(L, W + 12), at(0, W + 12)] });
+    const roof = building.roof(ctx, { level: l2, form: "gable", slopeRise: 0.5, slopeDirectionDeg: 90, thickness: inch(1), baseOffset: inch(UPPER + 7.25 * Math.sqrt(1.25) - 2 - 6), points: [at(0, -12), at(L, -12), at(L, W + 12), at(0, W + 12)] });
 
     // The engineer's choices: stock, spacing, and the longest spans to accept.
     const spec = {
+      only: [...walls, floor, roof],
       floors: { joistSize: "2x10", spacing: inch(16), maxSpan: ft(13), headerPlies: 2, trimmerPlies: 2 },
       roofs: { rafterSize: "2x8", spacing: inch(16), ridge: { kind: "beam", size: "3-2x12", postSize: "6x6", maxPostSpacing: ft(14) } },
       walls: { studSize: "2x6", studSpacing: inch(16), topPlates: 2, headerSize: "2-2x10", jacksPerSide: 1, kingsPerSide: 1, others: "non_bearing" },
     } as const;
+    // Before the floor is framed, both walls underneath it wait for a decision.
+    const pending = structural.proposeHouseFraming(ctx, { only: [middle, closet], walls: spec.walls });
+    ctx.report("Before framing the floor", pending.map((i) => ({ wall: i.key, action: i.action, possibleLoads: i.possibleLoads })));
     const items = structural.proposeHouseFraming(ctx, spec);
     const words = (i: (typeof items)[number]) => ({ item: i.key, action: i.action, pieces: i.members, because: i.because, findings: i.findings.map((f) => `${f.severity}: ${f.message}`) });
     ctx.report("1. Proposed", items.filter((i) => i.kind !== "wall" || i.elementIds[0] === middle || i.elementIds[0] === closet).map(words));
 
-    // The closet is 2x4: leave it out here and frame it on its own.
+    // The closet uses 2x4s. Check it on its own once the joists are in.
+    // If the floor is still undecided, its walls must wait, including the closet.
     const made = structural.applyHouseFraming(ctx, items, { skip: [`wall:${closet}`] });
-    structural.frameWall(ctx, { wall: closet, studSize: "2x4", studSpacing: inch(16), topPlates: 2, bearing: "non_bearing", headerSize: "2-2x6", jacksPerSide: 1, kingsPerSide: 1 });
+    const closetItems = structural.proposeHouseFraming(ctx, { only: [closet], walls: { ...spec.walls, studSize: "2x4", headerSize: "2-2x6" } });
+    const closetSets = structural.applyHouseFraming(ctx, closetItems);
     const floorId = made[`floor:${floor}`];
-    ctx.report("2. Applied", { sets: Object.keys(made).length, floor: floorId ? structural.floorFraming(ctx, floorId).schedule.map((r) => `${r.count} ${r.role.replace(/_/g, " ")} ${r.size}`) : [] });
+    ctx.report("2. Applied", { sets: Object.keys(made).length + Object.keys(closetSets).length, closet: closetItems.map(words), floor: floorId ? structural.floorFraming(ctx, floorId).schedule.map((r) => `${r.count} ${r.role.replace(/_/g, " ")} ${r.size}`) : [] });
 
-    // Again: everything is kept.
+    // The second proposal keeps every set we placed.
     ctx.report("3. Proposed again", structural.proposeHouseFraming(ctx, spec).map((i) => `${i.key}: ${i.action}`));
     ctx.label("House framing set up from stated lumber. SAMPLE sizes; not a design.");
   },
@@ -62512,7 +62545,7 @@ export default defineScript({
       {label:"Both at 15 psi",minimums:[{typeId:"T612-A-type",minimumPsi:15},{typeId:"T612-B-type",minimumPsi:15}]},
     ]});
     ctx.report("Cases",rows.map(row => "refused" in row ? row : {
-      label:row.label,entryPsi:row.report.entryPsi,marginPsi:row.report.audit.supplyCurve?.marginPsi ?? null,
+      label:row.label,entryPsi:row.report.entryPsi,supply:row.report.audit.supplyCurve ?? null,marginPsi:row.report.audit.supplyCurve?.marginPsi ?? null,
       change:row.delta,perPsi:row.sensitivity,withheld:row.withheld,snapshot:row.report.receipt.snapshotDigest,
     }));
     const sheet = documents.sheet(ctx,{id:"sheet-fp615",number:"FP-615",name:"WET PRESSURE CASES",
@@ -62537,7 +62570,7 @@ import { building, defineScript, parts, plumbing, units } from "@permitzip/bim-s
 
 export default defineScript({
   kind: "layout",
-  reads: { all: true },
+  reads: { all: true, calc: ["plumbing.fire_hydraulics"] },
   parameters: {},
   run(ctx) {
     const levelId = ctx.model.levels()[0]?.id ?? building.level(ctx, { name:"Level 1", elevation:units.mm(0) });
@@ -62565,7 +62598,13 @@ export default defineScript({
     if (!pipe) throw Error("Missing listed pipe for the entry run");
     if (!curve || curve.id !== markerId || curve.availablePsi === null || curve.marginPsi === null)
       throw Error("Expected an in-range entry comparison with complete loss coverage");
-    ctx.report("Entry supply", {curve, receipt:result.receipt});
+    // Same branch and pressure minimum. Keep the two methods and their full-precision margins separate.
+    const explicit = plumbing.fireHydraulics(ctx, {
+      design_density_gpm_sqft:0.1, c_factor:120, min_operating_psi:10,
+      branch_heads:[{id,k_factor:5.6,coverage_area_sqft:100,length_to_next_ft:5000/304.8,internal_diameter_in:pipe.listedBoreMm/25.4}],
+      water_supply:{static_psi:curve.staticPsi,residual_psi:curve.residualPsi,test_flow_gpm:curve.residualGpm,source:curve.source},
+    });
+    ctx.report("Entry supply", {curve, explicit:explicit.supply, receipt:result.receipt});
     const sheetId = "sheet-fp605";
     ctx.edit({type:"create_sheet",sheetId,number:"FP-605",name:"WET ENTRY SUPPLY",
       discipline:"fire_protection",group:"Fire protection",titleBlock:"ansi_b_mutinybim"});
@@ -62584,6 +62623,8 @@ export default defineScript({
       "Pressure drop scales with (flow / residual flow) raised to "+curve.exponent+". No extrapolation.",
     ]);
     note("demand",126,3.2,[
+      "Explicit Q^"+explicit.supply.exponent+"   /   "+explicit.supply.marginPsi.toFixed(3)+" psi margin   /   "+
+        (explicit.supply.extrapolated ? "extrapolated beyond " : "within ")+explicit.supply.testFlowGpm+" gpm test   /   "+explicit.status,
       id+"   /   K = 5.6 gpm per square root psi   /   10 psi minimum",
       "5000 mm level run   /   "+pipe.listedBoreMm.toFixed(3)+" mm bore, Schedule 40 black steel   /   Hazen-Williams C = 120",
     ]);
@@ -83584,7 +83625,7 @@ Run it: `npm run example -- scan-overlay`, or paste it to an assistant connected
 import { building, defineScript } from "@permitzip/bim-script";
 
 export default defineScript({
-  kind: "report",
+  kind: "layout",
   reads: { pointClouds: ["showcase-scan"] },
   parameters: {},
   run(ctx) {

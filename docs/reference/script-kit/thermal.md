@@ -32,6 +32,7 @@ Every example below is a complete script that passes the kit's checks; the kit's
 - [`thermal.unitOperatingModel`](#thermalunitoperatingmodel): Read how a packaged unit runs, worked out once from the unit's data, its sequence of operation and the run. `modes` has fan only, each cooling stage, subcooling and hot gas reheat, and each heating stage, with supply airflow, least outdoor airflow and capacity (the published table's curves, one rating, or missing).
 - [`thermal.checkCfdMeshes`](#thermalcheckcfdmeshes): Compare two or three successively finer runs of one case.
 - [`thermal.importVelocityFrames`](#thermalimportvelocityframes): Import external XYZ velocities for read-only playback in Thermal & loads.
+- [`thermal.attachTemperatureCloud`](#thermalattachtemperaturecloud): Show dynamic 3D temperature clouds and airflow arrows together in Thermal & loads → Airflow playback → Show in 3D.
 - [`thermal.hoodTracerBalance`](#thermalhoodtracerbalance): Balance measured gross tracer release, hood capture, spill and storage in one control volume.
 - [`thermal.importDesignDay`](#thermalimportdesignday): Save one external EnergyPlus design day on placed equipment.
 - [`thermal.occupiedAirSpeed`](#thermaloccupiedairspeed): Read a current velocity playback and screen all frames at selected occupied cells against a project air speed limit.
@@ -2006,6 +2007,69 @@ export default defineScript({
     thermal.importVelocityFrames(ctx, plan, { spaceId, solver: "Synthetic", runId: "test-A", ranAt: "2026-01-01T00:00:00Z",
       unit: "m/s", grid: { x0Mm: 500, y0Mm: 500, dxMm: 1000, dyMm: 1000, nx: 10, ny: 6, zMm: [3900, 4800] },
       frames, printFrame: 1, printLayer: 0 });
+    thermal.attachTemperatureCloud(ctx, plan, {
+      runId: "test-A",
+      edgesMm: [Array.from({ length: 11 }, (_, i) => i * 1000), Array.from({ length: 7 }, (_, i) => i * 1000), [3000, 4350, 4800]],
+      frames: frames.map(({seconds, vectors}) => ({ seconds, temperaturesK: vectors.map((v,i) =>
+        v ? 295 - seconds * (1 - i % 10 / 10) : null) })),
+    });
+    const sheet = documents.sheet(ctx, { number: "M-716", name: "Sample airflow only" });
+    documents.place(ctx, sheet, plan, { x: units.mm(230), y: units.mm(200) });
+    ctx.report("Airflow playback", { spaceId, plan, sheet, frames: frames.length });
+    ctx.label("Show synthetic velocity playback");
+  },
+});
+```
+
+</details>
+
+## thermal.attachTemperatureCloud
+
+Show dynamic 3D temperature clouds and airflow arrows together in Thermal & loads → Airflow playback → Show in 3D. Attach external temperature samples once to a current thermal.importVelocityFrames plan with reads: { all: true }. Match its runId and every frame time in seconds. Give three increasing arrays of absolute cell boundaries (X,Y,Z in mm, 2–129 edges per axis) covering the arrows and within the floor and ceiling. Give 260–340 K or null per cell, X fastest, then Y then Z. Use one fixed air mask and at most 32768 samples across all frames. Read view.props.velocityPlayback.temperatureCloud for the saved samples. A new velocity run clears the volume. Printed arrows stay unchanged. This import does not run or certify CFD.
+
+```ts
+attachTemperatureCloud(ctx: ScriptContext, viewId: string, spec: { runId: string, edgesMm: [number[], number[], number[]], frames: { seconds: number, temperaturesK: (number | null)[] }[] }): void
+```
+
+Topics: thermal, temperature clouds, airflow playback, 3D CFD
+
+Search phrases: temperature clouds, combined airflow, dynamic temperature cloud, 3D air temperatures, temperature and airflow, CFD temperature playback, thermal volume
+
+<details><summary>Example script</summary>
+
+```ts
+// SPDX-License-Identifier: Apache-2.0
+/** Run npm run example -- sampled-airflow. Synthetic samples only. */
+import { building, defineScript, documents, thermal, units } from "@permitzip/bim-script";
+
+export default defineScript({
+  kind: "layout",
+  reads: { all: true },
+  parameters: {},
+  run(ctx) {
+    ctx.note({ publicNote: "Added a synthetic airflow sequence to test playback. No solver was run." });
+    const level = building.level(ctx, { name: "Playback test", elevation: units.mm(3000) });
+    const point = (x: number, y: number) => ({ x: units.mm(x), y: units.mm(y) });
+    const spaceId = building.space(ctx, { level, name: "Test room", number: "DEMO-716",
+      outline: [point(0, 0), point(10000, 0), point(10000, 6000), point(0, 6000)] });
+    const plan = ctx.id("plan");
+    ctx.edit({ type: "create_view", viewId: plan, name: "Airflow playback test", viewType: "floor_plan",
+      props: { level: "Playback test", scale: 50, discipline: "architecture", showReferenceDisciplines: [], hiddenCategories: ["grids", "run_labels", "part_marks", "opening_tags", "space_labels"] },
+      crop: { min: { x: -500, y: -1800 }, max: { x: 10500, y: 6500 } } });
+    const frames = [0, 0.5, 1.5, 3].map(seconds => ({
+      seconds,
+      vectors: Array.from({ length: 120 }, (_, i): [number, number, number] | null =>
+        i % 60 === 22 ? null : [0.12, 0.1 * (seconds - 1), i < 60 ? 0.03 : -0.02]),
+    }));
+    thermal.importVelocityFrames(ctx, plan, { spaceId, solver: "Synthetic", runId: "test-A", ranAt: "2026-01-01T00:00:00Z",
+      unit: "m/s", grid: { x0Mm: 500, y0Mm: 500, dxMm: 1000, dyMm: 1000, nx: 10, ny: 6, zMm: [3900, 4800] },
+      frames, printFrame: 1, printLayer: 0 });
+    thermal.attachTemperatureCloud(ctx, plan, {
+      runId: "test-A",
+      edgesMm: [Array.from({ length: 11 }, (_, i) => i * 1000), Array.from({ length: 7 }, (_, i) => i * 1000), [3000, 4350, 4800]],
+      frames: frames.map(({seconds, vectors}) => ({ seconds, temperaturesK: vectors.map((v,i) =>
+        v ? 295 - seconds * (1 - i % 10 / 10) : null) })),
+    });
     const sheet = documents.sheet(ctx, { number: "M-716", name: "Sample airflow only" });
     documents.place(ctx, sheet, plan, { x: units.mm(230), y: units.mm(200) });
     ctx.report("Airflow playback", { spaceId, plan, sheet, frames: frames.length });

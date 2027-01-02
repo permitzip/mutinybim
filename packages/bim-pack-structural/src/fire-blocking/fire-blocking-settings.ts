@@ -47,7 +47,7 @@ export function materialGap(m: FireBlockingScope["material"], depthMm: number | 
   if (!b) return "which batts they are, how high and thick, and what holds them in place is not stated (R302.11.1 item 7, R302.11.1.2)";
   if (b.product !== "unfaced_glass_fiber") return null;
   if (b.heightIn < GLASS_FIBER_MIN_IN - 1e-6) return `unfaced glass fiber batts are ${say(b.heightIn * 25.4)} high, under the ${say(GLASS_FIBER_MIN_IN * 25.4)} of R302.11.1.2`;
-  if (depthMm !== null && b.thicknessIn * 25.4 < depthMm - 1) return `unfaced glass fiber batts ${say(b.thicknessIn * 25.4)} thick don't fill a stud space ${say(depthMm)} deep (R302.11.1.2)`;
+  if (depthMm !== null && b.thicknessIn * 25.4 < depthMm - 1e-6) return `unfaced glass fiber batts ${say(b.thicknessIn * 25.4)} thick don't fill a stud space ${say(depthMm)} deep (R302.11.1.2)`;
   return null;
 }
 

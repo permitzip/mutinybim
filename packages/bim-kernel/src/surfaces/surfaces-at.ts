@@ -11,6 +11,8 @@ import { pointInOutline } from "../propose/perimeter";
 import { containsPoint } from "../spaces/space-geometry";
 import { spaceAt } from "../spaces/space-index";
 import { hostSupport, partBaseMm, standsOnRow, standsOnWord } from "../spatial";
+import { activePackSet } from "../packs/scope";
+import type { PackSet } from "../packs/set";
 import { recordsOfKinds } from "../store";
 import type { BimElement, ElementId, Level, ModelState, Vec2 } from "../types";
 import { importSourceOf } from "../import/source-of";
@@ -29,7 +31,7 @@ import { faceHoldsUp, isRoofSlab, surfaceFaceKinds, surfaceFaceRow, type FacePai
  * the point and, where none is drawn, a space's stated ceiling height win over
  * what a linked model shows, and the answer says when two disagree. Typed
  * ceilings come from their own plan-grid index (`ceilings/ceiling-index.ts`). No pass over the model per ask: our slabs go into a plan grid
- * once per set of slab objects (an edit that touches no slab keeps it), each
+ * per pack set (unchanged slabs and add-on outlines keep it across edits), each
  * linked model's slabs, roofs and ceilings into a plan grid once per linked
  * revision (or index object when it names none), and an ask reads the one
  * cell under the point (plus the few surfaces too wide to grid). The space
@@ -324,36 +326,62 @@ interface NativeFace {
   readonly outline: readonly Vec2[];
 }
 
+/** One identity per active pack set. PackSet clears its memos when the installed base changes. */
+function faceRows(set: PackSet) {
+  const kinds = surfaceFaceKinds(set).filter((kind) => surfaceFaceRow(kind, set)?.role !== "ceiling");
+  return { kinds, roofs: new Set(kinds.filter((kind) => surfaceFaceRow(kind, set)?.role === "roof")) };
+}
+
+type FaceRows = ReturnType<typeof faceRows>;
+type Footprint = ReturnType<SurfaceFaceRow["footprint"]>;
+
 interface NativeFaceGrid {
+  readonly rows: FaceRows;
   readonly records: readonly BimElement[];
+  /** One entry per add-on record in order, including records with no outline yet. */
+  readonly footprints: readonly Footprint[];
   readonly grid: OutlineGrid<NativeFace>;
 }
 
-/** Our faced elements in a plan grid per elements record; a revision whose faced elements are the same objects as the last one's reuses its grid. */
-const facedByElements = new WeakMap<object, NativeFaceGrid>();
+const facedByElements = new WeakMap<object, WeakMap<FaceRows, NativeFaceGrid>>();
 let lastFaceGrid: NativeFaceGrid | null = null;
 
-function nativeFaceGrid(model: Pick<ModelState, "elements">): OutlineGrid<NativeFace> {
-  const hit = facedByElements.get(model.elements);
-  if (hit) return hit.grid;
-  const kinds = surfaceFaceKinds().filter((k) => surfaceFaceRow(k)?.role !== "ceiling");
-  const records = recordsOfKinds(model.elements, kinds);
-  const last = lastFaceGrid;
-  const same = last !== null && last.records.length === records.length && records.every((s, i) => last.records[i] === s);
-  let entry: NativeFaceGrid;
-  if (same && last) entry = last;
-  else {
-    const faced: NativeFace[] = [];
-    for (const el of records) {
-      const row = surfaceFaceRow(el.kind);
-      const outline = row?.footprint(el, model.elements);
-      if (row && outline) faced.push({ el, row, outline });
-    }
-    entry = { records, grid: new OutlineGrid(GRID_MM, containsPoint, faced) };
+function nativeFaceGrid({ elements }: Pick<ModelState, "elements">): NativeFaceGrid {
+  const set = activePackSet();
+  const rows = set.memo("kernel.surface_face#grid", faceRows);
+  let byRows = facedByElements.get(elements);
+  if (!byRows) {
+    byRows = new WeakMap();
+    facedByElements.set(elements, byRows);
   }
-  facedByElements.set(model.elements, entry);
+  const hit = byRows.get(rows);
+  if (hit) return hit;
+
+  const records = recordsOfKinds(elements, rows.kinds);
+  // Only the built-in slab is known to read its own outline alone. A pack's
+  // footprint may depend on any record. Give it this exact view, so readers
+  // tracking dependencies see the lookup even if the outline is unchanged.
+  const footprints: Footprint[] = [];
+  for (const el of records) {
+    if (el.kind !== "slab") footprints.push(surfaceFaceRow(el.kind, set)?.footprint(el, elements) ?? null);
+  }
+  const last = lastFaceGrid;
+  if (last?.rows === rows && last.records.length === records.length && records.every((el, i) => last.records[i] === el)
+      && footprints.every((outline, i) => last.footprints[i] === outline)) {
+    byRows.set(rows, last);
+    return last;
+  }
+  const faced: NativeFace[] = [];
+  let index = 0;
+  for (const el of records) {
+    const row = surfaceFaceRow(el.kind, set);
+    const outline = el.kind === "slab" ? row?.footprint(el, elements) : footprints[index++];
+    if (row && outline) faced.push({ el, row, outline });
+  }
+  const entry = { rows, records, footprints, grid: new OutlineGrid(GRID_MM, containsPoint, faced) };
+  byRows.set(rows, entry);
   lastFaceGrid = entry;
-  return entry.grid;
+  return entry;
 }
 
 /** A roof top over a plan point, in world mm. */
@@ -374,20 +402,21 @@ export interface HighestRoof {
   readonly unmeasured: RoofTopAt | null;
 }
 
-const importedRoofs = new WeakMap<object, ReadonlySet<string>>();
+const importedRoofs = new WeakMap<NativeFaceGrid, ReadonlySet<string>>();
 const importKey = (version: string, link: string | null, globalId: string): string => JSON.stringify([version, link, globalId]);
 
 /** The linked roofs that came into this model as roofs of its own, by the import record each one keeps. */
-function importedRoofKeys(elements: ModelState["elements"]): ReadonlySet<string> {
-  let keys = importedRoofs.get(elements);
+function importedRoofKeys(entry: NativeFaceGrid): ReadonlySet<string> {
+  let keys = importedRoofs.get(entry);
   if (!keys) {
     const found = new Set<string>();
-    for (const el of recordsOfKinds(elements, surfaceFaceKinds().filter((k) => surfaceFaceRow(k)?.role === "roof"))) {
+    for (const el of entry.records) {
+      if (!entry.rows.roofs.has(el.kind)) continue;
       const from = importSourceOf(el);
       if (from) for (const id of [from.globalId, ...from.partGlobalIds]) found.add(importKey(from.source, from.referenceId, id));
     }
     keys = found;
-    importedRoofs.set(elements, keys);
+    importedRoofs.set(entry, keys);
   }
   return keys;
 }
@@ -401,14 +430,15 @@ function importedRoofKeys(elements: ModelState["elements"]): ReadonlySet<string>
 export function highestRoofAt(model: Pick<ModelState, "elements">, point: Vec2, linked: readonly LinkedSurfaceSource[] = []): HighestRoof {
   let top: RoofTopAt | null = null;
   let unmeasured: RoofTopAt | null = null;
-  for (const { el, row } of nativeFaceGrid(model).at(point)) {
+  const entry = nativeFaceGrid(model);
+  for (const { el, row } of entry.grid.at(point)) {
     if (row.role !== "roof") continue;
     const face = row.faceAt(el, model.elements, point);
     if (face && (top === null || face.top > top.topMm)) top = { topMm: face.top, linked: null };
   }
   for (const source of linked) {
     for (const { element: e } of linkedRoofsOver(source, point)) {
-      if (importedRoofKeys(model.elements).has(importKey(source.versionId ?? source.modelId, source.linkId ?? null, e.globalId))) continue;
+      if (importedRoofKeys(entry).has(importKey(source.versionId ?? source.modelId, source.linkId ?? null, e.globalId))) continue;
       const measured = e.trianglesMm !== undefined && linkedFacesUsable(e.trianglesMm);
       const topMm = measured && e.trianglesMm ? linkedTopAt(e.trianglesMm, point.x, point.y) : e.box[5];
       if (topMm === undefined) continue;
@@ -429,7 +459,6 @@ export function highestRoofTopAt(model: Pick<ModelState, "elements">, point: Vec
 /** Drop the face grid read from a working record an edit is still writing (a later write must not see a stale grid). */
 export function forgetSurfaceIndexes(elements: object): void {
   facedByElements.delete(elements);
-  importedRoofs.delete(elements);
 }
 
 function faceOrigin(f: NativeFace): SurfaceOrigin {
@@ -452,7 +481,7 @@ const ROOF_STRIP_MM = 1;
  * shares with what is left of that roof. `middle` when nothing is left of it.
  */
 export function roofedPointIn(model: Pick<ModelState, "elements">, outline: readonly Vec2[], middle: Vec2): Vec2 {
-  const openedAt = (p: Vec2) => nativeFaceGrid(model).at(p).filter((f) => (f.row.role === "roof" || isRoofSlab(model.elements, f.el)) && inDrawnHole(f.el, p));
+  const openedAt = (p: Vec2) => nativeFaceGrid(model).grid.at(p).filter((f) => (f.row.role === "roof" || isRoofSlab(model.elements, f.el)) && inDrawnHole(f.el, p));
   const opened = openedAt(middle);
   if (opened.length === 0) return middle;
   const room = areaConvexPieces(outline);
@@ -472,7 +501,7 @@ export function roofedPointIn(model: Pick<ModelState, "elements">, outline: read
 
 /** Our faced elements over a plan point with their faces there, leaving out a slab or a roof where the point is in one of its drawn holes. */
 function* nativeFacesAt(model: Pick<ModelState, "elements">, point: Vec2, includeOpenings = false): Generator<{ readonly f: NativeFace; readonly face: FacePair; readonly opening: boolean }> {
-  for (const f of nativeFaceGrid(model).at(point)) {
+  for (const f of nativeFaceGrid(model).grid.at(point)) {
     const opening = f.el.kind === "slab" ? inSlabOpening(f.el, point) : inDrawnHole(f.el, point);
     if (opening && !includeOpenings) continue;
     const face = f.row.faceAt(f.el, model.elements, point);

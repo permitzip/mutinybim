@@ -774,7 +774,12 @@ function detectPlaceholderReasons(value: unknown, currentPath = "$"): readonly s
   return reasons;
 }
 
-function validateCaptureFile(
+/**
+ * Check one capture file on disk: present, non-empty, valid JSON, a capture
+ * envelope for `declaredProbeId`, no placeholder markers and, when
+ * `requireRedacted`, no personal data. Returns one message per problem.
+ */
+export function validateCaptureFile(
   declaredProbeId: ProbeId,
   filePath: string,
   label: string,

@@ -1020,6 +1020,16 @@ export class LintEngine {
     // Resolve the emitted rule, including add-on rules, once per run. Version 1
     // keeps its legacy representation. An explicit finding version still wins.
     let versions: Map<string, string> | undefined;
+    // Reports, groups and level filters read a finding's level by name. A rule may hold only the level's id.
+    let levels: { readonly names: ReadonlySet<string>; readonly byId: ReadonlyMap<string, string> } | undefined;
+    const levelName = (given: string): string => {
+      if (given === "") return given;
+      if (!levels) {
+        const all = recordsOfKinds(elements, ["level"]).flatMap((el) => (el.kind === "level" ? [el] : []));
+        levels = { names: new Set(all.map((el) => el.name)), byId: new Map(all.map((el) => [el.id, el.name])) };
+      }
+      return levels.names.has(given) ? given : levels.byId.get(given) ?? given;
+    };
     const resolvedPolicy = policyForModel(opts.policy ?? modelPolicyFor(model.modelId), model.modelId);
     const ctx: RuleContext = {
       model,
@@ -1078,7 +1088,8 @@ export class LintEngine {
       emit: (f) => {
         const elementIds = [...new Set(f.elementIds)].sort();
         const linked: LinkedRef[] | undefined = f.linked ? [...f.linked] : undefined;
-        const { subject: said, group, ...rest } = f;
+        const { subject: said, group, ...given } = f;
+        const rest = { ...given, at: { ...given.at, level: levelName(given.at.level) } };
         const subject = said?.trim();
         const keys = group ? groupFindingKeys(f.rule, group, linked, subject) : { id: findingId(f.rule, elementIds, linked ?? [], subject) };
         const { id } = keys;

@@ -7,10 +7,10 @@
 // check-suppressions.mjs compares the allowances with the PR base.
 import { execFileSync, spawnSync } from "node:child_process";
 import { existsSync, readFileSync, writeFileSync } from "node:fs";
-import { dirname, resolve } from "node:path";
+import { resolve } from "node:path";
 import { ESLint } from "eslint";
-import ts from "typescript";
 import { parseSuppressionCounts } from "./suppression-counts.mjs";
+import { filesWithoutProject } from "./typed-lint-projects.mjs";
 
 const BASELINE = "typed-lint-suppressions.json";
 const CANARY = "eslint/typed-lint-canary/canary.ts";
@@ -42,25 +42,6 @@ async function productFiles() {
     if (config?.rules?.["@typescript-eslint/no-explicit-any"]?.[0] === 2) files.push(file);
   }
   return files;
-}
-
-// What `strict` turns on. packages/tsconfig.json says why alwaysStrict is left out.
-const strictFlags = ts.optionDeclarations.filter(({ name, strictFlag }) => strictFlag && name !== "alwaysStrict").map(({ name }) => name);
-
-/** Files whose nearest tsconfig.json leaves them out or isn't strict. The root one only sets JSX for tsx. */
-function filesWithoutProject(files) {
-  const host = { ...ts.sys, onUnRecoverableConfigFileDiagnostic: () => {} };
-  const members = new Map();
-  return files.filter((file) => {
-    const path = ts.findConfigFile(dirname(resolve(file)), ts.sys.fileExists);
-    if (!path) return true;
-    if (!members.has(path)) {
-      const { options = {}, fileNames } = ts.getParsedCommandLineOfConfigFile(path, {}, host) ?? {};
-      const strict = strictFlags.length > 0 && strictFlags.every((flag) => options[flag] ?? options.strict);
-      members.set(path, new Set(strict ? fileNames : []));
-    }
-    return !members.get(path).has(resolve(file));
-  });
 }
 
 function oxlint(...args) {

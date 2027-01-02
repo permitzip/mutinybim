@@ -10,6 +10,7 @@ import { gridArcOf, isReadonlyArray, branchApprovalsOf, coordinationPolicyEquals
 import type { Actor, BimElement, Command, CommandRequest, Connection, DisplayContext, DuctInsulation, ElementId, FittingChoice, FittingSlot, IntakeChoice, Level, ModelState, ParamDef, ParamValue, PartInstance, PartMount, PartTypeDefinition, PartTypeElement, RouteEndpoint, RouteJoin, RunFitting, RunPoint, RunSegment, RunSize, SelectionScopeKind, SystemKind, Vec2, WorkFrame, ReferenceSnapCandidates } from '@permitzip/bim-kernel'
 import type { DesignLimitSources } from '@permitzip/bim-kernel/policy'
 import type { AskChange, AskPlace } from '@permitzip/bim-sync/meetings'
+import { editorTiming } from './editor-timing'
 import { askExample } from './meet/ask-example'
 import type { Shown } from './meet/proposed'
 import { WalkLine } from './walk/walk-line'
@@ -738,7 +739,7 @@ export class ModelSession {
   /** Those of `undoing` the server has no record of: their entries are back on the list they came from. */
   private readonly putBack = new Set<string>()
   /** Your edits not answered yet, by request key, each with its place in the order they were sent. `other`: joins no list when saved. */
-  private readonly unsaved = new Map<string, { readonly seq: number; readonly kind: 'edit' | 'undo' | 'redo' | 'other' }>()
+  private readonly unsaved = new Map<string, { readonly seq: number; readonly kind: 'edit' | 'undo' | 'redo' | 'other'; timingAttempted?: true }>()
   /** What `step` is sending right now. */
   private stepping: 'undo' | 'redo' | null = null
   /** The keys of your edits that had a note (`onEditNote`). */
@@ -1533,6 +1534,7 @@ export class ModelSession {
   }
 
   private connect(sync: SyncModule, authority: { url: string; modelId: string }) {
+    const timing = editorTiming()
     this.copyCanWrite = undefined
     this.copyCanManage = undefined
     this.authority = authority
@@ -1553,6 +1555,7 @@ export class ModelSession {
       this.accepted = client.confirmedModel()
       if (firstModel && this.loadingRefIds.size > 0) this.events.onPhase('')
       this.redraw()
+      timing?.redraw()
       this.askStarterLevel()
     }
     const arrive = async (viewer: ModelViewer3D) => {
@@ -1573,7 +1576,10 @@ export class ModelSession {
           this.socket.send(data)
           if (this.askedSince === null && expectsAnswer(data)) this.askedSince = Date.now()
           const key = sentCommandKey(data)
-          if (key) this.unanswered.push(key)
+          if (key) {
+            this.unanswered.push(key)
+            timing?.sent(key, this.unsaved.get(key))
+          }
         },
         close: () => this.socket?.close(),
       },
@@ -1602,6 +1608,7 @@ export class ModelSession {
           if (!waits) void arrive(this.viewer)
         },
         onStatus: (status) => {
+          timing?.status(status)
           this.status = status
           if (status === 'offline') {
             // Someone who can only view still can't edit while the line is down. The next welcome says it again.
@@ -1643,8 +1650,12 @@ export class ModelSession {
         onSaveUnfound: (request) => {
           if (client === this.client) this.returnEntry(request.idempotencyKey)
         },
-        onOutcome: (request, outcome, recovered) => this.settleOutcome(request, outcome, recovered),
+        onOutcome: (request, outcome, recovered) => {
+          timing?.outcome(request.idempotencyKey, outcome.status)
+          this.settleOutcome(request, outcome, recovered)
+        },
         onModelReset: (info) => {
+          timing?.resetCommands()
           // The client dropped every unsaved edit without answering them one by one.
           this.predictedIds.clear()
           this.unsaved.clear()

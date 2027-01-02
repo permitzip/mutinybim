@@ -31,4 +31,4 @@ export { BLOCKS_CALC_FEATURE, renderCalcBlock, type CalcBlockContext } from "./c
 export { DEFAULT_FIELD_BLOCK_WIDTH_MM, fieldBlockParagraphs, type FrozenBlocks } from "./sheet-block";
 export { BLOCK_TABLE_SEPARATOR, blockTextTable, modelBlock, modelBlockKind, modelBlocks, renderModelBlock, type BlockTextTable, type ModelBlockKind, type ModelBlockRef } from "./placements";
 export { optionPieces, readOptionPieces } from "./option-text";
-export { walkDeck, type WalkDeck, type WalkDeckOptions, type WalkSlide } from "./walk-deck";
+export { type WalkDeck, type WalkDeckOptions, type WalkSlide } from "./walk-deck";

@@ -2368,10 +2368,10 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(result.report?.map((row) => (row.value as { verdict?: string }).verdict)).toEqual(["met", "met", "met", "not_proven", "met", "short"]);
   }, 120_000);
 
-  it("check-trailer-hitch tells the three declared paths apart without saving", async () => {
+  it("check-trailer-hitch tells its declared paths apart, and a wagon's two joints, without saving", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["check-trailer-hitch"] ?? "", { repoRoot: REPO_ROOT });
     expect(result.steps).toBe(0);
-    expect(result.report?.map((row) => row.value)).toEqual(["within_declared_limit", "outside_declared_limit", "not_proven"]);
+    expect(result.report?.map((row) => row.value)).toEqual(["within_declared_limit", "outside_declared_limit", "not_proven", "within_declared_limit", "outside_declared_limit", "outside_declared_limit", "outside_declared_limit"]);
   }, 120_000);
 
   it("check-driven-arm independently replays the G-451 stick at the peg without saving", async () => {
@@ -2570,6 +2570,10 @@ describe("examples: every showcase script runs through the core tools", () => {
     });
     expect(demo.steps).toBe(0);
     expect(demo.report?.[0]?.value).toEqual({ device: "rec-105", needsVa: 180, circuitId: "ckt-lp-rec", memberVa: 180 });
+    expect(demo.report?.[1]?.value).toEqual({
+      motors: [{ name: "BP-U1", countedVa: 500, setAside: { hp: 0.5, va: expect.closeTo(1123.2, 6) } }],
+      notes: ["BP-U1 counts its typed load, 500 VA, not the 1,123 VA its 0.5 hp gives."],
+    });
   }, 120_000);
 
   // #2323: declared simultaneous-load scenarios, read on a sample panel and placed as a live block.

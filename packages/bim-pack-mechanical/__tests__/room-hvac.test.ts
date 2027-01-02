@@ -1,6 +1,6 @@
 /** @jest-environment node */
 // SPDX-License-Identifier: Apache-2.0
-import { canonicalJson } from "@permitzip/bim-kernel";
+import { asElementId, canonicalJson } from "@permitzip/bim-kernel";
 import { K15Model, lib } from "../../bim-kernel/__tests__/k15-fixtures";
 import { roomHVAC, roomTerminalsRead } from "../src/airflow/room-terminals";
 
@@ -52,6 +52,49 @@ test("reads authored openings, a serving unit and its outdoor flow through a com
   expect(canonicalJson(m.head)).toBe(before);
 });
 
+test("follows the connector's bound airflow parameter and refuses unverified defaults", () => {
+  const readWith = (mode: "authored" | "type" | "default" | "unrelated" | "pack") => {
+    const { m, read } = office();
+    const part = m.part("s");
+    const type = m.head.elements[part.typeId];
+    if (type?.kind !== "part_type") throw Error("Missing terminal type");
+    const definition = structuredClone(type.definition);
+    const parameter = definition.instanceParams.find(p => p.name === "airflow");
+    if (!parameter) throw Error("Missing airflow parameter");
+    parameter.name = "design_cfm";
+    parameter.default = 300;
+    const connector = definition.connectors.find(c => c.domain === "duct");
+    if (!connector) throw Error("Missing duct connector");
+    connector.flow = { param: "design_cfm" };
+    definition.source = {
+      kind: "revit", familyName: "Study", typeName: "Plate",
+      revitCategory: "Air Terminals", boundingBoxGeometry: false,
+    };
+    const values = { ...part.values };
+    delete values.airflow;
+    values["mechanical.supply_temperature"] = 14;
+    if (mode === "authored") values.design_cfm = 300;
+    if (mode === "type") definition.typeValues = { ...definition.typeValues, design_cfm: 300 };
+    if (mode === "unrelated") values.airflow = 200;
+    if (mode === "pack") values["mechanical.airflow"] = 300;
+    const typeId = asElementId("imported:plate");
+    m.head = { ...m.head, elements: { ...m.head.elements,
+      [typeId]: { ...type, id: typeId, definition }, s: { ...part, typeId, values } } };
+    return read();
+  };
+
+  for (const mode of ["authored", "type"] as const) {
+    const result = readWith(mode);
+    expect(result.issues).toEqual([]);
+    expect(result.modelTerminals?.find(t => t.id === "s")).toBeDefined();
+  }
+  for (const mode of ["default", "unrelated", "pack"] as const) {
+    const result = readWith(mode);
+    expect(result.modelTerminals).toBeUndefined();
+    expect(result.issues).toEqual(["s needs an authored airflow on the terminal."]);
+  }
+});
+
 test("service links supply equipment data and downstream supply conditions take precedence", () => {
   const { m, set, read } = office();
   expect(read().modelTerminals).toBeUndefined();
@@ -61,6 +104,28 @@ test("service links supply equipment data and downstream supply conditions take 
   set("s", { [temperature]: 16 });
   expect(read().modelTerminals?.find(t => t.id === "s")?.temperatureK).toBe(289.15);
   expect(read().sources.find(t => t.id === "s")).toMatchObject({ handlerId: "unit", temperatureSource: "s." + temperature });
+});
+
+test("ignores unit assignments on non-HVAC zones while keeping air zones", () => {
+  const { m, read } = office();
+  m.ok({ type: "create_zone", zoneId: "fire", purpose: "fire_area", name: "Fire", spaceIds: ["room"], servedBy: "unit" });
+  const alone = read();
+  expect(alone.sources.find(row => row.id === "s")?.handlerId).toBeUndefined();
+  expect(alone.sources.find(row => row.id === "r")?.handlerId).toBeUndefined();
+  expect(alone.issues.join(" ")).toMatch(/s needs mechanical\.supply_temperature/);
+
+  m.ok({ type: "create_zone", zoneId: "zone", purpose: "thermal", name: "Serving", spaceIds: ["room"], servedBy: "unit" });
+  expect(read().sources.find(row => row.id === "s")).toMatchObject({ handlerId: "unit", temperatureSource: "unit." + temperature });
+});
+
+test("does not let a fire area make a thermal zone's handler ambiguous", () => {
+  const { m, read } = office();
+  m.place("second", lib("builtin:rtu-5-ton@3"), 9000, 1800, 3400, "Other");
+  m.ok({ type: "create_zone", zoneId: "zone", purpose: "thermal", name: "Serving", spaceIds: ["room"], servedBy: "unit" });
+  m.ok({ type: "create_zone", zoneId: "fire", purpose: "fire_area", name: "Fire", spaceIds: ["room"], servedBy: "second" });
+  const hvac = read();
+  expect(hvac.issues).toEqual([]);
+  expect(hvac.sources.find(row => row.id === "s")?.handlerId).toBe("unit");
 });
 
 test("refuses ambiguous service and missing or conflicting project facts without substituting plate or neck sizes", () => {
@@ -95,4 +160,31 @@ test("reads a documented equipment temperature in Fahrenheit and rejects conflic
   set("unit", { [temperature]: 10 });
   expect(read().issues.join(" ")).toMatch(/Reconcile/);
   expect(read().modelTerminals).toBeUndefined();
+});
+
+test("a fire assignment cannot claim a grille through an open return plenum", () => {
+  const { m, read } = office();
+  m.ok({ type: "set_parameters", id: "unit", scope: "instance",
+    connectorDispositions: { return: { status: "open_as_designed", reason: "Open to the ceiling plenum" } } });
+  m.ok({ type: "create_zone", zoneId: "fire", purpose: "fire_area", name: "Fire", spaceIds: ["room"], servedBy: "unit" });
+  expect(read().sources.find(t => t.id === "r")?.handlerId).toBeUndefined();
+
+  m.place("other", lib("builtin:rtu-5-ton@3"), 9000, 1800, 3400, "Other");
+  m.ok({ type: "create_zone", zoneId: "air", purpose: "ventilation", name: "Air", spaceIds: ["room"], servedBy: "other" });
+  expect(read().sources.find(t => t.id === "r")?.handlerId).toBe("other");
+});
+
+test("an explicit return link precedes a grille inferred from a plenum", () => {
+  const { m, read } = office();
+  m.ok({ type: "set_parameters", id: "unit", scope: "instance",
+    connectorDispositions: { return: { status: "open_as_designed", reason: "Open to the ceiling plenum" } } });
+  m.ok({ type: "create_zone", zoneId: "air", purpose: "thermal", name: "Air", spaceIds: ["room"], servedBy: "unit" });
+  expect(read().sources.find(t => t.id === "r")?.handlerId).toBe("unit");
+  m.place("other", lib("builtin:rtu-5-ton@3"), 9000, 1800, 3400, "Other");
+  m.ok({ type: "create_service_link", linkId: "link", adapter: "mechanical", sourceId: "other", sourcePort: "return",
+    members: [{ elementId: "r", connector: "neck" }], design: { mechanical: { flowCfm: 220 } } });
+  const hvac = read();
+  expect(hvac.issues).toEqual([]);
+  expect(hvac.sources.find(t => t.id === "r")?.handlerId).toBe("other");
+  expect(hvac.sources.find(t => t.id === "s")?.handlerId).toBe("unit");
 });
