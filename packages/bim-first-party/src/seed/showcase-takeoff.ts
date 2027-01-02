@@ -70,6 +70,7 @@ import { LADDER_GROUP } from "./showcase-ladder";
 import { SERVICE_CALL_GROUP } from "./showcase-service-call";
 import { SHOWCASE_INSIDE } from "./showcase-see-inside";
 import { WHEEL_LOADS_GROUP } from "./showcase-wheel-loads";
+import { HILL_TOW_GROUP } from "./showcase-hill-tow";
 import { YARD_GROUP } from "./showcase-yard";
 import { DIGGER_GROUP } from "./showcase-digger";
 import { EXCLUDE_PLAYABLE_PARTS } from "./showcase-playable-parts";
@@ -240,6 +241,7 @@ export const SHOWCASE_STUDY_GROUPS = [
   VEHICLE_STEER_SHOWCASE.groupId,
   YARD_GROUP,
   WHEEL_LOADS_GROUP,
+  HILL_TOW_GROUP,
   CARRY_GROUP,
   TIMED_VEHICLE_PAIR_GROUP,
   DIGGER_GROUP,

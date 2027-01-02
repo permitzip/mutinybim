@@ -281,6 +281,7 @@ import { showcaseLadderSheet } from "./showcase-ladder";
 import { showcaseServiceCallSheet } from "./showcase-service-call";
 import { SEE_INSIDE_AIR_SYSTEM, SEE_INSIDE_WATER_SYSTEM, showcaseSeeInsideSheet } from "./showcase-see-inside";
 import { showcaseWheelLoadsSheet } from "./showcase-wheel-loads";
+import { showcaseHillTowSheet } from "./showcase-hill-tow";
 import { showcaseYardSheet } from "./showcase-yard";
 import { showcaseDiggerSheet } from "./showcase-digger";
 import { showcaseHollowMetalSheet } from "./showcase-hollow-metal";
@@ -9738,6 +9739,8 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseYardSheet());
   // G-480: how hard each wheel of that same dumper presses, skip down and raised, checked by the check-wheel-loads script.
   m = runCmds(m, showcaseWheelLoadsSheet());
+  // G-481: whether that dumper can pull a trailer up a slope, by which wheels drive, checked by the check-hill-tow script.
+  m = runCmds(m, showcaseHillTowSheet());
   // G-453: a digger to drive in a walk: boom, stick, bucket and slew on keys, rams that stay on their pins, and a test weight that hangs plumb.
   m = runCmds(m, showcaseDiggerSheet());
   // G-454: a hangar door, a counterweight bridge, a gantry crane and a jib crane to walk up to and work.

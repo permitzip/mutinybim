@@ -16091,6 +16091,88 @@ export interface WheelLoadReport {
   axles: readonly WheelLoadInfo[];
   total: MeasureRange;
 }
+/** The lowest and the highest, as plain shares of a load: [0.45, 0.55]. */
+export type ShareRange = readonly [low: number, high: number];
+/** The most a tire pushes along the ground over the load on it: before it slips, and once it slides or spins. Each is taken as you state it, even if spinning is the higher one. Leave one out if nobody measured it, and what rests on it is not_proven. */
+export interface HillGrip { holding?: ShareRange; spinning?: ShareRange }
+export interface HillTrailerSpec {
+  /** All of it, load included: a mass or a force. */
+  weight: MeasureRange;
+  /** Its center of mass, on its center line: how far from the hitch, and how high above the ground. */
+  center: { fromHitch: MeasureRange; up: MeasureRange };
+  /** One or two axles, by distance from the hitch, nearest first. Its wheels only roll: no brakes. */
+  axles: readonly Measure[];
+  /** Left wheel to right wheel, on a cross slope. */
+  track?: Measure;
+  /** Rolling drag of its wheels over the load on them, with snow, mud or sand pushed aside. */
+  drag: ShareRange;
+  /** Push down on the vehicle at the hitch. Two axles only: one axle settles it, and on a slope it can lift. */
+  down?: MeasureRange;
+  /** Where the vehicle holds it, in the vehicle part's own frame, on its center line. */
+  hitch: PlaceRange;
+  /** On a cross slope: whether its wheels slide sideways. */
+  grip?: HillGrip;
+}
+export interface HillTowSpec {
+  /** A placed part with wheels that turn, modeled level, or its id. */
+  part: string | { readonly id: string };
+  /**
+   * Its two axles, and every wheel that stands on the ground, by the id of its piece in the part's model. Each is drawn
+   * round about its axle, and nothing else on the part reaches the ground.
+   */
+  axles: readonly { id: string; wheels: readonly string[] }[];
+  /** All of it, load and driver included: a mass or a force. */
+  weight: MeasureRange;
+  /** Its center of mass, load included. */
+  center: PlaceRange;
+  /** grade rises ahead and crossSlope rises to the left, both rise over run in plan. Below zero the rear is uphill, so up means backing up. */
+  ground: { grade: Measure; crossSlope: Measure };
+  /** Rolling drag of its wheels over the load on them, with snow, mud or sand pushed aside. */
+  drag: ShareRange;
+  /** Which axles drive. Both only when locked together. lighterSide is for an open differential: the lighter wheel's part of the axle's load, at most 0.5. Left out, the two share by load. */
+  drives: { axles: readonly string[]; between?: "locked"; lighterSide?: ShareRange };
+  /** Which axles brake. Both only when locked, or braked in step with load. */
+  brakes: { axles: readonly string[]; between?: "locked" };
+  grip: {
+    /** before_drag: the whole push of the tire, as a wheel torque test gives it. after_drag: what was left once drag was off, as a pull at the hitch gives it. */
+    counts: "before_drag" | "after_drag";
+    /** after_drag only: what that test had lost to drag, over the load on its own driven wheels. */
+    lostInTest?: ShareRange;
+    /** By axle id. */
+    axles: Readonly<Record<string, HillGrip>>;
+  };
+  tow?: HillTrailerSpec;
+}
+/** met: it works in every case of what was declared. short: in none. not_proven: in some, or a grip wasn't stated. */
+export type HillVerdict = "met" | "short" | "not_proven";
+export interface HillMoveReport {
+  verdict: HillVerdict;
+  /** What the driving or braked wheels need, as the stated grip counts it. Null when a wheel may lift or it may tip. */
+  gripNeeded: ShareRange | null;
+  /** What the other axles and "the tow" need, to not slide sideways. Empty when nothing pushes it sideways: no cross slope, and its weight on the center line. */
+  sideGripNeeded: Readonly<Record<string, ShareRange>>;
+  /** What those wheels must put on the ground along the slope, every other wheel's drag included. */
+  force: MeasureRange | null;
+  axleLoads: Readonly<Record<string, MeasureRange>> | null;
+  /** On the vehicle. along is above zero when the tow pulls away from it, and below when it shoves. down below zero lifts. */
+  hitch: { along: MeasureRange; down: MeasureRange } | null;
+  towAxleLoads: readonly MeasureRange[] | null;
+  /** Whether every wheel stays down and nothing tips sideways. */
+  stands: "yes" | "maybe" | "no";
+  reasons: readonly string[];
+}
+/** sureUpTo: every slope from level to this one works. Null when level isn't sure. sureNotAt: the gentlest slope found past it that is sure not to work, if any up to 100%. */
+export interface HillSlopeReport { sureUpTo: Measure | null; sureNotAt: Measure | null }
+export interface HillTowReport {
+  partId: string;
+  forwardDeg: number;
+  up: HillMoveReport;
+  hold: HillMoveReport;
+  /** driven: whether drag beats the slope, so the driving wheels must push it down, the grip that needs, and what the other axles and the tow then need to not slide sideways. */
+  down: HillMoveReport & { driven: { needed: "yes" | "maybe" | "no"; gripNeeded: ShareRange | null; sideGripNeeded: Readonly<Record<string, ShareRange>> } };
+  slopes: { up: HillSlopeReport; hold: HillSlopeReport; down: HillSlopeReport };
+  spinning: { climbs: HillVerdict; holds: HillVerdict; stopsSlide: HillVerdict; outcome: "keeps climbing" | "sits and spins" | "slides back, brakes stop it" | "slides away" | "not proven" };
+}
 type TrailerHitchVerdict = "within_declared_limit" | "outside_declared_limit" | "not_proven";
 export interface TrailerHitchInput {
   /** Hitch to axle, or to the front axle when there is a second joint. */

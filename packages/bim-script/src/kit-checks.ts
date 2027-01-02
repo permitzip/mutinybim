@@ -108,7 +108,10 @@ import { assertKnownOptions, knownOptionKeys, nearestOf } from "./option-keys";
 import { refuseExtraUnit } from "./length-option";
 import { dockLeveller } from "./kit-dock-leveller";
 import { wheelLoads } from "./kit-wheel-loads";
-export type { MeasureRange, PlaceRange, WheelLoadInfo, WheelLoadReport, WheelLoadSpec } from "./kit-wheel-loads";
+export type { WheelLoadInfo, WheelLoadReport, WheelLoadSpec } from "./kit-wheel-loads";
+import { hillTow } from "./kit-hill-tow";
+export type { HillGrip, HillMoveReport, HillSlopeReport, HillTowReport, HillTowSpec, HillTrailerSpec, HillVerdict, ShareRange } from "./kit-hill-tow";
+export type { MeasureRange, PlaceRange } from "./measure-ranges";
 import { placedPartFit } from "./kit-placed-fit";
 export type { PlacedPartFitSpec } from "./kit-placed-fit";
 export type { PartPlacementAnswer } from "@permitzip/bim-moves";
@@ -2528,6 +2531,7 @@ export const checks = {
   drivenMotion,
   trailerHitch,
   wheelLoads,
+  hillTow,
   move,
   placedPartFit,
   /** Check a move (slide, turn/slew, steered vehicle, path) or standing position against live operational site-safety zones. */

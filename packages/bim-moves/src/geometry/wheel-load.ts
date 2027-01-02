@@ -24,10 +24,12 @@ export const STANDARD_GRAVITY = 9.80665;
 /** Where a wheel touches, in the vehicle's own frame. */
 export interface WheelContact { readonly id: string; readonly axle: string; readonly xMm: number; readonly yMm: number }
 export interface WheelLoadLimit { readonly on: "axle" | "wheel"; readonly id: string; readonly maxN?: Interval; readonly minN?: Interval }
+export type VehicleWeight = { readonly massKg: Interval } | { readonly forceN: Interval };
+export const weightOf = (weight: VehicleWeight): Interval => ("massKg" in weight ? mul(given(weight.massKg), exactly(STANDARD_GRAVITY)) : given(weight.forceN));
 /** Lengths are metres in the vehicle's own frame, with z above the ground its wheels stand on. */
 export interface WheelLoadInput {
   readonly wheels: readonly WheelContact[];
-  readonly weight: { readonly massKg: Interval } | { readonly forceN: Interval };
+  readonly weight: VehicleWeight;
   readonly center: { readonly x: Interval; readonly y: Interval; readonly z: Interval };
   /** Which way is ahead: degrees counterclockwise from +x. */
   readonly forwardDeg: number;
@@ -70,11 +72,11 @@ export interface WheelLoadAnswer {
 
 const MAX_WHEELS = 16;
 const ZERO: Interval = [0, 0], MM = reciprocal(exactly(1000));
-const clean = (x: number): boolean => Number.isFinite(x) && Math.abs(x) <= 1e9;
-const ordered = ([lo, hi]: Interval): boolean => clean(lo) && clean(hi) && lo <= hi;
+export const clean = (x: number): boolean => Number.isFinite(x) && Math.abs(x) <= 1e9;
+export const ordered = ([lo, hi]: Interval): boolean => clean(lo) && clean(hi) && lo <= hi;
 const total = (all: readonly Interval[]): Interval => all.reduce(add, ZERO);
 /** An input in its base unit was rounded once getting there. */
-const given = ([lo, hi]: Interval): Interval => outward(lo, hi);
+export const given = ([lo, hi]: Interval): Interval => outward(lo, hi);
 
 /** "a", "a and b", or "a, b and c". */
 export const listed = (all: readonly string[]): string => (all.length < 3 ? all.join(" and ") : `${all.slice(0, -1).join(", ")} and ${all.at(-1) ?? ""}`);
@@ -130,19 +132,22 @@ function supportsOf({ wheels, balanced }: WheelLoadInput): Support[] {
 type Spot = Pick<Support, "x" | "y">;
 const area = (a: Spot, b: Spot, c: Spot): Interval => sub(mul(sub(b.x, a.x), sub(c.y, a.y)), mul(sub(b.y, a.y), sub(c.x, a.x)));
 
+export const aheadOf = (forwardDeg: number) => { const turn = mul(exactly(forwardDeg), DEG_TO_RAD); return { x: cosine(turn), y: sine(turn) }; };
+/** Straight up's parts ahead and to the left along the ground z = grade * ahead + crossSlope * left, both measured level, and square to it. */
+export function slopeParts(grade: number, crossSlope: number) {
+  const g = exactly(grade), c = exactly(crossSlope), run = add([1, 1], square(g)), all = add(run, square(c));
+  return { fore: mul(g, reciprocal(root(run))), left: mul(c, reciprocal(root(mul(run, all)))), square: reciprocal(root(all)) };
+}
 /** Straight up, and straight ahead along the ground, in the vehicle's frame. z is square to the ground. */
 function directions({ forwardDeg, grade, crossSlope }: WheelLoadInput) {
-  const turn = mul(exactly(forwardDeg), DEG_TO_RAD), ahead = { x: cosine(turn), y: sine(turn) };
-  const g = exactly(grade), c = exactly(crossSlope), run = add([1, 1], square(g)), all = add(run, square(c));
-  // The ground is z = grade * ahead + crossSlope * left, both measured level. These are straight up's parts along it.
-  const up = reciprocal(root(all)), fore = mul(g, reciprocal(root(run))), left = mul(c, reciprocal(root(mul(run, all))));
+  const ahead = aheadOf(forwardDeg), { fore, left, square: up } = slopeParts(grade, crossSlope);
   return { ahead, up: { x: sub(mul(fore, ahead.x), mul(left, ahead.y)), y: add(mul(fore, ahead.y), mul(left, ahead.x)), z: up } };
 }
 
 /** Everything the loads rest on, with each input widened for its own rounding. */
 function forcesOf(q: WheelLoadInput) {
   const { ahead, up } = directions(q);
-  const weight = "massKg" in q.weight ? mul(given(q.weight.massKg), exactly(STANDARD_GRAVITY)) : given(q.weight.forceN);
+  const weight = weightOf(q.weight);
   const center = { x: given(q.center.x), y: given(q.center.y), z: given(q.center.z) };
   const bar = q.drawbar ?? { backN: ZERO, downN: ZERO, at: { x: ZERO, y: ZERO, z: ZERO } };
   const down = given(bar.downN), hitch = { x: given(bar.at.x), y: given(bar.at.y) };

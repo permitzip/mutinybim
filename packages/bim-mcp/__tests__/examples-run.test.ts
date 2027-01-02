@@ -2368,6 +2368,12 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(result.report?.map((row) => (row.value as { verdict?: string }).verdict)).toEqual(["met", "met", "met", "not_proven", "met", "short"]);
   }, 120_000);
 
+  it("check-hill-tow answers for the dumper on G-481 without saving", async () => {
+    const result = await runExample(KIT_EXAMPLE_SOURCES["check-hill-tow"] ?? "", { repoRoot: REPO_ROOT, start: freshShowcase() });
+    expect(result.steps).toBe(0);
+    expect(result.report?.map((row) => (row.value as { up?: string }).up)).toEqual(["met", "met", "not_proven", "met"]);
+  }, 120_000);
+
   it("check-trailer-hitch tells its declared paths apart, and a wagon's two joints, without saving", async () => {
     const result = await runExample(KIT_EXAMPLE_SOURCES["check-trailer-hitch"] ?? "", { repoRoot: REPO_ROOT });
     expect(result.steps).toBe(0);

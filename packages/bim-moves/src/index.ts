@@ -71,3 +71,7 @@ export { checkPartPlacement, type PartPlacementSpec, type PartPlacementAnswer } 
 // How hard each wheel of a placed vehicle presses: balance over declared ranges. No tire, strength or stability rating.
 export { checkWheelLoads, type ModeledWheel, type PartWheelLoadAsk, type PartWheelLoads } from "./wheels-of-part";
 export { wheelLoads, type WheelContact, type WheelLoadAnswer, type WheelLoadInput, type WheelLoadLimit, type WheelLoadRow, type WheelLoadTip, type WheelLoadVerdict } from "./geometry/wheel-load";
+
+// Whether a placed vehicle can pull, hold or lower a tow on a slope, for a stated grip: balance only, with no table of surfaces.
+export { checkHillTow, type PartHillTow, type PartHillTowAsk } from "./tow-of-part";
+export { hillTow, type HillDown, type HillMove, type HillSlopes, type HillTow, type HillTowAnswer, type HillTowInput, type StatedGrip } from "./geometry/hill-tow";

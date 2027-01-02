@@ -18,7 +18,7 @@ export interface PartWheelLoadAsk extends Omit<WheelLoadInput, "wheels" | "forwa
 }
 
 /** Drawn sizes are exact, so this is only for what turning a wheel rounds off. */
-const SAME_MM = 0.01;
+export const SAME_MM = 0.01;
 type Refused = { readonly refused: string };
 interface Box { readonly min: readonly number[]; readonly max: readonly number[] }
 interface Wheels { readonly wheels: readonly ModeledWheel[]; readonly groundMm: readonly [number, number]; readonly forwardDeg: number; readonly alsoDown: readonly string[] }
@@ -28,7 +28,7 @@ type Turning = Extract<PartModel3["joints"][number], { kind: "revolute" }>;
  * The wheels of a placed part, from its own model: each one's middle and radius are its drawn solid's, carried to where
  * the joints now put it. Reads that one part and its type, whatever else the model holds.
  */
-function readWheels(model: ModelState, partId: string, axles: PartWheelLoadAsk["axles"]): Wheels | Refused {
+export function readWheels(model: ModelState, partId: string, axles: PartWheelLoadAsk["axles"]): Wheels | Refused {
   const part = model.elements[partId], type = part?.kind === "part" ? model.elements[part.typeId] : undefined;
   if (part?.kind !== "part" || type?.kind !== "part_type") return { refused: `"${partId}" isn't a placed part this run can read.` };
   const def = type.definition, mechanism = def.model;
@@ -108,14 +108,17 @@ function readWheels(model: ModelState, partId: string, axles: PartWheelLoadAsk["
   return { wheels, groundMm: [low, high], forwardDeg: driveOf(def)?.forwardDeg ?? DEFAULT_DRIVE_FORWARD_DEG, alsoDown };
 }
 
+/** Heights above the ground instead of the part's origin. What is on the ground can round to a hair under it. */
+export function aboveGround([low, high]: readonly [number, number]): (z: Interval) => Interval {
+  const ground = mul([low, high], reciprocal(exactly(1000)));
+  return z => { const [from, to] = sub(z, ground); return [from > -SAME_MM / 1000 ? Math.max(0, from) : from, to]; };
+}
+
 /** `wheelLoads` for a placed part, from its own modeled wheels. Nothing is assumed for what the part doesn't hold: its weight and center of mass are asked for. */
 export function checkWheelLoads(model: ModelState, ask: PartWheelLoadAsk): PartWheelLoads | Refused {
   const { partId, axles, ...rest } = ask, read = readWheels(model, partId, axles);
   if ("refused" in read) return read;
-  const { wheels, groundMm: [low, high], forwardDeg, alsoDown } = read;
-  const ground = mul([low, high], reciprocal(exactly(1000)));
-  /** Above the ground instead of the part's origin. What is on the ground can round to a hair under it. */
-  const above = (z: Interval): Interval => { const [from, to] = sub(z, ground); return [from > -SAME_MM / 1000 ? Math.max(0, from) : from, to]; };
+  const { wheels, groundMm, forwardDeg, alsoDown } = read, above = aboveGround(groundMm);
   const answer = wheelLoads({
     ...rest, wheels, forwardDeg, center: { ...rest.center, z: above(rest.center.z) },
     ...(rest.drawbar ? { drawbar: { ...rest.drawbar, at: { ...rest.drawbar.at, z: above(rest.drawbar.at.z) } } } : {}),

@@ -2044,6 +2044,7 @@ describe("createShowcaseDemoModel", () => {
       "G-478",
       "G-479",
       "G-480",
+      "G-481",
       "G-499",
       "G-700",
       "G-704",
@@ -2803,6 +2804,11 @@ describe("createShowcaseDemoModel", () => {
         // The dumper from G-452, twice. bim-script's wheel-loads test works the recorded loads out again.
         const printed = joined(sceneToSvg(scene)).replace(/\u00a0/g, " ");
         for (const text of ["WHEELS-1", "WHEELS-2", "Front left", "4.0 to 24.1", "MET", "NOT PROVEN", "SHORT", "never an even split"]) expect(printed).toContain(drawingCaps(text));
+        for (const show of [model, showcaseInUnits(model, "metric")]) expect(sheetProof(show, sh.id, { projectName: "Showcase" }).findings).toEqual([]);
+      } else if (sh.number === "G-481") {
+        // bim-script's hill-tow test works the recorded answers out again.
+        const printed = joined(sceneToSvg(scene)).replace(/\u00a0/g, " ");
+        for (const text of ["HILL-2", "TOW-2", "Rear axle drives, trailer", "0.25 to 0.36", "MET", "NOT PROVEN", "There is no table of surfaces"]) expect(printed).toContain(drawingCaps(text));
         for (const show of [model, showcaseInUnits(model, "metric")]) expect(sheetProof(show, sh.id, { projectName: "Showcase" }).findings).toEqual([]);
       } else if (sh.number === "G-499") {
         const printed = joined(sceneToSvg(scene)).replace(/\u00a0/g, " ");
