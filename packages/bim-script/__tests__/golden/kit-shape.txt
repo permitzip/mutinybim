@@ -1433,6 +1433,7 @@ routes.riser :: riser(ctx: ScriptContext, riser: string | RouteHandle): RiserCol
 routes.round :: round(diameter: Measure): RunSize
 routes.section :: section(ctx: ScriptContext, segmentId: string): RunSectionRead
 routes.serviceDesign :: serviceDesign(ctx: ScriptContext, linkId: string, adapter: string): unknown
+routes.serviceRoute :: serviceRoute(ctx: ScriptContext, linkId: string): ServiceRoute
 routes.serviceRuns :: serviceRuns(ctx: ScriptContext, linkId: string): readonly string[]
 routes.setBranchSystem :: setBranchSystem(ctx: ScriptContext, spec: { takeoff: string | RouteHandle; system: { id: string; kind: string; name?: string } }): { readonly systemId: string; readonly elementIds: readonly string[] }
 routes.setLineCode :: setLineCode(ctx: ScriptContext, spec: LineCodeSpec): readonly string[]

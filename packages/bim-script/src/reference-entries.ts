@@ -1652,6 +1652,13 @@ export default defineScript({
     topics: ["physical wire path", "routed wire length", "conduit centerline", "conductor path", "raceway length", "bend allowance", "developed run length", "trace conduit", "cable route", "wire takeoff", "wire pull", "conduit bend", "smooth elbow"],
   },
   {
+    name: "routes.serviceRoute",
+    summary: "Say whether the runs assigned to a service link (routes.assignServiceRuns) make its whole route, and measure it. Complete when they form one unbroken series of rigid runs and smooth bends, as routes.tracePath measures them, one end reaching the link's source and the other its one member. An end reaches a part when it is joined to it; where the part has the connector the link uses (the member's served connector, or a source connector named like the link's port) it must be joined there, otherwise an open end at the part's case (within 50 mm) reaches it. Returns complete with the segment ids in order from the source and the centerline length in mm, bends included and no allowance for tails or slack; incomplete with the reason in words; or none. The assigned runs may be listed in any order. A one-set electrical feeder's takeoff uses this length instead of its estimate. Needs reads: { all: true }. Edits nothing.",
+    signature: "serviceRoute(ctx: ScriptContext, linkId: string): ServiceRoute",
+    example: kitExampleSource("feeder-conduit-length"),
+    topics: ["service route", "feeder length", "wire length", "conductor length", "drawn conduit", "conduit route", "whole route", "complete route", "assigned conduit", "takeoff length", "wire takeoff", "estimated length", "realizedBy", "feeder takeoff"],
+  },
+  {
     name: "routes.setSupport",
     summary: "Attach a support declaration to one straight run on the same level. Use a placed part with no service connectors. The clash check recognizes contact within 1 mm on this pair only. Hard clashes, unknown product diameters, other runs and working clearances still count. This does not move the hardware, connect flow or verify anchorage. Pass null to detach. Read part, part_type and run_segment.",
     signature: "setSupport(ctx: ScriptContext, partId: string, segmentId: string | null): void",

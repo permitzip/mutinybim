@@ -6,6 +6,7 @@ import { RUN_PARTS_GROUP } from "./showcase-run-parts";
 import { COMBINED_OPENINGS } from "./showcase-combined-openings";
 import { STRUCTURAL_PART_CLASH_GROUP } from "./showcase-structural-part-clashes";
 import { EMERGENCY_SOURCE_PORTS } from "./showcase-emergency-source-ports";
+import { FEEDER_CONDUIT_LENGTH } from "./showcase-feeder-conduit-length";
 import { METAL_DECK_GROUP } from "./showcase-metal-deck";
 import { scheduleExclusions, takeoffScheduleDefinition } from "@permitzip/bim-kernel";
 import { ROUTE_PROPOSALS } from "./showcase-route-proposals";
@@ -203,6 +204,7 @@ export const SHOWCASE_STUDY_GROUPS = [
   OPENING_MARKS.groupId,
   EQUIPMENT_AIR_GROUP,
   EMERGENCY_SOURCE_PORTS.groupId,
+  FEEDER_CONDUIT_LENGTH.groupId,
   HUNG_PANELS_GROUP,
   POWERED_ROOM_GROUP,
   SEAM_REVIEW_GROUP,

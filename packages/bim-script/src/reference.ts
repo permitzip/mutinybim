@@ -14464,6 +14464,11 @@ export interface PathTrace {
   readonly lengthMm: number | null;
   readonly issues: readonly string[];
 }
+/** routes.serviceRoute: whether a service link's assigned runs make its whole route. complete: segmentIds in order from the source, lengthMm the centerline with its bends (no tails or slack). incomplete: why not, in plain words. none: nothing is assigned. */
+export type ServiceRoute =
+  | { readonly status: "none" }
+  | { readonly status: "incomplete"; readonly reason: string }
+  | { readonly status: "complete"; readonly segmentIds: readonly string[]; readonly lengthMm: number; readonly trace: PathTrace };
 /** routes.reachableFrom: where the walk starts, and optionally one system (id or name) whose segments and fittings it walks. */
 export interface ReachableFromOptions { readonly seeds: readonly string[]; readonly system?: string; }
 /** Every part, segment and fitting the seeds reach (part.links, run_fitting.ports[].link, run_fitting.host, run_segment.links and branches, both ways), and the segments and fittings none reaches. Ids sorted. */

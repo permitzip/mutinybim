@@ -2592,6 +2592,26 @@ describe("examples: every showcase script runs through the core tools", () => {
     expect(words).not.toContain("UNRESOLVED");
   }, 120_000);
 
+  // #4839: a feeder's wire follows its whole drawn conduit; a partly assigned one keeps the estimate and says why.
+  it("feeder-conduit-length measures H2's feeder along its conduit and keeps H3's estimate with the reason", async () => {
+    const { report } = await run("feeder-conduit-length");
+    const routes = report?.find((r) => r.label === "Drawn routes")?.value as Record<string, { status: string; lengthM?: number; reason?: string }>;
+    expect(routes["H2"]).toMatchObject({ status: "complete" });
+    expect(routes["H3"]).toMatchObject({ status: "incomplete", reason: "The assigned conduit doesn't reach H3." });
+    const rows = report?.find((r) => r.label === "Feeder run lengths")?.value as { feeder: string; runLengthM: number; measuredFrom: string }[];
+    const [h2, h3] = rows;
+    // The drawn route: 20 m out, 10 m across and back at 2 m, less the bends' cut-backs plus their arcs, then down into H2's top.
+    expect(h2?.runLengthM).toBeCloseTo(routes["H2"]?.lengthM ?? NaN, 1);
+    expect(h2?.measuredFrom).not.toContain("Estimated");
+    // The estimate: the right-angle distance from the switchboard to H3.
+    expect(h3?.measuredFrom).toContain("Estimated as the right-angle distance from MSB to H3. The assigned conduit doesn't reach H3.");
+    const wire = report?.find((r) => r.label === "Wire takeoff")?.value as { measure: string; meters: number; feeders: number; estimated: string[] }[];
+    const conductors = wire.find((l) => l.measure === "Conductor length");
+    expect(conductors).toMatchObject({ feeders: 2, estimated: ["1: Estimated as the right-angle distance from MSB to H3. The assigned conduit doesn't reach H3."] });
+    // Phase and neutral: four wires on each feeder.
+    expect(conductors?.meters).toBeCloseTo(4 * ((h2?.runLengthM ?? NaN) + (h3?.runLengthM ?? NaN)), 0);
+  }, 120_000);
+
   it("panel-load-scenarios reads LP-1's saved circuits on the Showcase without edits, the totals sheet E-170 prints", async () => {
     const start = freshShowcase();
     const demo = await runExample(KIT_EXAMPLE_SOURCES["panel-load-scenarios"] ?? "", { repoRoot: REPO_ROOT, start });

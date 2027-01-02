@@ -18,6 +18,7 @@ import { assertKnownOptions, knownOptionKeys } from "./option-keys";
 import { refuseExtraUnit } from "./length-option";
 import {
   asElementId,
+  assignedRoute,
   spiralSeamProblem,
   spiralSeamValues,
   catalogKey,
@@ -55,6 +56,7 @@ import {
   ANCHOR_POINTS_HINTS_KEY,
   type AnchorPoint as KernelAnchorPoint,
   type AnchorPointSet as KernelAnchorPointSet,
+  type AssignedRoute,
   type BranchCollection,
   type Command,
   type HeightChangeSet,
@@ -780,6 +782,9 @@ function riserSeed(ctx: ScriptContext, ref: RiserRef, helper: string): RiserColl
   return collected;
 }
 
+/** routes.serviceRoute: whether a link's assigned runs are its whole route (the kernel's `assignedRoute`). */
+export type ServiceRoute = AssignedRoute;
+
 function serviceLink(ctx: ScriptContext, linkId: string) {
   const link = ctx.model.get(linkId);
   if (link.kind !== "service_link") throw new ScriptRunError(`Expected a service link ID, got ${link.kind} ${linkId}.`);
@@ -983,6 +988,11 @@ export const routes = {
   /** Read the current assignment, including this script's edits. A partial route may be assigned. */
   serviceRuns(ctx: ScriptContext, linkId: string): readonly string[] {
     return [...(serviceLink(ctx, linkId).realizedBy ?? [])];
+  },
+  /** Whether a service link's assigned runs make its whole route, in order from its source, and the route's centerline length. Needs reads: { all: true }. */
+  serviceRoute(ctx: ScriptContext, linkId: string): ServiceRoute {
+    const link = serviceLink(ctx, linkId);
+    return onCompleteWorking(ctx, "routes.serviceRoute", model => assignedRoute(model.elements, link, { runs: "assigned conduit" }));
   },
   /** Trace the physical centerline of an ordered series of runs including their radius elbows. */
   tracePath(ctx: ScriptContext, segmentIds: readonly string[]): PathTrace {

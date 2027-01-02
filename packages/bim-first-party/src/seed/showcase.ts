@@ -303,6 +303,7 @@ import { showcaseFinishSchedule } from "./showcase-finish-schedule";
 import { showcaseAreaGround, showcaseAreaGroundNote } from "./showcase-area-ground";
 import { showcaseHotWaterLoop } from "./showcase-hot-water-loop";
 import { showcaseEmergencySourcePorts, showcaseEmergencySourceRuns, showcaseEmergencySourceSheet } from "./showcase-emergency-source-ports";
+import { showcaseFeederConduitAssign, showcaseFeederConduitParts, showcaseFeederConduitRuns, showcaseFeederConduitSheet } from "./showcase-feeder-conduit-length";
 import { showcaseOpeningsAtEnds, showcaseOpeningsAtEndsSheet } from "./showcase-openings-at-ends";
 import { showcaseSweepPrecision, showcaseSweepPrecisionSheet } from "./showcase-sweep-precision";
 import { showcaseFixtureUnitSources } from "./showcase-fixture-unit-sources";
@@ -9681,6 +9682,11 @@ function buildShowcase(modelId: string): ModelState {
   m = runCmds(m, showcaseEmergencySourcePorts());
   m = runCmds(m, showcaseEmergencySourceRuns(m));
   m = runCmds(m, showcaseEmergencySourceSheet(m));
+  // E-172: feeder wire along its whole drawn conduit, and the estimate kept when only part is assigned (#4839).
+  m = runCmds(m, showcaseFeederConduitParts());
+  m = runCmds(m, showcaseFeederConduitRuns());
+  m = runCmds(m, showcaseFeederConduitAssign(m));
+  m = runCmds(m, showcaseFeederConduitSheet(m));
   // A-1187: small trims keep the size they were given (#363).
   m = runCmds(m, showcaseSweepPrecision());
   m = runCmds(m, showcaseSweepPrecisionSheet(m));

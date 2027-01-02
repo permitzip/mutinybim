@@ -1,5 +1,5 @@
 import { branchWireReadId, projectBranchMinimum } from "./circuiting/wire-settings";
-import { catalogElementId, linkAdapterId, type BimElement, type ConductorSet, type MeasureRuleDef, type PartInstance, type ServiceLink } from "@permitzip/bim-kernel";
+import { assignedRoute, assignedRouteReads, catalogElementId, linkAdapterId, partLabelOf, type BimElement, type ConductorSet, type MeasureRuleDef, type PartInstance, type ServiceLink } from "@permitzip/bim-kernel";
 import { NEC_EDITIONS, parseConductorSize } from "@permitzip/bim-calc";
 import { extraInventory, hasExtraConductors } from "./calc/modeled-fill";
 import { necRulesFor } from "./calc/aggregation-rules";
@@ -12,11 +12,16 @@ import { electricalConnectorOf } from "./connections/systems";
  * length by size on every branch circuit and feeder.
  *
  * - Run length: explicit `electrical.lengthFt` is always authoritative when
- *   set; otherwise, when the source and at least one member are placed parts,
- *   computed as the 3D rectilinear (Manhattan) home run to the nearest member
- *   plus a 3D Manhattan minimum spanning tree connecting all remaining members.
- *   Unplaced or spare links with no explicit length are counted only, never
- *   guessed.
+ *   set. Otherwise a feeder with one set of conductors to one piece of
+ *   equipment follows its assigned conduit when the conduit is the whole
+ *   route (`assignedRoute`): its centerline, bends included, with no allowance
+ *   for tails or slack. Otherwise, when the source and at least one member are
+ *   placed parts, it is estimated as the 3D rectilinear (Manhattan) home run
+ *   to the nearest member plus a 3D Manhattan minimum spanning tree connecting
+ *   all remaining members, and the takeoff says so (`assumed`), with why any
+ *   assigned conduit wasn't used. Unplaced or spare links with no explicit
+ *   length are counted only, never guessed. Voltage drop and fault current
+ *   read their own length and are not changed by this.
  * - Conductors: the link's own conductors or its feeder type's conductors win;
  *   on populated branches without explicit conductors, the NEC minimum copper
  *   conductors for `electrical.ratingA` (with neutral on 1-pole circuits and
@@ -162,6 +167,41 @@ function effectiveConductors(elements: Elements, link: ServiceLink): ConductorSe
   };
 }
 
+/** Where a link's one-way run length comes from: typed, its drawn conduit, or an estimate and why. */
+type RunBasis =
+  | { readonly kind: "entered" | "drawn"; readonly m: number }
+  | { readonly kind: "estimated"; readonly m: number | null; readonly note: string };
+
+/** A feeder with one set of conductors to one piece of equipment: the only links that follow their drawn conduit yet. */
+function followsConduit(elements: Elements, link: ServiceLink): string | null {
+  if (link.role !== "feeder" || link.members.length !== 1) return "The assigned conduit is used only for a feeder to one piece of equipment.";
+  const sets = linkConstruction(elements, link).conductors?.sets ?? 1;
+  return sets > 1 ? "The assigned conduit isn't used for parallel sets yet." : null;
+}
+
+function nameOf(elements: Elements, id: string): string {
+  const el = elements[id];
+  return el?.kind === "part" ? partLabelOf(elements, el) : id;
+}
+
+function runBasis(elements: Elements, link: ServiceLink): RunBasis {
+  const lengthFt = electricalLinkDesign(link)?.lengthFt;
+  if (lengthFt !== undefined && Number.isFinite(lengthFt) && lengthFt > 0) return { kind: "entered", m: lengthFt * M_PER_FT };
+  const assigned = (link.realizedBy?.length ?? 0) > 0;
+  const notFollowed = assigned ? followsConduit(elements, link) : null;
+  let why = assigned ? notFollowed : "No conduit is assigned.";
+  if (assigned && notFollowed === null) {
+    const route = assignedRoute(elements, link, { runs: "assigned conduit" });
+    if (route.status === "complete") return { kind: "drawn", m: route.lengthMm / MM_PER_M };
+    why = route.status === "incomplete" ? route.reason : "No conduit is assigned.";
+  }
+  const [member, ...more] = link.members;
+  const between = member && !more.length
+    ? `the right-angle distance from ${nameOf(elements, link.source.elementId)} to ${nameOf(elements, member.elementId)}`
+    : `right-angle runs from ${nameOf(elements, link.source.elementId)} to its ${link.members.length} connections`;
+  return { kind: "estimated", m: geometricRunLengthM(elements, link), note: `Estimated as ${between}. ${why ?? ""}`.trim() };
+}
+
 export const ELECTRICAL_MEASURE_RULE: MeasureRuleDef = {
   id: "electrical.conductors",
   label: "Circuits and feeders",
@@ -170,7 +210,7 @@ export const ELECTRICAL_MEASURE_RULE: MeasureRuleDef = {
   measures: [
     { key: "qto.conductor_length", kind: "length", unit: "m", from: "one-way length × phase and neutral conductors × sets, plus extra conductors × their segment lengths", label: "Conductor length", primary: true },
     { key: "qto.ground_length", kind: "length", unit: "m", from: "one-way length × sets", label: "Ground length" },
-    { key: "qto.length", kind: "length", unit: "m", from: "one-way length as entered, else 3D Manhattan run from source to connected members", label: "Run length" },
+    { key: "qto.length", kind: "length", unit: "m", from: "one-way length as entered, else the assigned conduit's centerline with its bends when it is a one-set feeder's whole route (no allowance for tails or slack), else 3D Manhattan run from source to connected members", label: "Run length" },
     { key: "qto.count", kind: "count", unit: "ea", from: "one per circuit or feeder", label: "Count" },
   ],
   sizeGroup(el, elements) {
@@ -190,6 +230,9 @@ export const ELECTRICAL_MEASURE_RULE: MeasureRuleDef = {
       }
     };
     if (hasExtraConductors(el)) for (const id of el.realizedBy ?? []) push(id);
+    const lengthFt = electricalLinkDesign(el)?.lengthFt;
+    const typed = lengthFt !== undefined && Number.isFinite(lengthFt) && lengthFt > 0;
+    if (!typed && el.realizedBy?.length && followsConduit(elements, el) === null) for (const id of assignedRouteReads(elements, el)) push(id);
     const design = electricalLinkDesign(el);
     if (el.role === "branch" && el.members.length && !design?.conductors && !design?.feederType) {
       push(branchWireReadId(elements, design?.ratingA));
@@ -198,7 +241,11 @@ export const ELECTRICAL_MEASURE_RULE: MeasureRuleDef = {
     if (mark) push(catalogElementId("feeder_type", mark));
     const src = elements[el.source.elementId];
     push(el.source.elementId);
-    if (src?.kind === "part") push(src.levelId);
+    if (src?.kind === "part") {
+      push(src.levelId);
+      // Its name, in an estimate's note, can come from its type.
+      push(src.typeId);
+    }
     for (const m of el.members) {
       push(m.elementId);
       const mp = elements[m.elementId];
@@ -212,11 +259,7 @@ export const ELECTRICAL_MEASURE_RULE: MeasureRuleDef = {
   measure(el, elements) {
     if (!isElectricalLink(el)) return {};
     const out: Record<string, number> = { "qto.count": 1 };
-    const lengthFt = electricalLinkDesign(el)?.lengthFt;
-    const run =
-      lengthFt !== undefined && Number.isFinite(lengthFt) && lengthFt > 0
-        ? lengthFt * M_PER_FT
-        : geometricRunLengthM(elements, el);
+    const run = runBasis(elements, el).m;
     if (run === null) return out;
     out["qto.length"] = run;
     const c = effectiveConductors(elements, el);
@@ -229,5 +272,12 @@ export const ELECTRICAL_MEASURE_RULE: MeasureRuleDef = {
     }
     if (c.groundSize) out["qto.ground_length"] = run * sets;
     return out;
+  },
+  /** An estimated run length, in words, on every quantity it gives: the kernel keeps only those measured. */
+  assumed(el, elements): Readonly<Record<string, string>> {
+    if (!isElectricalLink(el)) return {};
+    const basis = runBasis(elements, el);
+    if (basis.kind !== "estimated") return {};
+    return { "qto.length": basis.note, "qto.conductor_length": basis.note, "qto.ground_length": basis.note };
   },
 };

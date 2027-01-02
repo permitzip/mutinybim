@@ -69,6 +69,7 @@ export * from "./mounting-plane";
 export * from "./routing/flex";
 export * from "./routing/levels-across";
 export * from "./routing/end-measurement";
+export * from "./routing/run-path";
 export * from "./library/builtin";
 export * from "./library/part-hosting";
 export * from "./library/product";

@@ -2634,6 +2634,12 @@ const ABOUT: readonly Omit<KitExample, "source">[] = [
     topics: ["physical wire path", "conductor path", "conduit centerline", "wire length", "bend allowance"],
   },
   {
+    name: "feeder-conduit-length",
+    title: "Feeder wire along its drawn conduit",
+    builds: "A switchboard and two panels fed in 1-1/2 in. EMT that goes 20 m out, 10 m across and 20 m back. H2's feeder has its whole conduit assigned, so the takeoff measures its wire along the conduit's centerline with the bends (about 49.8 m of feeder, 199.1 m of phase and neutral wire); H3's has only its first run assigned, so the takeoff keeps the right-angle estimate and says why. routes.serviceRoute reports each route. No allowance for tails or slack.",
+    topics: ["feeder length", "wire takeoff", "drawn conduit", "whole route", "assigned conduit", "estimated length", "conductor length", "measured from", "routes.serviceRoute", "E-172"],
+  },
+  {
     name: "run-support",
     title: "Conduit support contact",
     builds: "Inspect the feeder saddle on E-104. Remove its support declaration to see the separation warning, then restore the named span.",
